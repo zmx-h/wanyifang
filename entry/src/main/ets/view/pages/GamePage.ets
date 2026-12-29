@@ -1,16 +1,22 @@
-// [API 23+] 对局页：棋盘 + 状态栏 + 操作栏 + 小地图 + 全屏 + 复盘 + 宽屏侧栏
+// [API 23+] 对局页：棋盘 + 玻璃状态栏 + 分层操作栏 + 小地图 + 全屏 + 卡片化复盘 + 宽屏侧栏
 // 位置：entry/src/main/ets/view/pages/GamePage.ets
 // 布局自适应：窄屏（手机竖屏）上下排布；宽屏（平板/折叠屏展开/横屏）
 // 左棋盘 + 右侧信息栏，onAreaChange 动态切换，不丢局。
+// 视觉升级：轻玻璃拟态状态胶囊、主次分明的操作按钮、复盘进度胶囊与步数列表高亮；业务逻辑与回调保持不变。
 
 import { GameSessionVM } from '../../viewmodel/GameSessionVM';
 import { SessionCarrier } from '../../viewmodel/SessionCarrier';
 import { BoardView } from '../board/BoardView';
 import { MinimapView, MINIMAP_W, MINIMAP_H } from '../board/MinimapView';
 import { GameStatus, GameType } from '../../core/model/GameTypes';
+import type { XiangqiState, ChessState } from '../../core/model/GameState';
 import { ArchiveService } from '../../data/ArchiveService';
 import { SettingsStore } from '../../data/SettingsStore';
 import { promptAction } from '@kit.ArkUI';
+import {
+  DUR_BASE, DUR_PRESS, PRESS_SCALE,
+  RADIUS_CARD, RADIUS_DIALOG, SPACE_SM, sideDotColor
+} from '../theme/DesignTokens';
 
 const WIDE_BREAKPOINT: number = 600; // vp，折叠屏展开/平板阈值
 
@@ -69,6 +75,43 @@ export struct GamePage {
   }
 }
 
+/** 将军警示胶囊：独立小组件，仅自身呼吸缩放，销毁时清理定时器 */
+@Component
+struct CheckPill {
+  @State on: boolean = false;
+  private timer: number = -1;
+
+  aboutToAppear(): void {
+    this.timer = setInterval(() => {
+      this.on = !this.on;
+    }, 650);
+  }
+
+  aboutToDisappear(): void {
+    if (this.timer >= 0) {
+      clearInterval(this.timer);
+      this.timer = -1;
+    }
+  }
+
+  build() {
+    Row({ space: 4 }) {
+      Circle({ width: 6, height: 6 })
+        .fill($r('app.color.danger'))
+      Text('将军！')
+        .fontSize(11)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.danger'))
+    }
+    .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+    .borderRadius(10)
+    .backgroundColor('rgba(208,64,64,0.14)')
+    .opacity(this.on ? 1 : 0.62)
+    .scale({ x: this.on ? 1.04 : 1, y: this.on ? 1.04 : 1 })
+    .animation({ duration: 650, curve: Curve.EaseInOut })
+  }
+}
+
 @Component
 struct GameContent {
   @ObjectLink vm: GameSessionVM;
@@ -79,6 +122,7 @@ struct GameContent {
   @State minimapPlaced: boolean = false;
   @State pageWidth: number = 360;
   @State pageHeight: number = 640;
+  @State pressedKey: string = '';
   @Link showExitDialog: boolean;
   private autoPlayTimer: number = -1;
 
@@ -157,6 +201,66 @@ struct GameContent {
     this.pathStack.pushPathByName('HistoryPage', null);
   }
 
+  // ---- 展示辅助（纯读取，不改业务状态） ----
+
+  /** 当前走子方是否被将军（象棋/国象状态字段；其余棋种 false） */
+  private inCheckNow(): boolean {
+    const st = this.vm.state;
+    if (st === null || st.status !== GameStatus.PLAYING) {
+      return false;
+    }
+    if (this.vm.gameType === GameType.XIANGQI) {
+      return (st as XiangqiState).inCheck;
+    }
+    if (this.vm.gameType === GameType.CHESS) {
+      return (st as ChessState).inCheck;
+    }
+    return false;
+  }
+
+  private sideColor(): string {
+    const st = this.vm.state;
+    const side: number = st !== null ? st.sideToMove : 0;
+    return sideDotColor(this.vm.gameType, side);
+  }
+
+  private statusLine(): string {
+    if (this.vm.replayActive) {
+      return `复盘 ${this.vm.replayCursor}/${this.vm.getReplayTotal()} 手`;
+    }
+    if (this.inCheckNow()) {
+      return this.vm.statusText.replace(' · 将军！', '');
+    }
+    return this.vm.statusText;
+  }
+
+  private canResign(): boolean {
+    if (this.vm.isRemote()) {
+      return this.vm.remoteConnected && !this.vm.replayActive;
+    }
+    return this.vm.state !== null && this.vm.state.status === GameStatus.PLAYING
+      && !this.vm.replayActive;
+  }
+
+  private canReplay(): boolean {
+    return this.vm.moves.length > 0 && !this.vm.replayActive && !this.vm.isRemote();
+  }
+
+  private undoLabel(): string {
+    if (this.vm.undoLimit < 0) {
+      return '撤销 ∞';
+    }
+    return `撤销 ${this.vm.getRemainingUndo()}/${this.vm.undoLimit}`;
+  }
+
+  private onPress(key: string, event: TouchEvent): void {
+    if (event.type === TouchType.Down) {
+      this.pressedKey = key;
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.pressedKey = '';
+    }
+  }
+
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.vm.isFullscreen) {
@@ -189,8 +293,10 @@ struct GameContent {
             }
             .width(this.panelWidth() - 12)
             .padding(12)
-            .borderRadius(16)
-            .backgroundColor($r('app.color.card_bg'))
+            .borderRadius(20)
+            .backgroundColor($r('app.color.glass_bg'))
+            .border({ width: 1, color: $r('app.color.glass_border') })
+            .shadow({ radius: 16, color: $r('app.color.shadow'), offsetY: 6 })
           }
           .scrollBar(BarState.Off)
           .width(this.panelWidth())
@@ -243,20 +349,26 @@ struct GameContent {
         })
       }
 
-      // 全屏退出按钮
+      // 全屏退出按钮（玻璃胶囊）
       if (this.vm.isFullscreen) {
-        Row() {
+        Row({ space: 6 }) {
+          Text('⤢')
+            .fontSize(12)
+            .fontColor('#FFFFFF')
           Text('退出全屏')
             .fontSize(12)
             .fontColor('#FFFFFF')
-            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-            .backgroundColor('rgba(0,0,0,0.55)')
-            .borderRadius(16)
-            .onClick(() => {
-              this.vm.toggleFullscreen();
-            })
         }
+        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+        .borderRadius(18)
+        .backgroundColor($r('app.color.glass_bg'))
+        .border({ width: 1, color: $r('app.color.glass_border') })
+        .shadow({ radius: 12, color: 'rgba(0,0,0,0.25)', offsetY: 4 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
         .position({ x: 12, y: 12 })
+        .onClick(() => {
+          this.vm.toggleFullscreen();
+        })
       }
 
       // 退出确认弹窗（进行中对局返回主页时）
@@ -265,7 +377,8 @@ struct GameContent {
         Column()
           .width('100%')
           .height('100%')
-          .backgroundColor('rgba(0,0,0,0.5)')
+          .backgroundColor('rgba(0,0,0,0.48)')
+          .transition(TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut }))
           .onClick(() => {
             this.showExitDialog = false;
           })
@@ -282,6 +395,10 @@ struct GameContent {
     }
     .width('100%')
     .height('100%')
+    .linearGradient({
+      angle: 165,
+      colors: [[$r('app.color.bg_grad_start'), 0], [$r('app.color.bg_grad_end'), 1]]
+    })
     .backgroundColor($r('app.color.page_bg'))
     .onAreaChange((_oldArea: Area, newArea: Area) => {
       const w: number = Number(newArea.width);
@@ -303,34 +420,77 @@ struct GameContent {
     })
   }
 
+  /** 顶栏：玻璃胶囊状态区（执子方色点 + 手数状态 + 将军警示）+ 撤销配额 + 保存/⋯ */
   @Builder
   StatusBar() {
-    // 两行结构：标题+撤销数+⋯菜单一行，状态文字独占一行自由换行（窄侧栏下不被挤压出"…"）
-    Column({ space: 2 }) {
-      Row({ space: 8 }) {
-        Text(this.vm.displayName)
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
-          .layoutWeight(1)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.vm.undoLimit < 0 ? '撤销 ∞' : `撤销 ${this.vm.getRemainingUndo()}`)
-          .fontSize(13)
+    Row({ space: SPACE_SM }) {
+      // 状态主区
+      Row({ space: 10 }) {
+        Stack({ alignContent: Alignment.Center }) {
+          Circle({ width: 22, height: 22 })
+            .fill($r('app.color.surface_2'))
+          Circle({ width: 12, height: 12 })
+            .fill(this.sideColor())
+            .stroke($r('app.color.hairline'))
+            .strokeWidth(1)
+        }
+        .width(22)
+        .height(22)
+
+        Column({ space: 2 }) {
+          Text(this.vm.displayName)
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Row({ space: 6 }) {
+            Text(this.statusLine())
+              .fontSize(12)
+              .fontColor(this.vm.state !== null && this.vm.state.status !== GameStatus.PLAYING
+                ? $r('app.color.danger') : $r('app.color.text_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.inCheckNow()) {
+              CheckPill()
+            }
+          }
+          .width('100%')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+      }
+      .layoutWeight(1)
+
+      // 右侧：撤销配额胶囊 + 保存 + ⋯
+      Row({ space: 6 }) {
+        Text(this.undoLabel())
+          .fontSize(11)
+          .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_secondary'))
-        // 进行中棋局：显式手动保存进度按钮（ alongside ⋯ 菜单）
+          .fontFamily('monospace')
+          .maxLines(1)
+          .padding({ left: 9, right: 9, top: 6, bottom: 6 })
+          .borderRadius(14)
+          .backgroundColor($r('app.color.surface_2'))
+          .border({ width: 1, color: $r('app.color.hairline') })
+
+        // 进行中棋局：显式手动保存进度按钮（alongside ⋯ 菜单）
         if (this.vm.state !== null && this.vm.state.status === GameStatus.PLAYING
           && this.vm.moves.length > 0) {
           Row() {
             Text('💾')
               .fontSize(15)
           }
-          .width(34)
-          .height(34)
+          .width(40)
+          .height(40)
           .justifyContent(FlexAlign.Center)
-          .borderRadius(17)
+          .borderRadius(20)
           .backgroundColor($r('app.color.accent_bg'))
-          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
+          .border({ width: 1, color: $r('app.color.hairline') })
+          .scale({ x: this.pressedKey === 'save' ? PRESS_SCALE : 1, y: this.pressedKey === 'save' ? PRESS_SCALE : 1 })
+          .animation({ duration: DUR_PRESS, curve: Curve.EaseOut })
+          .onTouch((event: TouchEvent) => { this.onPress('save', event); })
           .onClick(() => {
             this.saveNow();
           })
@@ -341,24 +501,23 @@ struct GameContent {
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.btn_plain_text'))
         }
-        .width(34)
-        .height(34)
+        .width(40)
+        .height(40)
         .justifyContent(FlexAlign.Center)
-        .borderRadius(17)
+        .borderRadius(20)
         .backgroundColor($r('app.color.btn_plain_bg'))
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
+        .scale({ x: this.pressedKey === 'more' ? PRESS_SCALE : 1, y: this.pressedKey === 'more' ? PRESS_SCALE : 1 })
+        .animation({ duration: DUR_PRESS, curve: Curve.EaseOut })
+        .onTouch((event: TouchEvent) => { this.onPress('more', event); })
         .bindMenu(this.moreMenuItems())
       }
-      .width('100%')
-
-      Text(this.vm.replayActive
-        ? `复盘 ${this.vm.replayCursor}/${this.vm.getReplayTotal()} 手` : this.vm.statusText)
-        .fontSize(14)
-        .fontColor(this.vm.state !== null && this.vm.state.status !== GameStatus.PLAYING
-          ? $r('app.color.danger') : $r('app.color.text_secondary'))
-        .width('100%')
     }
     .width('100%')
+    .padding({ left: 12, right: 10, top: 9, bottom: 9 })
+    .borderRadius(20)
+    .backgroundColor($r('app.color.glass_bg'))
+    .border({ width: 1, color: $r('app.color.glass_border') })
+    .shadow({ radius: 14, color: $r('app.color.shadow'), offsetY: 5 })
   }
 
   /** ⋯ 更多菜单：低频操作收纳（保存/历史/步数/地图/缩放/全屏/弃一手/主页） */
@@ -401,27 +560,45 @@ struct GameContent {
     }
   }
 
-  /** 退出确认弹窗内容 */
+  /** 退出确认弹窗内容：顶部图标圆 + 标题 + 说明 + 保存并退出 / 不保存 / 继续对局 */
   @Builder
   ExitDialog() {
-    Column({ space: 14 }) {
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Circle({ width: 60, height: 60 })
+          .fill($r('app.color.warn_bg'))
+        Text('💾')
+          .fontSize(26)
+      }
+      .width(60)
+      .height(60)
+      .margin({ bottom: 12 })
+
       Text('对局尚未结束')
-        .fontSize(17)
+        .fontSize(19)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
       Text('离开前要保存当前进度吗？不保存将从历史中移除本局。')
         .fontSize(13)
         .fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center)
+        .lineHeight(20)
+        .margin({ top: 8, bottom: 18 })
 
       Button('保存并退出')
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_on_accent'))
         .width('100%')
-        .height(42)
-        .borderRadius(21)
+        .height(46)
+        .borderRadius(23)
         .backgroundColor($r('app.color.accent'))
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+        .linearGradient({
+          angle: 135,
+          colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+        })
+        .shadow({ radius: 12, color: 'rgba(31,122,54,0.30)', offsetY: 5 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .onClick(() => {
           this.showExitDialog = false;
           ArchiveService.getInstance().saveCurrent(this.vm);
@@ -431,11 +608,12 @@ struct GameContent {
       Button('不保存')
         .fontSize(14)
         .width('100%')
-        .height(38)
-        .borderRadius(19)
-        .backgroundColor($r('app.color.btn_plain_bg'))
+        .height(42)
+        .borderRadius(21)
+        .margin({ top: 10 })
+        .backgroundColor(Color.Transparent)
         .fontColor($r('app.color.danger'))
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .onClick(() => {
           this.showExitDialog = false;
           ArchiveService.getInstance().discardCurrent(this.vm);
@@ -445,114 +623,172 @@ struct GameContent {
       Button('继续对局')
         .fontSize(14)
         .width('100%')
-        .height(38)
-        .borderRadius(19)
-        .backgroundColor(Color.Transparent)
-        .fontColor($r('app.color.text_secondary'))
+        .height(42)
+        .borderRadius(21)
+        .margin({ top: 4 })
+        .backgroundColor($r('app.color.btn_plain_bg'))
+        .fontColor($r('app.color.btn_plain_text'))
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
         .onClick(() => {
           this.showExitDialog = false;
         })
     }
-    .width('76%')
-    .padding(22)
-    .borderRadius(18)
+    .width('82%')
+    .constraintSize({ maxWidth: 360 })
+    .padding({ left: 22, right: 22, top: 24, bottom: 18 })
+    .borderRadius(RADIUS_DIALOG)
     .backgroundColor($r('app.color.dialog_bg'))
-    .shadow({ radius: 24, color: 'rgba(0,0,0,0.3)' })
+    .shadow({ radius: 30, color: 'rgba(0,0,0,0.30)', offsetY: 10 })
+    .transition(
+      TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+        .combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }))
+    )
   }
 
-  /** 联机状态条 */
+  /** 联机状态条：玻璃胶囊 + 条件渲染淡入上移 */
   @Builder
   RemoteBar() {
     if (this.vm.isRemote()) {
-      Row({ space: 8 }) {
-        Text(this.vm.remoteRole === 'host' ? '🟢 主机（先手）' : '🔵 客机')
-          .fontSize(13)
-          .fontColor($r('app.color.brand_blue'))
-        Text(this.vm.remoteConnected ? '· 已连接' : '· 连接中…')
-          .fontSize(13)
-          .fontColor($r('app.color.accent'))
+      Column({ space: 4 }) {
+        Row({ space: 8 }) {
+          Text(this.vm.remoteRole === 'host' ? '🟢 主机（先手）' : '🔵 客机')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.brand_blue'))
+          Text(this.vm.remoteConnected ? '· 已连接' : '· 连接中…')
+            .fontSize(12)
+            .fontColor($r('app.color.accent'))
+        }
+        .width('100%')
+        if (this.vm.remoteNotices.length > 0) {
+          Text(this.vm.remoteNotices[this.vm.remoteNotices.length - 1])
+            .fontSize(12)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .maxLines(2)
+        }
       }
       .width('100%')
-      Text(this.vm.remoteNotices.length > 0
-        ? this.vm.remoteNotices[this.vm.remoteNotices.length - 1] : '')
-        .fontSize(12)
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%')
-        .maxLines(2)
+      .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+      .borderRadius(16)
+      .backgroundColor($r('app.color.glass_bg'))
+      .border({ width: 1, color: $r('app.color.glass_border') })
+      .shadow({ radius: 10, color: $r('app.color.shadow'), offsetY: 3 })
+      .transition(
+        TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+          .combine(TransitionEffect.translate({ y: -8 }))
+      )
     }
   }
 
-  /** 落子确认提示条 */
+  /** 落子确认提示条：琥珀色卡片 + 取消胶囊 */
   @Builder
   ConfirmBar() {
     if (this.vm.pendingTo >= 0) {
       Row({ space: 10 }) {
+        Circle({ width: 8, height: 8 })
+          .fill($r('app.color.warn_text'))
         Text('再点一次目标点确认落子')
           .fontSize(13)
           .fontColor($r('app.color.warn_text'))
           .layoutWeight(1)
         Button('取消')
           .fontSize(12)
-          .height(30)
+          .height(32)
+          .borderRadius(16)
+          .padding({ left: 14, right: 14 })
           .backgroundColor($r('app.color.btn_plain_bg'))
           .fontColor($r('app.color.btn_plain_text'))
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
           .onClick(() => {
             this.vm.clearPendingPublic();
           })
       }
       .width('100%')
-      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+      .padding({ left: 12, right: 8, top: 7, bottom: 7 })
       .backgroundColor($r('app.color.warn_bg'))
-      .borderRadius(8)
+      .borderRadius(16)
+      .border({ width: 1, color: 'rgba(178,106,0,0.18)' })
+      .transition(
+        TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+          .combine(TransitionEffect.translate({ y: -8 }))
+      )
     }
   }
 
-  /** 复盘控制条（导航键一行、播放/退出一行，窄侧栏下每个按钮有足够宽度；
-   *  labelStyle 锁字号下限，先缩字不轻易省略） */
+  /** 复盘控制条：卡片化 + 进度胶囊 + 圆形导航键 + 播放/退出 */
   @Builder
   ReplayBar() {
     if (this.vm.replayActive) {
-      Column({ space: 6 }) {
-        Row({ space: 6 }) {
+      Column({ space: 8 }) {
+        Row({ space: 8 }) {
+          Text(`${this.vm.replayCursor} / ${this.vm.getReplayTotal()} 手`)
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontFamily('monospace')
+            .fontColor($r('app.color.accent'))
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .borderRadius(14)
+            .backgroundColor($r('app.color.accent_bg'))
+          Blank()
           Button('⏮')
-            .fontSize(14)
-            .padding({ left: 4, right: 4 })
-            .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 11, maxFontSize: 14 })
-            .layoutWeight(1)
+            .fontSize(13)
+            .width(36)
+            .height(36)
+            .padding(0)
+            .borderRadius(18)
+            .backgroundColor($r('app.color.surface_2'))
+            .fontColor($r('app.color.text_primary'))
+            .border({ width: 1, color: $r('app.color.hairline') })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
             .onClick(() => { this.stopAutoPlay(); this.vm.replayFirst(); })
           Button('◀')
-            .fontSize(14)
-            .padding({ left: 4, right: 4 })
-            .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 11, maxFontSize: 14 })
-            .layoutWeight(1)
+            .fontSize(13)
+            .width(36)
+            .height(36)
+            .padding(0)
+            .borderRadius(18)
+            .backgroundColor($r('app.color.surface_2'))
+            .fontColor($r('app.color.text_primary'))
+            .border({ width: 1, color: $r('app.color.hairline') })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
             .onClick(() => { this.stopAutoPlay(); this.vm.replayPrev(); })
-          Text(`${this.vm.replayCursor}/${this.vm.getReplayTotal()}`)
-            .fontSize(12)
-            .fontColor($r('app.color.text_secondary'))
-            .width(44)
-            .textAlign(TextAlign.Center)
           Button('▶')
-            .fontSize(14)
-            .padding({ left: 4, right: 4 })
-            .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 11, maxFontSize: 14 })
-            .layoutWeight(1)
+            .fontSize(13)
+            .width(36)
+            .height(36)
+            .padding(0)
+            .borderRadius(18)
+            .backgroundColor($r('app.color.surface_2'))
+            .fontColor($r('app.color.text_primary'))
+            .border({ width: 1, color: $r('app.color.hairline') })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
             .onClick(() => { this.stopAutoPlay(); this.vm.replayNext(); })
           Button('⏭')
-            .fontSize(14)
-            .padding({ left: 4, right: 4 })
-            .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 11, maxFontSize: 14 })
-            .layoutWeight(1)
+            .fontSize(13)
+            .width(36)
+            .height(36)
+            .padding(0)
+            .borderRadius(18)
+            .backgroundColor($r('app.color.surface_2'))
+            .fontColor($r('app.color.text_primary'))
+            .border({ width: 1, color: $r('app.color.hairline') })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
             .onClick(() => { this.stopAutoPlay(); this.vm.replayLast(); })
         }
         .width('100%')
 
-        Row({ space: 6 }) {
-          Button(this.vm.replayAutoPlay ? '⏸ 停止' : '▶▶ 播放')
+        Row({ space: 8 }) {
+          Button(this.vm.replayAutoPlay ? '⏸ 停止' : '▶ 播放')
             .fontSize(13)
-            .padding({ left: 4, right: 4 })
+            .fontWeight(FontWeight.Medium)
             .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 11, maxFontSize: 13 })
             .layoutWeight(1)
-            .backgroundColor(this.vm.replayAutoPlay ? $r('app.color.danger') : $r('app.color.accent_bg'))
+            .height(38)
+            .borderRadius(19)
+            .backgroundColor(this.vm.replayAutoPlay ? $r('app.color.danger') : $r('app.color.accent'))
+            .fontColor('#FFFFFF')
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
             .onClick(() => {
               if (this.vm.replayAutoPlay) {
                 this.stopAutoPlay();
@@ -562,11 +798,13 @@ struct GameContent {
             })
           Button('退出复盘')
             .fontSize(13)
-            .padding({ left: 4, right: 4 })
             .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 11, maxFontSize: 13 })
-            .layoutWeight(1.4)
+            .layoutWeight(1)
+            .height(38)
+            .borderRadius(19)
             .backgroundColor($r('app.color.btn_plain_bg'))
             .fontColor($r('app.color.btn_plain_text'))
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
             .onClick(() => {
               this.stopAutoPlay();
               this.vm.exitReplay();
@@ -575,24 +813,38 @@ struct GameContent {
         .width('100%')
       }
       .width('100%')
+      .padding(10)
+      .borderRadius(RADIUS_CARD)
+      .backgroundColor($r('app.color.surface_1'))
+      .border({ width: 1, color: $r('app.color.hairline') })
+      .shadow({ radius: 10, color: $r('app.color.shadow'), offsetY: 3 })
+      .transition(
+        TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+          .combine(TransitionEffect.translate({ y: 8 }))
+      )
     }
   }
 
-  /** 操作行：单行五个高频操作（新局/撤销/重做/复盘/认输），
-   *  低频操作收进状态栏 ⋯ 菜单；按钮收紧默认内边距（默认16vp会挤爆窄侧栏），
-   *  labelStyle 锁字号下限，先缩字再省略 */
+  /** 操作行：新局为主按钮（渐变胶囊），撤销/重做/复盘/认输为次按钮；保留 enabled 条件与点击逻辑 */
   @Builder
   ActionBar() {
     Row({ space: 6 }) {
       Button('新局')
         .fontSize(14)
-        .fontWeight(FontWeight.Medium)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_on_accent'))
         .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 14 })
         .padding({ left: 3, right: 3 })
-        .layoutWeight(1.15)
-        .height(42)
-        .borderRadius(21)
+        .layoutWeight(1.25)
+        .height(44)
+        .borderRadius(22)
         .backgroundColor($r('app.color.accent'))
+        .linearGradient({
+          angle: 135,
+          colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+        })
+        .shadow({ radius: 10, color: 'rgba(31,122,54,0.30)', offsetY: 4 })
+        .opacity(this.vm.isRemote() ? 0.45 : 1)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
         .enabled(!this.vm.isRemote())
         .onClick(() => {
@@ -604,13 +856,16 @@ struct GameContent {
         })
       Button('撤销')
         .fontSize(13)
+        .fontWeight(FontWeight.Medium)
         .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 13 })
         .padding({ left: 3, right: 3 })
         .layoutWeight(1)
-        .height(42)
-        .borderRadius(21)
-        .backgroundColor($r('app.color.btn_plain_bg'))
-        .fontColor($r('app.color.btn_plain_text'))
+        .height(44)
+        .borderRadius(22)
+        .backgroundColor($r('app.color.surface_2'))
+        .fontColor(this.vm.canUndo() ? $r('app.color.text_primary') : $r('app.color.text_tertiary'))
+        .border({ width: 1, color: $r('app.color.hairline') })
+        .opacity(this.vm.canUndo() ? 1 : 0.55)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
         .enabled(this.vm.canUndo())
         .onClick(() => {
@@ -621,12 +876,13 @@ struct GameContent {
         .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 13 })
         .padding({ left: 3, right: 3 })
         .layoutWeight(1)
-        .height(42)
-        .borderRadius(21)
+        .height(44)
+        .borderRadius(22)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
         .enabled(this.vm.canRedo())
         .backgroundColor(this.vm.canRedo() ? $r('app.color.brand_blue_bg') : $r('app.color.btn_plain_bg'))
         .fontColor(this.vm.canRedo() ? $r('app.color.brand_blue') : $r('app.color.text_tertiary'))
+        .opacity(this.vm.canRedo() ? 1 : 0.55)
         .onClick(() => {
           this.vm.redo();
         })
@@ -635,12 +891,14 @@ struct GameContent {
         .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 13 })
         .padding({ left: 3, right: 3 })
         .layoutWeight(1)
-        .height(42)
-        .borderRadius(21)
-        .backgroundColor($r('app.color.btn_plain_bg'))
-        .fontColor($r('app.color.btn_plain_text'))
+        .height(44)
+        .borderRadius(22)
+        .backgroundColor($r('app.color.surface_2'))
+        .fontColor(this.canReplay() ? $r('app.color.brand_blue') : $r('app.color.text_tertiary'))
+        .border({ width: 1, color: $r('app.color.hairline') })
+        .opacity(this.canReplay() ? 1 : 0.55)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-        .enabled(this.vm.moves.length > 0 && !this.vm.replayActive && !this.vm.isRemote())
+        .enabled(this.canReplay())
         .onClick(() => {
           this.vm.enterReplay();
         })
@@ -649,15 +907,13 @@ struct GameContent {
         .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 13 })
         .padding({ left: 3, right: 3 })
         .layoutWeight(1)
-        .height(42)
-        .borderRadius(21)
+        .height(44)
+        .borderRadius(22)
         .backgroundColor($r('app.color.btn_plain_bg'))
-        .fontColor($r('app.color.danger'))
+        .fontColor(this.canResign() ? $r('app.color.danger') : $r('app.color.text_tertiary'))
+        .opacity(this.canResign() ? 1 : 0.55)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-        .enabled(this.vm.isRemote()
-          ? this.vm.remoteConnected && !this.vm.replayActive
-          : this.vm.state !== null && this.vm.state.status === GameStatus.PLAYING
-            && !this.vm.replayActive)
+        .enabled(this.canResign())
         .onClick(() => {
           if (this.vm.isRemote()) {
             this.vm.remoteResign();
@@ -669,49 +925,88 @@ struct GameContent {
     .width('100%')
   }
 
+  /** 步数列表：手数徽章 + 先/后色点 + 等宽记谱 + 耗时右对齐，当前复盘手左侧强调竖条 + 浅底 */
   @Builder
   MoveListPanel() {
-    Scroll() {
-      Column({ space: 4 }) {
-        ForEach(this.vm.moves, (record: RecordItem, index: number) => {
-          Row({ space: 8 }) {
-            Text(`${index + 1}.`)
-              .fontSize(13)
-              .fontColor($r('app.color.text_tertiary'))
-              .width(32)
-            Text(record.side === 0 ? '先' : '后')
-              .fontSize(13)
-              .width(28)
-              .fontColor($r('app.color.text_secondary'))
-            Text(record.notation)
-              .fontSize(13)
-              .layoutWeight(1)
-              .fontColor($r('app.color.text_primary'))
-            Text(`${Math.round(record.elapsedMs / 100) / 10}s`)
-              .fontSize(12)
-              .fontColor($r('app.color.text_tertiary'))
+    Column() {
+      if (this.vm.moves.length === 0) {
+        Column({ space: 6 }) {
+          Text('🪷')
+            .fontSize(30)
+            .opacity(0.7)
+          Text('落子后将在此生成棋谱')
+            .fontSize(12)
+            .fontColor($r('app.color.text_tertiary'))
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 26, bottom: 26 })
+      } else {
+        Scroll() {
+          Column({ space: 2 }) {
+            ForEach(this.vm.moves, (record: RecordItem, index: number) => {
+              Row({ space: 8 }) {
+                Text(`${index + 1}`)
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Medium)
+                  .fontFamily('monospace')
+                  .fontColor(this.vm.replayActive && this.vm.replayCursor === index + 1
+                    ? $r('app.color.accent') : $r('app.color.text_secondary'))
+                  .width(26)
+                  .height(22)
+                  .textAlign(TextAlign.Center)
+                  .borderRadius(8)
+                  .backgroundColor(this.vm.replayActive && this.vm.replayCursor === index + 1
+                    ? $r('app.color.accent_bg') : $r('app.color.surface_1'))
+                Circle({ width: 8, height: 8 })
+                  .fill(sideDotColor(this.vm.gameType, record.side))
+                  .stroke($r('app.color.hairline'))
+                  .strokeWidth(1)
+                Text(record.notation)
+                  .fontSize(13)
+                  .fontFamily('monospace')
+                  .layoutWeight(1)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .fontColor($r('app.color.text_primary'))
+                Text(`${Math.round(record.elapsedMs / 100) / 10}s`)
+                  .fontSize(11)
+                  .fontFamily('monospace')
+                  .fontColor($r('app.color.text_tertiary'))
+              }
+              .width('100%')
+              .height(38)
+              .padding({ left: 8, right: 10 })
+              .borderRadius(10)
+              .backgroundColor(this.vm.replayActive && this.vm.replayCursor === index + 1
+                ? $r('app.color.accent_soft') : Color.Transparent)
+              .border({
+                width: { left: this.vm.replayActive && this.vm.replayCursor === index + 1 ? 3 : 0 },
+                color: $r('app.color.accent')
+              })
+              .onClick(() => {
+                // 点击步数：进入复盘并跳到该步之后
+                if (!this.vm.replayActive) {
+                  this.vm.enterReplay();
+                }
+                this.vm.replaySeek(index + 1);
+              })
+            }, (record: RecordItem, index: number): string => index.toString())
           }
           .width('100%')
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
-          .borderRadius(6)
-          .backgroundColor(this.vm.replayActive && this.vm.replayCursor === index + 1
-            ? $r('app.color.warn_bg') : Color.Transparent)
-          .onClick(() => {
-            // 点击步数：进入复盘并跳到该步之后
-            if (!this.vm.replayActive) {
-              this.vm.enterReplay();
-            }
-            this.vm.replaySeek(index + 1);
-          })
-        }, (record: RecordItem, index: number): string => index.toString())
+        }
+        .height(160)
+        .width('100%')
+        .scrollBar(BarState.Off)
       }
-      .width('100%')
     }
-    .height(150)
     .width('100%')
-    .borderRadius(8)
-    .backgroundColor($r('app.color.input_bg'))
     .padding(8)
+    .borderRadius(16)
+    .backgroundColor($r('app.color.surface_1'))
+    .border({ width: 1, color: $r('app.color.hairline') })
+    .shadow({ radius: 10, color: $r('app.color.shadow'), offsetY: 3 })
+    .transition(TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut }))
   }
 }
 

@@ -167,40 +167,45 @@ ROLES = {
         'tags': ['LanDiscovery', 'LanTcpTransport', 'LineBuffer', 'UDP', 'TCP', 'bindSocket', '45678'],
         'note': '监听先于 await 注册并补 error 日志；UDP 广播尝试 bindSocket 绑定 WLAN，失败降级；仅需 INTERNET + GET_NETWORK_INFO。'
     },
+    'view/theme/DesignTokens.ets': {
+        'layer': '界面', 'role': '设计令牌：圆角 / 间距 / 动效时长常量 + 按棋种渐变视觉 / 状态胶囊 / 执子方色点纯函数',
+        'tags': ['DesignTokens', '设计令牌', 'gameVisual', 'statusTone', 'sideDotColor', '圆角', '动效时长'],
+        'note': '颜色型令牌统一使用 resources/base|dark/element/color.json 的成对键；本文件只放布局度量常量与动态纯函数映射，各页面统一引用。'
+    },
     'view/pages/HomePage.ets': {
-        'layer': '界面', 'role': '首页：五棋种卡片列表 + 模式选择弹窗（本地双人 / 局域网）',
-        'tags': ['HomePage', '棋种列表', 'ModeDialog', 'SessionCarrier', '条件渲染'],
-        'note': '弹窗改用 Stack 条件渲染，规避 .overlay() 空节点拦截触摸的问题。'
+        'layer': '界面', 'role': '首页：渐变背景 + Hero 统计胶囊 + Bento 棋种网格（主卡 + 2×2）+ 底部上滑模式选择 Sheet',
+        'tags': ['HomePage', 'Bento', 'ModeDialog', 'Sheet', '错峰入场', '统计胶囊', 'SessionCarrier', '条件渲染'],
+        'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；改为底部上滑 Sheet；统计仅读取 ArchiveService.listSummaries()。'
     },
     'view/pages/GamePage.ets': {
         'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认',
         'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'ExitDialog', 'moreMenuItems', '响应式'],
-        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs。'
+        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；玻璃状态栏 + CheckPill 独立呼吸组件 + 卡片化复盘/步数列表，业务回调未变。'
     },
     'view/pages/HistoryPage.ets': {
         'layer': '界面', 'role': '历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除',
         'tags': ['HistoryPage', '扫选', 'cacheSweepRects', 'sweepSelectAt', '批量删除', '重命名'],
-        'note': '扫选缓存卡片 Y 区间并做 px2vp 换算，避免逐帧 getRectangleById 卡顿。'
+        'note': '扫选缓存卡片 Y 区间并做 px2vp 换算，避免逐帧 getRectangleById 卡顿；视觉升级为分段胶囊筛选 + 色条卡片 + 空态引导。'
     },
     'view/pages/SettingsPage.ets': {
         'layer': '界面', 'role': '设置页：落子确认、撤销上限、自动保存、主题、音效振动、复盘速度',
         'tags': ['SettingsPage', 'RowToggle', 'RowStepper', 'RowThemePicker', '设置'],
-        'note': '修改即时 SettingsStore.update 持久化；恢复默认设置按钮。'
+        'note': '修改即时 SettingsStore.update 持久化；分组卡片 + 圆形色点主题选择 + 圆形步进器；恢复默认低饱和描边，完成按钮强调色渐变。'
     },
     'view/pages/LanPage.ets': {
         'layer': '界面', 'role': '局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入',
         'tags': ['LanPage', '房间发现', 'startScan', 'prune', 'doHost', 'doJoin'],
-        'note': 'onShown 开启扫描、onHidden/onAboutToDisappear 停止；房间 key = hostAddress:port。'
+        'note': 'onShown 开启扫描与雷达脉冲定时器，onHidden/aboutToDisappear/stopScan 统一清理；房间 key = hostAddress:port。'
     },
     'view/board/BoardView.ets': {
         'layer': '界面', 'role': 'Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画',
         'tags': ['BoardView', 'Canvas', 'nodeToWorld', 'worldToScreen', 'handleTap', 'drawStones', 'drawXiangqiPieces', 'drawChessPieces', 'drawCheckersBoard', 'easeOutBack'],
-        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms。'
+        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；合法落点光晕、将军呼吸光环共用同一帧循环，aboutToDisappear 清理。'
     },
     'view/board/MinimapView.ets': {
         'layer': '界面', 'role': '小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动',
         'tags': ['MinimapView', 'locate', 'mapDragStart', 'centerViewportOn', 'clampPos', '视口'],
-        'note': '子手势优先：地图内拖动改视口、地图外拖动移窗口；draw 改读 vm.getDisplayState()，复盘跟随游标。'
+        'note': '子手势优先：地图内拖动改视口、地图外拖动移窗口；draw 改读 vm.getDisplayState()，复盘跟随游标；玻璃卡片化 + 视口红框四角 L 形角标。'
     },
 }
 

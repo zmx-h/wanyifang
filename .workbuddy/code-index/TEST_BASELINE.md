@@ -166,3 +166,55 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 | 易错清单针对性回归 | **14/14 通过，0 失败** |
 
 **合计：401 项检查全部通过，失败 0**（321 + 47 + 3 + 16 + 14）。
+
+
+---
+
+## 8. 界面升级与编译验证（2026-12-29）
+
+### 8.1 改动范围
+
+- Design Token：`entry/src/main/resources/base/element/color.json` 与 `dark/element/color.json` 保留全部旧键并成对新增 `bg_grad_start/bg_grad_end/surface_1/surface_2/hairline/glass_bg/glass_border/accent_strong/accent_soft/gold/gold_bg/shadow/text_on_accent`；新增 `entry/src/main/ets/view/theme/DesignTokens.ets`（圆角/间距/动效时长常量 + `gameVisual` / `statusTone` / `sideDotColor` / `gameShortLabel` 纯函数）。
+- 页面：`HomePage`（渐变背景 + 装饰光晕 + 统计胶囊 + Bento 主卡/2×2 网格 + 错峰入场 + 底部上滑模式 Sheet）、`GamePage`（玻璃状态栏 + 独立 `CheckPill` 呼吸组件 + 主次操作栏 + 卡片化复盘条 + 步数列表高亮 + 确认/联机条过渡 + 卡片弹窗）、`HistoryPage`（分段胶囊筛选 + 色条状态卡片 + 空态引导 + 卡片弹窗）、`SettingsPage`（分组卡片 + 圆形主题色点 + 圆形步进器 + 低饱和描边恢复默认）、`LanPage`（雷达脉冲双层同心圆，`pulseTimer` 随 `stopScan/onHidden/aboutToDisappear` 清理）。
+- 棋盘：`BoardView`（合法落点渐变光晕+呼吸、最后一手双环、选中环加粗+外发光、象棋/国象将军红色呼吸光环、双层涟漪；与落子动画共用同一帧循环 `ensureLoop/tickAnim`，`aboutToDisappear` 清理 timer）；`MinimapView`（玻璃卡片 + 标题栏/关闭按钮 + 视口红框四角 L 形角标）。
+- 未改动 `core/`、`data/`、`viewmodel/`、`pages/Index.ets` 业务契约；仅更新 `.workbuddy/code-index/build_index.py` ROLES（新增 DesignTokens 条目与页面 note）及 `.workbuddy/tests/pitfalls-regression.mjs` 索引文件数断言（36 → 37）。
+
+### 8.2 hvigor 编译验证
+
+```bash
+cd E:/rabbish/wanyifang && DEVECO_SDK_HOME="D:/developer/DevEco Studio/sdk" "D:/developer/DevEco Studio/tools/hvigor/bin/hvigorw.bat" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+```
+
+| 任务 | 结果 |
+| --- | --- |
+| `CompileArkTS` | **通过**（0 error；仅剩既有 `promptAction.showToast` deprecated / 可能抛异常类 WARN，新增与改动代码无新增 WARN） |
+| `PackageHap` | **通过** |
+| `SignHap` | 失败（本机无证书，`Invalid storeFile value`，预期内） |
+| 产物 | `entry/build/default/outputs/default/entry-default-unsigned.hap` 已生成 |
+
+### 8.3 复测结果（全部通过）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+```
+
+| 套件 | 结果 | 说明 |
+| --- | --- | --- |
+| 静态校验 | **337/337 通过，0 失败** | 索引重建：37 文件、142 index imports、151 src imports、7 配置（较上轮 +16 项来自新增 DesignTokens 文件及其 import） |
+| 核心基线 | **47/47 通过，0 失败** | 未触碰规则与数据层 |
+| 已知缺陷探针 | **3/3 修复验证通过** | FIX-1/FIX-2/FIX-3 输出与基线一致 |
+| 针对性回归 | **16/16 通过，0 失败** | GamePage 新版仍保留 `SettingsStore.getInstance().get().replaySpeedMs`、新局 `clearCurrentGame()` 先于 `startNewGame()`；MinimapView 仍用 `getDisplayState()` |
+| 易错清单回归 | **14/14 通过，0 失败** | 37 个业务文件无 any/unknown/Object.assign/双断言；SettingsPage 恢复默认按钮对比度断言通过 |
+
+**合计：417 项检查全部通过，失败 0**（337 + 47 + 3 + 16 + 14；原有 401 项全部保留通过，新增 16 项为索引随新文件自然增长）。
+
+### 8.4 剩余风险
+
+- 未在真机/模拟器上截图验收：玻璃半透明叠加、渐变卡片对比度、底部 Sheet 过渡与 `TransitionEffect` 插入/移除动画的观感需真机确认。
+- 动画性能需真机确认：BoardView 在存在合法落点或将军局面时以 40ms 间隔重绘（约 25fps），跳棋/围棋多合法点场景需观察帧率；CheckPill 与 LanPage 雷达脉冲为小组件/小范围状态驱动。
+- HomePage 统计胶囊仅读取 `ArchiveService.listSummaries()`，从对局返回首页后需点击卡片或进入历史页时才会刷新，未引入新的全局状态订阅。

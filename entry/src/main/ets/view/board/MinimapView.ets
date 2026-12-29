@@ -65,30 +65,45 @@ export struct MinimapView {
       .height(64)
       .justifyContent(FlexAlign.Center)
       .backgroundColor($r('app.color.brand_blue'))
-      .borderRadius({ topLeft: 12, bottomLeft: 12 })
+      .borderRadius({ topLeft: 14, bottomLeft: 14 })
 
-      // 地图卡片
+      // 地图卡片（轻玻璃卡片：半透明底 + 细描边 + 柔和阴影）
       Column() {
         Row() {
-          Text('拖动地图')
-            .fontSize(10)
-            .fontColor('#8A8A8A')
+          Row({ space: 4 }) {
+            Circle({ width: 5, height: 5 })
+              .fill($r('app.color.accent'))
+            Text('拖动地图')
+              .fontSize(10)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_secondary'))
+          }
+
           Blank()
-          Text('✕')
-            .fontSize(12)
-            .fontColor('#999999')
-            .padding({ left: 8, right: 2 })
-            .onClick(() => {
-              this.vm.minimapVisible = false;
-            })
+
+          Row() {
+            Text('✕')
+              .fontSize(11)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_secondary'))
+          }
+          .width(22)
+          .height(22)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(11)
+          .backgroundColor($r('app.color.btn_plain_bg'))
+          .onClick(() => {
+            this.vm.minimapVisible = false;
+          })
         }
         .width('100%')
-        .height(22)
-        .padding({ left: 8, right: 6 })
+        .height(24)
+        .padding({ left: 8, right: 4 })
 
         Canvas(this.context2d)
           .width(this.mapSize)
           .height(this.mapSize)
+          .borderRadius(8)
           .onReady(() => {
             this.draw();
           })
@@ -107,12 +122,12 @@ export struct MinimapView {
           )
       }
       .width(this.mapSize + 14)
-      .backgroundColor('rgba(255,255,255,0.96)')
-      .borderRadius({ topLeft: 4, topRight: 12, bottomLeft: 4, bottomRight: 12 })
-      .border({ width: 1.5, color: 'rgba(0,0,0,0.18)' })
+      .backgroundColor($r('app.color.glass_bg'))
+      .borderRadius({ topLeft: 4, topRight: 14, bottomLeft: 4, bottomRight: 14 })
+      .border({ width: 1, color: $r('app.color.glass_border') })
     }
     .alignItems(VerticalAlign.Center)
-    .shadow({ radius: 8, color: 'rgba(0,0,0,0.2)', offsetY: 2 })
+    .shadow({ radius: 14, color: $r('app.color.shadow'), offsetY: 5 })
     .position({ x: this.posX, y: this.posY })
     // 地图外的把手/标题栏/卡片边缘拖动 = 移动悬浮窗；
     // 地图画布内部有独立的视口拖动手势（子手势优先），不会走到这里
@@ -298,5 +313,22 @@ export struct MinimapView {
     ctx.strokeStyle = '#E04040';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(vx, vy, vw, vw);
+    // 视口红框四角 L 形角标
+    const corner: number = Math.min(12, Math.max(4, vw * 0.32));
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(vx, vy + corner);
+    ctx.lineTo(vx, vy);
+    ctx.lineTo(vx + corner, vy);
+    ctx.moveTo(vx + vw - corner, vy);
+    ctx.lineTo(vx + vw, vy);
+    ctx.lineTo(vx + vw, vy + corner);
+    ctx.moveTo(vx + vw, vy + vw - corner);
+    ctx.lineTo(vx + vw, vy + vw);
+    ctx.lineTo(vx + vw - corner, vy + vw);
+    ctx.moveTo(vx + corner, vy + vw);
+    ctx.lineTo(vx, vy + vw);
+    ctx.lineTo(vx, vy + vw - corner);
+    ctx.stroke();
   }
 }

@@ -87,6 +87,58 @@
     {
       "name": "header_subtext",
       "value": "#A9C7AC"
+    },
+    {
+      "name": "bg_grad_start",
+      "value": "#101512"
+    },
+    {
+      "name": "bg_grad_end",
+      "value": "#0B0F12"
+    },
+    {
+      "name": "surface_1",
+      "value": "#1E1E24"
+    },
+    {
+      "name": "surface_2",
+      "value": "#262630"
+    },
+    {
+      "name": "hairline",
+      "value": "#2E2E38"
+    },
+    {
+      "name": "glass_bg",
+      "value": "#B31C1C22"
+    },
+    {
+      "name": "glass_border",
+      "value": "#26FFFFFF"
+    },
+    {
+      "name": "accent_strong",
+      "value": "#8CEBA0"
+    },
+    {
+      "name": "accent_soft",
+      "value": "#1E3A26"
+    },
+    {
+      "name": "gold",
+      "value": "#F0C36A"
+    },
+    {
+      "name": "gold_bg",
+      "value": "#3A2E15"
+    },
+    {
+      "name": "shadow",
+      "value": "#59000000"
+    },
+    {
+      "name": "text_on_accent",
+      "value": "#07170C"
     }
   ]
 }

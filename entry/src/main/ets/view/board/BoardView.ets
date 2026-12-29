@@ -15,6 +15,7 @@ import { GameSessionVM } from '../../viewmodel/GameSessionVM';
 import { GomokuRules } from '../../core/rules/gomoku/GomokuRules';
 import { NodeLayout } from '../../core/topology/IBoardTopology';
 import { GameType } from '../../core/model/GameTypes';
+import type { BaseGameState, XiangqiState, ChessState } from '../../core/model/GameState';
 
 const COLOR_LAST_MOVE: string = '#E04040';
 const COLOR_LEGAL_HINT: string = '#4080E0';
@@ -72,18 +73,23 @@ export struct BoardView {
   private animNode: number = -1;      // 落子动画目标点
   private animStartMs: number = 0;
   private animTimer: number = -1;
+  private loopRunning: boolean = false; // 帧循环是否在跑（落子动画 / 合法点与将军呼吸共用）
+  private destroyed: boolean = false;
   private prevLastNode: number = -1;  // 上一帧最后一手位置（触发动画用）
   private prevLastPiece: number = -1;
 
   aboutToAppear(): void {
+    this.destroyed = false;
     this.recalcMetrics();
   }
 
   aboutToDisappear(): void {
+    this.destroyed = true;
     if (this.animTimer >= 0) {
       clearTimeout(this.animTimer);
       this.animTimer = -1;
     }
+    this.loopRunning = false;
   }
 
   private theme(): BoardTheme {
@@ -309,6 +315,9 @@ export struct BoardView {
   // ---- 绘制 ----
 
   private drawAll(): void {
+    if (this.destroyed) {
+      return;
+    }
     const ctx = this.context2d;
     const topology = this.vm.topology;
     const state = this.vm.getDisplayState();
@@ -357,6 +366,7 @@ export struct BoardView {
       this.drawStars(ctx, topology);
       this.drawStones(ctx, state.board);
     }
+    this.drawCheckHalo(ctx, state);
     this.drawLegalHints(ctx);
     this.drawPlaceRipple(ctx);
     this.drawLastMoveMarker(ctx);
@@ -364,6 +374,22 @@ export struct BoardView {
     this.drawPendingMarker(ctx);
 
     ctx.restore();
+
+    // 合法落点呼吸 / 将军光环 / 落子动画共用同一帧循环，销毁时统一清理
+    if (this.animNode >= 0 || this.vm.legalTargets.length > 0 || this.isCheckState(state)) {
+      this.ensureLoop();
+    }
+  }
+
+  /** 当前显示局面是否处于将军（象棋 / 国象） */
+  private isCheckState(state: BaseGameState): boolean {
+    if (this.vm.gameType === GameType.XIANGQI) {
+      return (state as XiangqiState).inCheck;
+    }
+    if (this.vm.gameType === GameType.CHESS) {
+      return (state as ChessState).inCheck;
+    }
+    return false;
   }
 
   private isXiangqi(): boolean {
@@ -437,18 +463,40 @@ export struct BoardView {
   }
 
   private drawLegalHints(ctx: CanvasRenderingContext2D): void {
-    if (this.vm.legalTargets.length === 0) {
+    const targets: number[] = this.vm.legalTargets;
+    if (targets.length === 0) {
       return;
     }
-    ctx.fillStyle = COLOR_LEGAL_HINT;
-    ctx.globalAlpha = 0.38;
-    for (let i: number = 0; i < this.vm.legalTargets.length; i++) {
-      const p: PixelPos = this.nodeToWorld(this.vm.legalTargets[i]);
+    const breath: number = 0.5 + 0.5 * Math.sin(Date.now() / 520);
+    const cell: number = this.cellSize;
+    for (let i: number = 0; i < targets.length; i++) {
+      const p: PixelPos = this.nodeToWorld(targets[i]);
+      // 外圈柔和光晕（径向渐变 + 轻微呼吸）
+      const haloR: number = cell * (0.32 + 0.05 * breath);
+      const halo = ctx.createRadialGradient(p.x, p.y, cell * 0.08, p.x, p.y, haloR);
+      halo.addColorStop(0, `rgba(64,128,224,${(0.30 + 0.10 * breath).toFixed(3)})`);
+      halo.addColorStop(1, 'rgba(64,128,224,0)');
       ctx.beginPath();
-      ctx.arc(p.x, p.y, this.cellSize * 0.22, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+      ctx.fillStyle = halo;
+      ctx.fill();
+      // 细环
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, cell * 0.25, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(64,128,224,${(0.40 + 0.18 * breath).toFixed(3)})`;
+      ctx.lineWidth = 1.2 / this.vm.viewScale;
+      ctx.stroke();
+      // 中心渐变小圆
+      const dotR: number = cell * 0.16;
+      const grad = ctx.createRadialGradient(
+        p.x - dotR * 0.3, p.y - dotR * 0.3, dotR * 0.1, p.x, p.y, dotR);
+      grad.addColorStop(0, '#9CC0FF');
+      grad.addColorStop(1, '#2F6FDE');
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, dotR, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
       ctx.fill();
     }
-    ctx.globalAlpha = 1;
   }
 
   private drawStones(ctx: CanvasRenderingContext2D, board: number[]): void {
@@ -714,10 +762,55 @@ export struct BoardView {
       return;
     }
     const p: PixelPos = this.nodeToWorld(lastNode);
+    // 双环：外圈细环 + 内点
     ctx.strokeStyle = COLOR_LAST_MOVE;
     ctx.lineWidth = 2 / this.vm.viewScale;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, this.cellSize * 0.2, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, this.cellSize * 0.27, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, Math.max(2, this.cellSize * 0.085), 0, Math.PI * 2);
+    ctx.fillStyle = COLOR_LAST_MOVE;
+    ctx.fill();
+  }
+
+  /** 将军提示：在将 / 帅 / 王所在节点绘制红色呼吸光环与柔光 */
+  private drawCheckHalo(ctx: CanvasRenderingContext2D, state: BaseGameState): void {
+    if (!this.isCheckState(state)) {
+      return;
+    }
+    if (this.vm.gameType !== GameType.XIANGQI && this.vm.gameType !== GameType.CHESS) {
+      return;
+    }
+    const board: number[] = state.board;
+    const side: number = state.sideToMove;
+    let kingNode: number = -1;
+    for (let i: number = 0; i < board.length; i++) {
+      const piece: number = board[i];
+      if (piece >= 0 && piece % 16 === 1 && (piece >= 16 ? 1 : 0) === side) {
+        kingNode = i;
+        break;
+      }
+    }
+    if (kingNode < 0) {
+      return;
+    }
+    const p: PixelPos = this.nodeToWorld(kingNode);
+    const pulse: number = 0.5 + 0.5 * Math.sin(Date.now() / 420);
+    const baseR: number = this.cellSize * (this.isXiangqi() ? 0.42 : 0.44);
+    const r: number = baseR * (1.12 + 0.10 * pulse);
+    const glow = ctx.createRadialGradient(p.x, p.y, baseR * 0.62, p.x, p.y, r + baseR * 0.4);
+    glow.addColorStop(0, 'rgba(224,64,64,0)');
+    glow.addColorStop(0.55, `rgba(224,64,64,${(0.18 + 0.16 * pulse).toFixed(3)})`);
+    glow.addColorStop(1, 'rgba(224,64,64,0)');
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + baseR * 0.4, 0, Math.PI * 2);
+    ctx.fillStyle = glow;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(224,64,64,${(0.55 + 0.40 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 2.5 / this.vm.viewScale;
     ctx.stroke();
   }
 
@@ -729,21 +822,44 @@ export struct BoardView {
     this.animStartMs = Date.now();
     if (this.animTimer >= 0) {
       clearTimeout(this.animTimer);
+      this.animTimer = -1;
     }
+    this.loopRunning = false;
+    this.ensureLoop();
+  }
+
+  /** 确保帧循环已启动（已有循环时不重复注册，避免多 timer 叠加） */
+  private ensureLoop(): void {
+    if (this.destroyed || this.loopRunning) {
+      return;
+    }
+    this.loopRunning = true;
     this.tickAnim();
   }
 
   private tickAnim(): void {
-    if (Date.now() - this.animStartMs >= ANIM_PLACE_MS) {
-      this.animNode = -1;
+    if (this.destroyed) {
+      this.loopRunning = false;
       this.animTimer = -1;
-      this.drawAll();
       return;
     }
+    const now: number = Date.now();
+    const animating: boolean = this.animNode >= 0 && now - this.animStartMs < ANIM_PLACE_MS;
+    if (this.animNode >= 0 && !animating) {
+      this.animNode = -1;
+    }
     this.drawAll();
-    this.animTimer = setTimeout(() => {
-      this.tickAnim();
-    }, 16);
+    const state = this.vm.getDisplayState();
+    const pulsing: boolean = this.vm.legalTargets.length > 0
+      || (state !== null && this.isCheckState(state));
+    if (animating || pulsing) {
+      this.animTimer = setTimeout(() => {
+        this.tickAnim();
+      }, animating ? 16 : 40);
+    } else {
+      this.animTimer = -1;
+      this.loopRunning = false;
+    }
   }
 
   /** 该点当前动画缩放系数：1.38 → 0.96 → 1.0（easeOutBack 回弹）；非动画点返回 1 */
@@ -759,23 +875,36 @@ export struct BoardView {
     return 1.38 - 0.38 * back;
   }
 
-  /** 落子涟漪：红色圆环向外扩散并淡出 */
+  /** 落子涟漪：双层圆环向外扩散并淡出（第二层延迟 70ms 形成余韵） */
   private drawPlaceRipple(ctx: CanvasRenderingContext2D): void {
     if (this.animNode < 0) {
       return;
     }
-    const p: number = Math.min(1, Math.max(0, (Date.now() - this.animStartMs) / ANIM_PLACE_MS));
+    const elapsed: number = Date.now() - this.animStartMs;
+    const p: number = Math.min(1, Math.max(0, elapsed / ANIM_PLACE_MS));
     if (p >= 1) {
       return;
     }
     const pt: PixelPos = this.nodeToWorld(this.animNode);
-    const r: number = this.cellSize * (0.45 + 0.55 * p);
-    const alpha: number = 0.5 * (1 - p);
+    // 外层
+    const r1: number = this.cellSize * (0.45 + 0.62 * p);
+    const a1: number = 0.48 * (1 - p);
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(224,64,64,${alpha.toFixed(3)})`;
-    ctx.lineWidth = 2 / this.vm.viewScale;
+    ctx.arc(pt.x, pt.y, r1, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(224,64,64,${a1.toFixed(3)})`;
+    ctx.lineWidth = 2.2 / this.vm.viewScale;
     ctx.stroke();
+    // 内层（延迟）
+    const p2: number = Math.min(1, Math.max(0, (elapsed - 70) / ANIM_PLACE_MS));
+    if (elapsed > 70 && p2 < 1) {
+      const r2: number = this.cellSize * (0.38 + 0.52 * p2);
+      const a2: number = 0.34 * (1 - p2);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r2, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(224,64,64,${a2.toFixed(3)})`;
+      ctx.lineWidth = 1.6 / this.vm.viewScale;
+      ctx.stroke();
+    }
   }
 
   /** 落子确认：待确认目标点橙色圈 */
@@ -796,10 +925,18 @@ export struct BoardView {
       return;
     }
     const p: PixelPos = this.nodeToWorld(this.vm.selectedNode);
-    ctx.strokeStyle = COLOR_SELECT;
-    ctx.lineWidth = 2 / this.vm.viewScale;
+    const r: number = this.cellSize * 0.5;
+    // 外发光（加粗柔环）
+    ctx.strokeStyle = 'rgba(32,160,32,0.20)';
+    ctx.lineWidth = 8 / this.vm.viewScale;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, this.cellSize * 0.5, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.stroke();
+    // 主选中环
+    ctx.strokeStyle = COLOR_SELECT;
+    ctx.lineWidth = 3 / this.vm.viewScale;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.stroke();
   }
 }

@@ -7,9 +7,9 @@
 
 | 指标 | 数值 |
 | --- | --- |
-| 业务源码文件 | 36 |
-| 源码总行数 | 10101 |
-| 提取符号数 | 632 |
+| 业务源码文件 | 37 |
+| 源码总行数 | 11593 |
+| 提取符号数 | 702 |
 | 分层数 | 12 |
 
 五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；
@@ -166,17 +166,18 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | `core/topology/RectTopology.ets` | 106 | 矩形网格拓扑（象棋/国象/五子棋/围棋共用），含四方向成线缓存 | `RectTopology`, `constructor`, `getLayout`, `getAllLayouts`, `toNode`, `getRow` |
 | `core/topology/StarTopology.ets` | 264 | 中国跳棋六角星 121 格拓扑（cube 坐标 + 6 个各 10 格的角） | `SQRT3`, `HEX_RADIUS`, `CORNER_DEPTH`, `constructor`, `key`, `buildCells`, `addCell`, `buildCorners` |
 
-### 界面（7）
+### 界面（8）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `view/board/BoardView.ets` | 817 | Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画 | `COLOR_LAST_MOVE`, `COLOR_LEGAL_HINT`, `COLOR_SELECT`, `aboutToAppear`, `aboutToDisappear`, `theme`, `onVmChanged`, `build` |
-| `view/board/MinimapView.ets` | 302 | 小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动 | `GRIP_W`, `MINIMAP_W`, `MINIMAP_H`, `onVmChanged`, `onBoundsChange`, `clampPos`, `build`, `locate` |
-| `view/pages/GamePage.ets` | 723 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `GameContent`, `build`, `aboutToAppear`, `aboutToDisappear`, `isWide`, `panelWidth` |
-| `view/pages/HistoryPage.ets` | 712 | 历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除 | `FilterChip`, `FILTER_CHIPS`, `HistoryPage`, `aboutToAppear`, `reload`, `statusText`, `fmtTime`, `pad` |
-| `view/pages/HomePage.ets` | 291 | 首页：五棋种卡片列表 + 模式选择弹窗（本地双人 / 局域网） | `GameEntry`, `HomePage`, `build`, `buildVm`, `gotoGame`, `startGame`, `doStart` |
-| `view/pages/LanPage.ets` | 341 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `startScan`, `stopScan`, `prune`, `syncRooms` |
-| `view/pages/SettingsPage.ets` | 192 | 设置页：落子确认、撤销上限、自动保存、主题、音效振动、复盘速度 | `SettingsPage`, `ThemeOption`, `aboutToAppear`, `save`, `build`, `SectionTitle` |
+| `view/board/BoardView.ets` | 954 | Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画 | `COLOR_LAST_MOVE`, `COLOR_LEGAL_HINT`, `COLOR_SELECT`, `aboutToAppear`, `aboutToDisappear`, `theme`, `onVmChanged`, `build` |
+| `view/board/MinimapView.ets` | 334 | 小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动 | `GRIP_W`, `MINIMAP_W`, `MINIMAP_H`, `onVmChanged`, `onBoundsChange`, `clampPos`, `build`, `locate` |
+| `view/pages/GamePage.ets` | 1018 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `CheckPill`, `build`, `aboutToAppear`, `aboutToDisappear`, `build`, `aboutToAppear` |
+| `view/pages/HistoryPage.ets` | 912 | 历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除 | `FilterChip`, `FILTER_CHIPS`, `HistoryPage`, `aboutToAppear`, `reload`, `statusText`, `fmtTime`, `pad` |
+| `view/pages/HomePage.ets` | 670 | 首页：渐变背景 + Hero 统计胶囊 + Bento 棋种网格（主卡 + 2×2）+ 底部上滑模式选择 Sheet | `HERO_TOP`, `GameEntry`, `HeroStat`, `aboutToAppear`, `aboutToDisappear`, `refreshStats`, `heroStats`, `onCardTouch` |
+| `view/pages/LanPage.ets` | 467 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `PulseRings`, `startScan`, `stopScan`, `startPulse` |
+| `view/pages/SettingsPage.ets` | 325 | 设置页：落子确认、撤销上限、自动保存、主题、音效振动、复盘速度 | `SettingsPage`, `ThemeOption`, `aboutToAppear`, `save`, `onPress`, `build`, `SectionTitle` |
+| `view/theme/DesignTokens.ets` | 190 | 设计令牌：圆角 / 间距 / 动效时长常量 + 按棋种渐变视觉 / 状态胶囊 / 执子方色点纯函数 | `RADIUS_CARD`, `RADIUS_CARD_LG`, `RADIUS_DIALOG` |
 
 ### 联机会话（1）
 

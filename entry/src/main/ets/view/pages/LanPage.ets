@@ -5,6 +5,7 @@
 //   - 房间列表实时刷新：主机每 2s 广播一包，>6s 未收到则从列表剔除
 //   - 创建房间 = VM.startRemoteHost（TCP 监听 + UDP 广播本机房间）
 //   - 点房间卡片 = VM.joinRemote（自动连主机 IP，无需手输）
+// 视觉：轻量雷达脉冲（环形扩散呼吸，随扫描启停清理定时器）、卡片化房间列表与醒目开房按钮。
 
 import { GameSessionVM } from '../../viewmodel/GameSessionVM';
 import { SessionCarrier } from '../../viewmodel/SessionCarrier';
@@ -14,6 +15,9 @@ import { ArchiveService } from '../../data/ArchiveService';
 import { LanDiscovery } from '../../data/LanTransport';
 import type { LanRoomInfo } from '../../core/net/LanProtocol';
 import { promptAction } from '@kit.ArkUI';
+import {
+  DUR_PULSE, RADIUS_CARD, RADIUS_INPUT, SPACE_SM
+} from '../theme/DesignTokens';
 
 interface RoomEntry {
   key: string;
@@ -44,37 +48,61 @@ export struct LanPage {
   @State rooms: RoomEntry[] = [];
   @State nickInput: string = '玩家';
   @State busy: boolean = false;
+  @State pulseOn: boolean = false;
+  @State pressedCreate: boolean = false;
   private discovery: LanDiscovery = new LanDiscovery();
   private seen: Map<string, RoomEntry> = new Map();
   private pruneTimer: number = -1;
+  private pulseTimer: number = -1;
 
   build() {
     NavDestination() {
       Column() {
-        // ---- 顶栏 ----
-        Row({ space: 12 }) {
-          Text('‹')
-            .fontSize(26)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-            .width(40)
-            .height(40)
-            .textAlign(TextAlign.Center)
-            .borderRadius(20)
-            .onClick(() => {
-              this.pathStack.pop();
-            })
-          Text('局域网对战')
-            .fontSize(20)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
-          Text('● 扫描中')
-            .fontSize(11)
-            .fontColor($r('app.color.accent'))
+        // ---- 顶栏：返回 + 标题 + 扫描状态（雷达脉冲） ----
+        Row({ space: 10 }) {
+          Row() {
+            Text('‹')
+              .fontSize(24)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_primary'))
+          }
+          .width(40)
+          .height(40)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(20)
+          .backgroundColor($r('app.color.surface_1'))
+          .border({ width: 1, color: $r('app.color.hairline') })
+          .shadow({ radius: 8, color: $r('app.color.shadow'), offsetY: 2 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
+          .onClick(() => {
+            this.pathStack.pop();
+          })
+
+          Column({ space: 2 }) {
+            Text('局域网对战')
+              .fontSize(20)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_primary'))
+            Text('同一 Wi-Fi 自动发现房间')
+              .fontSize(11)
+              .fontColor($r('app.color.text_secondary'))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Row({ space: 2 }) {
+            this.PulseRings(14)
+            Text('扫描中')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.accent'))
+          }
+          .padding({ left: 8, right: 12, top: 6, bottom: 6 })
+          .borderRadius(16)
+          .backgroundColor($r('app.color.accent_bg'))
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 14, bottom: 10 })
+        .padding({ left: 16, right: 16, top: 14, bottom: 12 })
 
         // ---- 昵称 + 创建房间 ----
         Row({ space: 10 }) {
@@ -82,38 +110,67 @@ export struct LanPage {
             .onChange((v: string) => {
               this.nickInput = v;
             })
-            .height(44)
+            .height(46)
             .fontSize(14)
+            .fontColor($r('app.color.text_primary'))
+            .placeholderColor($r('app.color.text_tertiary'))
             .backgroundColor($r('app.color.input_bg'))
-            .borderRadius(12)
+            .borderRadius(RADIUS_INPUT)
+            .border({ width: 1, color: $r('app.color.hairline') })
+            .padding({ left: 14, right: 14 })
             .layoutWeight(1)
 
           Button(`创建${this.gameName(this.gameType)}房间`)
             .fontSize(14)
-            .height(44)
-            .padding({ left: 14, right: 14 })
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_on_accent'))
+            .height(46)
+            .padding({ left: 18, right: 18 })
+            .borderRadius(23)
             .labelStyle({ minFontSize: 12 })
             .backgroundColor($r('app.color.accent'))
+            .linearGradient({
+              angle: 135,
+              colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+            })
+            .shadow({ radius: 12, color: 'rgba(31,122,54,0.30)', offsetY: 5 })
+            .opacity(this.busy ? 0.5 : 1)
+            .scale({ x: this.pressedCreate ? 0.96 : 1, y: this.pressedCreate ? 0.96 : 1 })
+            .animation({ duration: 140, curve: Curve.EaseOut })
+            .onTouch((event: TouchEvent) => {
+              if (event.type === TouchType.Down) {
+                this.pressedCreate = true;
+              } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+                this.pressedCreate = false;
+              }
+            })
             .enabled(!this.busy)
             .onClick(() => {
               this.doHost();
             })
         }
         .width('100%')
-        .padding({ left: 16, right: 16, top: 4, bottom: 10 })
+        .padding({ left: 16, right: 16, top: 2, bottom: 10 })
 
         // ---- 棋种切换（创建房间用） ----
         Scroll() {
-          Row({ space: 8 }) {
+          Row({ space: SPACE_SM }) {
             ForEach(GAME_CHIPS, (chip: GameChip) => {
               Text(`${chip.emoji} ${chip.title}`)
                 .fontSize(13)
+                .fontWeight(this.gameType === chip.gameType ? FontWeight.Medium : FontWeight.Normal)
                 .padding({ left: 14, right: 14, top: 8, bottom: 8 })
                 .borderRadius(18)
                 .fontColor(this.gameType === chip.gameType
-                  ? Color.White : $r('app.color.text_secondary'))
+                  ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
                 .backgroundColor(this.gameType === chip.gameType
-                  ? $r('app.color.accent') : $r('app.color.btn_plain_bg'))
+                  ? $r('app.color.accent') : $r('app.color.surface_1'))
+                .border({
+                  width: 1,
+                  color: this.gameType === chip.gameType
+                    ? $r('app.color.accent') : $r('app.color.hairline')
+                })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
                 .onClick(() => {
                   this.gameType = chip.gameType;
                 })
@@ -124,18 +181,28 @@ export struct LanPage {
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
         .width('100%')
+        .margin({ bottom: 4 })
 
         // ---- 房间列表 / 空态 ----
         if (this.rooms.length === 0) {
           Column({ space: 10 }) {
-            Text('📡')
-              .fontSize(44)
+            Stack({ alignContent: Alignment.Center }) {
+              this.PulseRings(56)
+              Circle({ width: 86, height: 86 })
+                .fill($r('app.color.accent_bg'))
+              Text('📡')
+                .fontSize(36)
+            }
+            .width(150)
+            .height(150)
+
             Text('正在扫描同 Wi-Fi 下的房间…')
               .fontSize(15)
-              .fontColor($r('app.color.text_secondary'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
             Text('让对方也打开万弈坊进入局域网对战，\n房间会自动出现在这里')
               .fontSize(12)
-              .fontColor($r('app.color.text_tertiary'))
+              .fontColor($r('app.color.text_secondary'))
               .textAlign(TextAlign.Center)
               .lineHeight(20)
           }
@@ -147,13 +214,14 @@ export struct LanPage {
             Column({ space: 10 }) {
               ForEach(this.rooms, (entry: RoomEntry) => {
                 Row({ space: 12 }) {
-                  Text('📡')
-                    .fontSize(20)
-                    .width(44)
-                    .height(44)
-                    .textAlign(TextAlign.Center)
-                    .borderRadius(14)
-                    .backgroundColor($r('app.color.btn_plain_bg'))
+                  Stack({ alignContent: Alignment.Center }) {
+                    Circle({ width: 46, height: 46 })
+                      .fill($r('app.color.accent_bg'))
+                    Text('📡')
+                      .fontSize(20)
+                  }
+                  .width(46)
+                  .height(46)
 
                   Column({ space: 4 }) {
                     Text(entry.room.roomName)
@@ -174,14 +242,23 @@ export struct LanPage {
                   Text('加入 ›')
                     .fontSize(13)
                     .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.accent'))
+                    .fontColor($r('app.color.text_on_accent'))
+                    .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+                    .borderRadius(17)
+                    .backgroundColor($r('app.color.accent'))
+                    .linearGradient({
+                      angle: 135,
+                      colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+                    })
+                    .shadow({ radius: 8, color: 'rgba(31,122,54,0.28)', offsetY: 3 })
                 }
                 .width('100%')
                 .padding(14)
-                .borderRadius(16)
-                .backgroundColor($r('app.color.card_bg'))
-                .shadow({ radius: 6, color: 'rgba(0,0,0,0.06)', offsetY: 2 })
-                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+                .borderRadius(RADIUS_CARD)
+                .backgroundColor($r('app.color.surface_1'))
+                .border({ width: 1, color: $r('app.color.hairline') })
+                .shadow({ radius: 12, color: $r('app.color.shadow'), offsetY: 4 })
+                .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
                 .onClick(() => {
                   this.doJoin(entry.room);
                 })
@@ -197,6 +274,10 @@ export struct LanPage {
       }
       .width('100%')
       .height('100%')
+      .linearGradient({
+        angle: 165,
+        colors: [[$r('app.color.bg_grad_start'), 0], [$r('app.color.bg_grad_end'), 1]]
+      })
       .backgroundColor($r('app.color.page_bg'))
     }
     .onReady((ctx: NavDestinationContext) => {
@@ -212,6 +293,30 @@ export struct LanPage {
       this.stopScan();
     })
     .hideTitleBar(true)
+  }
+
+  /** 轻量雷达脉冲：两层同心圆扩散并淡出（依赖 pulseOn 由脉冲定时器驱动，随扫描停止清理） */
+  @Builder
+  PulseRings(d: number) {
+    Stack({ alignContent: Alignment.Center }) {
+      Circle({ width: d, height: d })
+        .fill(Color.Transparent)
+        .stroke($r('app.color.accent'))
+        .strokeWidth(1.6)
+        .opacity(this.pulseOn ? 0 : 0.55)
+        .scale({ x: this.pulseOn ? 2.0 : 0.55, y: this.pulseOn ? 2.0 : 0.55 })
+        .animation({ duration: DUR_PULSE, curve: Curve.EaseOut })
+      Circle({ width: d, height: d })
+        .fill(Color.Transparent)
+        .stroke($r('app.color.accent'))
+        .strokeWidth(1.2)
+        .opacity(this.pulseOn ? 0 : 0.32)
+        .scale({ x: this.pulseOn ? 1.6 : 0.45, y: this.pulseOn ? 1.6 : 0.45 })
+        .animation({ duration: DUR_PULSE, curve: Curve.EaseOut, delay: 160 })
+    }
+    .width(d * 2.05)
+    .height(d * 2.05)
+    .hitTestBehavior(HitTestMode.None)
   }
 
   // ---- 扫描 ----
@@ -230,6 +335,7 @@ export struct LanPage {
     this.pruneTimer = setInterval(() => {
       this.prune();
     }, 1500);
+    this.startPulse();
   }
 
   private stopScan(): void {
@@ -237,7 +343,27 @@ export struct LanPage {
       clearInterval(this.pruneTimer);
       this.pruneTimer = -1;
     }
+    this.stopPulse();
     this.discovery.stopListen();
+  }
+
+  /** 启动雷达脉冲定时器（已存在则不重复注册） */
+  private startPulse(): void {
+    if (this.pulseTimer >= 0) {
+      return;
+    }
+    this.pulseTimer = setInterval(() => {
+      this.pulseOn = !this.pulseOn;
+    }, 1000);
+  }
+
+  /** 停止雷达脉冲并清理定时器（aboutToDisappear / onHidden / stopScan 统一走这里） */
+  private stopPulse(): void {
+    if (this.pulseTimer >= 0) {
+      clearInterval(this.pulseTimer);
+      this.pulseTimer = -1;
+    }
+    this.pulseOn = false;
   }
 
   /** 剔除超时未广播的房间（主机已关） */

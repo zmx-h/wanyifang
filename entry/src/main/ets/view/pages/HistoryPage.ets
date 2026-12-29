@@ -2,12 +2,16 @@
 // 位置：entry/src/main/ets/view/pages/HistoryPage.ets
 // 数据来自 RecordRepo 的索引（index.json 摘要列表），
 // 点击条目加载完整棋谱并重放恢复，经 SessionCarrier 进入 GamePage。
+// 视觉：分段胶囊筛选、左侧棋种色条 + 状态胶囊卡片、空态引导；扫选 / 多选 / 返回键拦截逻辑完全保留。
 
 import type { RecordSummary } from '../../core/model/GameRecord';
 import { GameStatus, GameType } from '../../core/model/GameTypes';
 import { ArchiveService } from '../../data/ArchiveService';
 import { SessionCarrier } from '../../viewmodel/SessionCarrier';
 import { promptAction } from '@kit.ArkUI';
+import {
+  DUR_BASE, gameVisual, RADIUS_CARD, RADIUS_DIALOG, RADIUS_INPUT, statusTone
+} from '../theme/DesignTokens';
 
 /** 筛选标签（null = 全部） */
 interface FilterChip {
@@ -84,6 +88,17 @@ export struct HistoryPage {
 
   private pad(n: number): string {
     return n < 10 ? `0${n}` : `${n}`;
+  }
+
+  /** 进行中局数（顶部副标题统计） */
+  private playingCount(): number {
+    let n: number = 0;
+    for (let i: number = 0; i < this.summaries.length; i++) {
+      if (this.summaries[i].status === GameStatus.PLAYING) {
+        n++;
+      }
+    }
+    return n;
   }
 
   private open(s: RecordSummary): void {
@@ -309,17 +324,32 @@ export struct HistoryPage {
   /** 重命名弹窗内容 */
   @Builder
   RenameDialog() {
-    Column({ space: 14 }) {
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Circle({ width: 56, height: 56 })
+          .fill($r('app.color.brand_blue_bg'))
+        Text('✎')
+          .fontSize(22)
+          .fontColor($r('app.color.brand_blue'))
+      }
+      .width(56)
+      .height(56)
+      .margin({ bottom: 12 })
+
       Text('重命名对局')
-        .fontSize(17)
+        .fontSize(18)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
+        .margin({ bottom: 14 })
 
       TextInput({ text: this.renameInput, placeholder: '输入新的对局名称' })
-        .height(44)
+        .height(46)
         .fontSize(14)
+        .fontColor($r('app.color.text_primary'))
+        .placeholderColor($r('app.color.text_tertiary'))
         .backgroundColor($r('app.color.input_bg'))
-        .borderRadius(10)
+        .borderRadius(RADIUS_INPUT)
+        .border({ width: 1, color: $r('app.color.hairline') })
         .onChange((v: string) => {
           this.renameInput = v;
         })
@@ -328,76 +358,108 @@ export struct HistoryPage {
         Button('取消')
           .fontSize(14)
           .layoutWeight(1)
-          .height(40)
-          .borderRadius(20)
+          .height(44)
+          .borderRadius(22)
           .backgroundColor($r('app.color.btn_plain_bg'))
           .fontColor($r('app.color.btn_plain_text'))
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
           .onClick(() => {
             this.renameShow = false;
           })
         Button('确定')
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_on_accent'))
           .layoutWeight(1)
-          .height(40)
-          .borderRadius(20)
+          .height(44)
+          .borderRadius(22)
           .backgroundColor($r('app.color.accent'))
+          .linearGradient({
+            angle: 135,
+            colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+          })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
           .onClick(() => {
             this.confirmRename();
           })
       }
       .width('100%')
+      .margin({ top: 18 })
     }
-    .width('80%')
-    .padding(22)
-    .borderRadius(18)
+    .width('82%')
+    .constraintSize({ maxWidth: 360 })
+    .padding({ left: 22, right: 22, top: 24, bottom: 18 })
+    .borderRadius(RADIUS_DIALOG)
     .backgroundColor($r('app.color.dialog_bg'))
-    .shadow({ radius: 24, color: 'rgba(0,0,0,0.3)' })
+    .shadow({ radius: 30, color: 'rgba(0,0,0,0.30)', offsetY: 10 })
+    .transition(
+      TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+        .combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }))
+    )
   }
 
   /** 批量删除确认弹窗内容 */
   @Builder
   DeleteConfirmDialog() {
-    Column({ space: 14 }) {
+    Column() {
+      Stack({ alignContent: Alignment.Center }) {
+        Circle({ width: 56, height: 56 })
+          .fill('rgba(208,64,64,0.12)')
+        Text('🗑')
+          .fontSize(22)
+      }
+      .width(56)
+      .height(56)
+      .margin({ bottom: 12 })
+
       Text('删除对局')
-        .fontSize(17)
+        .fontSize(18)
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
       Text(`确定删除选中的 ${this.selectedIds.length} 局对局吗？删除后无法恢复。`)
         .fontSize(13)
         .fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center)
+        .lineHeight(20)
+        .margin({ top: 8, bottom: 18 })
 
       Row({ space: 10 }) {
         Button('取消')
           .fontSize(14)
           .layoutWeight(1)
-          .height(40)
-          .borderRadius(20)
+          .height(44)
+          .borderRadius(22)
           .backgroundColor($r('app.color.btn_plain_bg'))
           .fontColor($r('app.color.btn_plain_text'))
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
           .onClick(() => {
             this.confirmShow = false;
           })
         Button('删除')
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .layoutWeight(1)
-          .height(40)
-          .borderRadius(20)
-          .backgroundColor($r('app.color.danger'))
           .fontColor('#FFFFFF')
+          .layoutWeight(1)
+          .height(44)
+          .borderRadius(22)
+          .backgroundColor($r('app.color.danger'))
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
           .onClick(() => {
             this.doBatchDelete();
           })
       }
       .width('100%')
     }
-    .width('78%')
-    .padding(22)
-    .borderRadius(18)
+    .width('82%')
+    .constraintSize({ maxWidth: 360 })
+    .padding({ left: 22, right: 22, top: 24, bottom: 18 })
+    .borderRadius(RADIUS_DIALOG)
     .backgroundColor($r('app.color.dialog_bg'))
-    .shadow({ radius: 24, color: 'rgba(0,0,0,0.3)' })
+    .shadow({ radius: 30, color: 'rgba(0,0,0,0.30)', offsetY: 10 })
+    .transition(
+      TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+        .combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }))
+    )
   }
 
   build() {
@@ -406,72 +468,115 @@ export struct HistoryPage {
         Column() {
         // ---- 顶栏（普通态 / 多选管理态） ----
         if (!this.selectMode) {
-          Row({ space: 12 }) {
-            Button('‹ 返回')
-              .fontSize(14)
-              .backgroundColor($r('app.color.btn_plain_bg'))
+          Row({ space: 10 }) {
+            Row() {
+              Text('‹')
+                .fontSize(24)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+            }
+            .width(40)
+            .height(40)
+            .justifyContent(FlexAlign.Center)
+            .borderRadius(20)
+            .backgroundColor($r('app.color.surface_1'))
+            .border({ width: 1, color: $r('app.color.hairline') })
+            .shadow({ radius: 8, color: $r('app.color.shadow'), offsetY: 2 })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
+            .onClick(() => {
+              this.pathStack.pop();
+            })
+
+            Column({ space: 2 }) {
+              Text('历史对局')
+                .fontSize(22)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+              Text(`${this.summaries.length} 局存档 · ${this.playingCount()} 局进行中`)
+                .fontSize(11)
+                .fontColor($r('app.color.text_secondary'))
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Text('刷新')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.btn_plain_text'))
-              .onClick(() => {
-                this.pathStack.pop();
-              })
-            Text('历史对局')
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
-            Button('刷新')
-              .fontSize(13)
-              .backgroundColor($r('app.color.btn_plain_bg'))
-              .fontColor($r('app.color.btn_plain_text'))
+              .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+              .borderRadius(18)
+              .backgroundColor($r('app.color.surface_1'))
+              .border({ width: 1, color: $r('app.color.hairline') })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
               .onClick(() => {
                 this.reload();
               })
-            Button('管理')
-              .fontSize(13)
+            Text('管理')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.summaries.length > 0 ? $r('app.color.accent') : $r('app.color.text_tertiary'))
+              .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+              .borderRadius(18)
               .backgroundColor($r('app.color.accent_bg'))
-              .fontColor($r('app.color.accent'))
-              .enabled(this.summaries.length > 0)
+              .opacity(this.summaries.length > 0 ? 1 : 0.5)
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
               .onClick(() => {
-                this.enterSelectMode();
+                if (this.summaries.length > 0) {
+                  this.enterSelectMode();
+                }
               })
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 14, bottom: 10 })
+          .padding({ left: 16, right: 16, top: 14, bottom: 12 })
         } else {
-          Row({ space: 12 }) {
-            Button('取消')
-              .fontSize(14)
-              .backgroundColor($r('app.color.btn_plain_bg'))
+          Row({ space: 8 }) {
+            Text('取消')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.btn_plain_text'))
+              .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+              .borderRadius(18)
+              .backgroundColor($r('app.color.surface_1'))
+              .border({ width: 1, color: $r('app.color.hairline') })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
               .onClick(() => {
                 this.exitSelectMode();
               })
             Text(`已选 ${this.selectedIds.length} 局`)
-              .fontSize(17)
+              .fontSize(18)
               .fontWeight(FontWeight.Bold)
               .fontColor($r('app.color.text_primary'))
               .layoutWeight(1)
-            Button('全选')
-              .fontSize(13)
-              .backgroundColor($r('app.color.btn_plain_bg'))
+              .textAlign(TextAlign.Center)
+            Text('全选')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.btn_plain_text'))
+              .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+              .borderRadius(18)
+              .backgroundColor($r('app.color.surface_1'))
+              .border({ width: 1, color: $r('app.color.hairline') })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
               .onClick(() => {
                 this.selectAllVisible();
               })
-            Button(`删除(${this.selectedIds.length})`)
-              .fontSize(13)
-              .padding({ left: 4, right: 4 })
-              .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 13 })
+            Text(`删除(${this.selectedIds.length})`)
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.selectedIds.length > 0 ? '#FFFFFF' : $r('app.color.text_tertiary'))
+              .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+              .borderRadius(18)
               .backgroundColor(this.selectedIds.length > 0
                 ? $r('app.color.danger') : $r('app.color.btn_plain_bg'))
-              .fontColor(this.selectedIds.length > 0 ? '#FFFFFF' : $r('app.color.text_tertiary'))
-              .enabled(this.selectedIds.length > 0)
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
               .onClick(() => {
-                this.confirmShow = true;
+                if (this.selectedIds.length > 0) {
+                  this.confirmShow = true;
+                }
               })
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 14, bottom: 10 })
+          .padding({ left: 16, right: 16, top: 14, bottom: 12 })
         }
 
         // 多选模式提示
@@ -481,29 +586,34 @@ export struct HistoryPage {
             .fontColor($r('app.color.text_tertiary'))
             .width('100%')
             .textAlign(TextAlign.Center)
-            .padding({ bottom: 6 })
+            .padding({ bottom: 8 })
         }
 
-        // ---- 筛选标签行（有存档时显示，横向可滚动） ----
+        // ---- 筛选标签行（有存档时显示，分段胶囊样式，横向可滚动） ----
         if (this.summaries.length > 0) {
           Scroll() {
-            Row({ space: 8 }) {
+            Row({ space: 4 }) {
               ForEach(FILTER_CHIPS, (chip: FilterChip) => {
                 Text(chip.label)
                   .fontSize(13)
                   .fontWeight(this.filter === chip.gameType ? FontWeight.Medium : FontWeight.Normal)
-                  .padding({ left: 14, right: 14, top: 7, bottom: 7 })
-                  .borderRadius(16)
+                  .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+                  .borderRadius(17)
                   .backgroundColor(this.filter === chip.gameType
-                    ? $r('app.color.accent') : $r('app.color.btn_plain_bg'))
+                    ? $r('app.color.accent') : Color.Transparent)
                   .fontColor(this.filter === chip.gameType
-                    ? '#FFFFFF' : $r('app.color.btn_plain_text'))
-                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.92 })
+                    ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+                  .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
                   .onClick(() => {
                     this.filter = chip.gameType;
                   })
               }, (chip: FilterChip): string => chip.label)
             }
+            .padding(4)
+            .borderRadius(21)
+            .backgroundColor($r('app.color.surface_1'))
+            .border({ width: 1, color: $r('app.color.hairline') })
+            .shadow({ radius: 8, color: $r('app.color.shadow'), offsetY: 2 })
           }
           .scrollable(ScrollDirection.Horizontal)
           .scrollBar(BarState.Off)
@@ -515,15 +625,42 @@ export struct HistoryPage {
         // ---- 列表 ----
         if (this.summaries.length === 0) {
           Column({ space: 10 }) {
-            Text('📜')
-              .fontSize(40)
+            Stack({ alignContent: Alignment.Center }) {
+              Circle({ width: 104, height: 104 })
+                .fill($r('app.color.accent_bg'))
+              Text('📜')
+                .fontSize(44)
+            }
+            .width(104)
+            .height(104)
+            .margin({ bottom: 4 })
             Text('暂无历史对局')
-              .fontSize(15)
-              .fontColor($r('app.color.text_secondary'))
+              .fontSize(17)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
             Text('对局中每步会自动存档，也可点「保存」手动归档')
               .fontSize(12)
-              .fontColor($r('app.color.text_tertiary'))
+              .fontColor($r('app.color.text_secondary'))
               .textAlign(TextAlign.Center)
+              .lineHeight(18)
+            Button('去下一局')
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_on_accent'))
+              .height(42)
+              .padding({ left: 26, right: 26 })
+              .borderRadius(21)
+              .margin({ top: 10 })
+              .backgroundColor($r('app.color.accent'))
+              .linearGradient({
+                angle: 135,
+                colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+              })
+              .shadow({ radius: 12, color: 'rgba(31,122,54,0.28)', offsetY: 5 })
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+              .onClick(() => {
+                this.pathStack.clear();
+              })
           }
           .width('100%')
           .layoutWeight(1)
@@ -531,8 +668,14 @@ export struct HistoryPage {
           .padding({ left: 32, right: 32 })
         } else if (this.visibleSummaries().length === 0) {
           Column({ space: 10 }) {
-            Text('🔍')
-              .fontSize(40)
+            Stack({ alignContent: Alignment.Center }) {
+              Circle({ width: 96, height: 96 })
+                .fill($r('app.color.surface_2'))
+              Text('🔍')
+                .fontSize(40)
+            }
+            .width(96)
+            .height(96)
             Text('该棋种暂无对局')
               .fontSize(15)
               .fontColor($r('app.color.text_secondary'))
@@ -548,7 +691,7 @@ export struct HistoryPage {
                   // 多选模式：左侧勾选指示圈
                   if (this.selectMode) {
                     Text(this.isSelected(s.id) ? '✓' : '')
-                      .fontSize(14)
+                      .fontSize(13)
                       .fontWeight(FontWeight.Bold)
                       .width(22)
                       .height(22)
@@ -563,7 +706,14 @@ export struct HistoryPage {
                           ? $r('app.color.accent') : $r('app.color.text_tertiary')
                       })
                   }
-                  Column({ space: 4 }) {
+                  // 左侧棋种色条
+                  Column()
+                    .width(4)
+                    .height(46)
+                    .borderRadius(2)
+                    .backgroundColor(gameVisual(s.gameType).gradEnd)
+
+                  Column({ space: 6 }) {
                     Row({ space: 6 }) {
                       Text(s.title)
                         .fontSize(15)
@@ -572,54 +722,98 @@ export struct HistoryPage {
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .layoutWeight(1)
-                      Text(this.gameTag(s.gameType))
-                        .fontSize(11)
+                      Text(this.statusText(s.status))
+                        .fontSize(10)
+                        .fontWeight(FontWeight.Medium)
                         .padding({ left: 8, right: 8, top: 3, bottom: 3 })
                         .borderRadius(10)
-                        .backgroundColor($r('app.color.accent_bg'))
-                        .fontColor($r('app.color.accent'))
+                        .fontColor(statusTone(s.status).fg)
+                        .backgroundColor(statusTone(s.status).bg)
                     }
                     .width('100%')
-                    Text(`${this.statusText(s.status)} · ${s.moveCount} 手 · 保存于 ${this.fmtTime(s.updatedAt)}`)
-                      .fontSize(12)
-                      .fontColor($r('app.color.text_secondary'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+                    Row({ space: 6 }) {
+                      Text(this.gameTag(s.gameType))
+                        .fontSize(10)
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor('#FFFFFF')
+                        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                        .borderRadius(8)
+                        .backgroundColor(gameVisual(s.gameType).gradEnd)
+                      Text(`${s.moveCount} 手`)
+                        .fontSize(11)
+                        .fontFamily('monospace')
+                        .fontColor($r('app.color.text_secondary'))
+                      Text(`· ${this.fmtTime(s.updatedAt)}`)
+                        .fontSize(11)
+                        .fontFamily('monospace')
+                        .fontColor($r('app.color.text_tertiary'))
+                    }
+                    .width('100%')
+
+                    // 普通模式：显示操作按钮；多选模式隐藏（整卡点击切换勾选）
+                    if (!this.selectMode) {
+                      Row({ space: 8 }) {
+                        Button(s.status === GameStatus.PLAYING ? '继续' : '复盘')
+                          .fontSize(12)
+                          .fontWeight(FontWeight.Medium)
+                          .height(32)
+                          .padding({ left: 16, right: 16 })
+                          .borderRadius(16)
+                          .backgroundColor($r('app.color.accent_bg'))
+                          .fontColor($r('app.color.accent'))
+                          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+                          .onClick(() => {
+                            this.open(s);
+                          })
+                        Blank()
+                        Row() {
+                          Text('✎')
+                            .fontSize(13)
+                            .fontColor($r('app.color.btn_plain_text'))
+                        }
+                        .width(32)
+                        .height(32)
+                        .justifyContent(FlexAlign.Center)
+                        .borderRadius(16)
+                        .backgroundColor($r('app.color.surface_2'))
+                        .border({ width: 1, color: $r('app.color.hairline') })
+                        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
+                        .onClick(() => {
+                          this.startRename(s);
+                        })
+                        Row() {
+                          Text('🗑')
+                            .fontSize(13)
+                        }
+                        .width(32)
+                        .height(32)
+                        .justifyContent(FlexAlign.Center)
+                        .borderRadius(16)
+                        .backgroundColor($r('app.color.surface_2'))
+                        .border({ width: 1, color: $r('app.color.hairline') })
+                        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.9 })
+                        .onClick(() => {
+                          this.remove(s);
+                        })
+                      }
+                      .width('100%')
+                    }
                   }
                   .alignItems(HorizontalAlign.Start)
                   .layoutWeight(1)
-
-                  // 普通模式：显示操作按钮；多选模式隐藏（整卡点击切换勾选）
-                  if (!this.selectMode) {
-                    Button(s.status === GameStatus.PLAYING ? '继续' : '复盘')
-                      .fontSize(13)
-                      .backgroundColor($r('app.color.accent_bg'))
-                      .fontColor($r('app.color.accent'))
-                      .onClick(() => {
-                        this.open(s);
-                      })
-                    Button('✎')
-                      .fontSize(13)
-                      .backgroundColor($r('app.color.btn_plain_bg'))
-                      .fontColor($r('app.color.btn_plain_text'))
-                      .onClick(() => {
-                        this.startRename(s);
-                      })
-                    Button('删除')
-                      .fontSize(13)
-                      .backgroundColor($r('app.color.btn_plain_bg'))
-                      .fontColor($r('app.color.danger'))
-                      .onClick(() => {
-                        this.remove(s);
-                      })
-                  }
                 }
                 .width('100%')
                 .padding(14)
-                .borderRadius(14)
+                .borderRadius(RADIUS_CARD)
                 .backgroundColor(this.isSelected(s.id) && this.selectMode
-                  ? $r('app.color.accent_bg') : $r('app.color.card_bg'))
-                .shadow({ radius: 4, color: 'rgba(0,0,0,0.05)', offsetY: 2 })
+                  ? $r('app.color.accent_soft') : $r('app.color.surface_1'))
+                .border({
+                  width: 1,
+                  color: this.isSelected(s.id) && this.selectMode
+                    ? $r('app.color.accent') : $r('app.color.hairline')
+                })
+                .shadow({ radius: 12, color: $r('app.color.shadow'), offsetY: 4 })
                 .onClick(() => {
                   if (this.selectMode) {
                     this.toggleSelect(s.id);
@@ -645,6 +839,10 @@ export struct HistoryPage {
       }
       .width('100%')
       .height('100%')
+      .linearGradient({
+        angle: 165,
+        colors: [[$r('app.color.bg_grad_start'), 0], [$r('app.color.bg_grad_end'), 1]]
+      })
       .backgroundColor($r('app.color.page_bg'))
 
         // ---- 重命名弹窗（条件渲染，关闭时无节点） ----
@@ -652,7 +850,8 @@ export struct HistoryPage {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('rgba(0,0,0,0.5)')
+            .backgroundColor('rgba(0,0,0,0.48)')
+            .transition(TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut }))
             .onClick(() => {
               this.renameShow = false;
             })
@@ -672,7 +871,8 @@ export struct HistoryPage {
           Column()
             .width('100%')
             .height('100%')
-            .backgroundColor('rgba(0,0,0,0.5)')
+            .backgroundColor('rgba(0,0,0,0.48)')
+            .transition(TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut }))
             .onClick(() => {
               this.confirmShow = false;
             })
