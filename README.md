@@ -1,0 +1,259 @@
+# 万弈坊 · HarmonyOS 五棋合一
+
+一款鸿蒙原生（ArkTS / Stage 模型 / API 26）的五棋合一应用：**五子棋、中国象棋、国际象棋、围棋（中国数子法）、中国跳棋**，支持本地双人同屏、局域网联机、棋谱存档与断点续玩、复盘、视口缩放与小地图、跨设备接续与系统云备份。
+
+> 规则引擎纯逻辑离线运行，不依赖任何服务端。
+
+---
+
+## 一、游戏玩法
+
+### 1. 五种棋
+
+| 棋种 | 棋盘 | 核心规则 | 胜负判定 |
+| --- | --- | --- | --- |
+| **五子棋** | 默认 15 路（9~19 可配） | 黑白轮流落子；可选「黑棋长连禁手（≥6 连判负）」 | 连成五子；棋盘填满和棋 |
+| **中国象棋** | 9 × 10 | 车 / 马 / 炮 / 相 / 仕 / 帅 / 兵；蹩马腿、塞象眼、象不过河、九宫限制、将帅照面 | 将杀、困毙（无子可动方负）、长将判负（连续 6 次）、三次重复或 60 回合无吃子无兵动判和 |
+| **国际象棋** | 8 × 8 | 六类棋子；王车易位（长/短）、吃过路兵、兵升变四选一（后/车/象/马） | 将杀、逼和（无子可动但未将军）、50 回合规则、三次重复、子力不足判和 |
+| **围棋** | 9 / 13 / 19 路（默认 19） | 气、提子、自杀禁着、简单打劫（ko）、弃一手（pass）、贴目 7.5 | 连续两次 pass 后按中国数子法结算（子 + 空 + 贴目） |
+| **中国跳棋** | 六角星 121 格，2~6 人 | 单步走相邻空位；隔一子对称跳，可连续跳，每个落点都可停 | 10 枚棋子全部进入对面角；多人局按到达顺序排名 |
+
+### 2. 通用操作
+
+- **落子**：点击棋子选中 → 高亮全部合法落点 → 点击目标落子；放置类棋种（五子棋/围棋）直接点空位。走法完全由本地规则引擎校验，不依赖任何服务端。
+- **落子确认**（设置可开）：第一次点击目标点进入橙色待确认状态，再点一次才落子，防误触。
+- **撤销 / 重做**：撤销有次数配额（设置中可调 0~50 或 `-1` 无限），重做不返还配额；新走法会清空重做栈。
+- **复盘**：对局中随时进入只读复盘，单步前后 / 首尾跳转、自动播放、点击步数列表直达某手；复盘不消耗撤销配额、不改棋谱。
+- **认输 / 弃一手**：认输直接判定负；围棋在「⋯」菜单里提供「弃一手」。
+- **局域网联机**：
+  1. 双方连接同一 Wi-Fi，打开「局域网对战」；
+  2. 一方选棋种点「创建房间」，页面自动广播房间（UDP，每 2 秒一包）；
+  3. 另一方大厅自动扫到房间卡片，点「加入」即可开始，无需输入 IP；
+  4. 主机为权威判定方（先手），客机走法经主机校验后广播，双方状态与终局保持一致。
+- **存档与续玩**：每步自动保存（300ms 防抖）；对局中可手动「保存进度」；退出进行中的对局会询问「保存并退出 / 不保存」；历史页可按棋种筛选、重命名、多选（支持按住滑动扫选）与批量删除，进行中的局点「继续」即可恢复。
+- **棋盘操作**：双指捏合缩放（1x~4x，以视口中心为锚点）、缩放后单指拖动平移、双击在 1x/2x 间切换、小地图悬浮窗可拖动并「指哪看哪」、支持全屏对局。
+- **主题与布局**：木纹 / 深色 / 浅色三套棋盘主题；手机竖屏与平板/折叠屏展开（600vp 断点）自动切换为「左棋盘 + 右侧信息栏」。
+
+---
+
+## 二、技术解析
+
+### 1. 技术栈
+
+- **语言与框架**：ArkTS（严格模式）+ ArkUI 声明式 UI（`Navigation` / `NavDestination` / `Canvas` / `@Observed` / `@ObjectLink` / `@Watch`）
+- **应用模型**：Stage 模型，单 `UIAbility` + `BackupExtensionAbility` 云备份扩展
+- **系统能力**：`@kit.NetworkKit`（TCP / UDP Socket、网络信息）、`@ohos.data.preferences`（设置持久化）、`@ohos.file.fs`（棋谱文件）、`@kit.AbilityKit`（跨设备接续）
+- **运行环境**：`targetSdkVersion 26.0.0` / `compatibleSdkVersion 26.0.0`，HarmonyOS 设备（手机 / 平板 / 2in1）
+
+### 2. 分层架构
+
+```text
+┌──────────────────────────── UI 层（ArkUI）────────────────────────────┐
+│  HomePage / GamePage / HistoryPage / SettingsPage / LanPage           │
+│  BoardView（Canvas 棋盘渲染·视口·手势·动画）  MinimapView（悬浮小地图） │
+└───────────────────────────────┬───────────────────────────────────────┘
+                                │ @ObjectLink / @Consume
+┌───────────────────────────────▼───────────────────────────────────────┐
+│                    GameSessionVM（@Observed 会话中枢）                  │
+│  选子/落子/撤销/重做/复盘/认输/视口/联机编排；持 state / topology / moves │
+└───────┬───────────────────────────────┬──────────────────────┬────────┘
+        │                               │                      │
+┌───────▼───────────────┐   ┌───────────▼────────────┐  ┌──────▼──────────┐
+│ core/rules            │   │ core/topology          │  │ core/net        │
+│ IGameRules 插件契约   │   │ IBoardTopology         │  │ LanMatchHost    │
+│ RuleRegistry          │   │ RectTopology           │  │ LanMatchClient  │
+│ 5 个棋种规则实现       │   │ StarTopology（121 格）  │  │ LanProtocol     │
+│ core/record core/replay│  │                        │  │                 │
+│ MoveRecorder/Undo/   │   │                        │  │                 │
+│ ReplayEngine         │   │                        │  │                 │
+└───────────────────────┘   └────────────────────────┘  └─────────────────┘
+                                │
+┌───────────────────────────────▼───────────────────────────────────────┐
+│                           data 层（持久化与传输）                        │
+│ SettingsStore(Preferences) · RecordRepo(JSON 文件) · AutoSaveService    │
+│ ArchiveService（VM↔GameRecord 转换） · LanTransport(UDP 广播 + TCP 行帧)  │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+**依赖方向**：`view → viewmodel → core`，`viewmodel → data → core`；`core` 层不依赖任何 UI 或系统持久化 API，可在 Node 中直接执行。
+
+### 3. 目录结构
+
+```text
+entry/src/main/ets/
+├── entryability/EntryAbility.ets   UIAbility 入口 + 跨设备接续
+├── backup/BackupExtension.ets      系统云备份/恢复扩展
+├── pages/Index.ets                 @Entry 容器 + Navigation 路由表
+├── core/                           纯逻辑层
+│   ├── model/                      GameTypes / GameState / GameMove / GameRecord
+│   ├── topology/                   IBoardTopology · RectTopology · StarTopology
+│   ├── rules/                      IGameRules · RuleRegistry · 五棋种实现
+│   ├── record/                     MoveRecorder · UndoManager
+│   ├── replay/                     ReplayEngine
+│   └── net/                        LanProtocol · LanMatch
+├── data/                           SettingsStore · RecordRepo · AutoSaveService
+│                                   · ArchiveService · LanTransport
+├── viewmodel/                      GameSessionVM · SessionCarrier
+└── view/
+    ├── pages/                      Home / Game / History / Settings / Lan
+    └── board/                      BoardView · MinimapView
+```
+
+### 4. 核心设计
+
+#### ① 规则插件化：一个接口装下五种棋
+
+`core/rules/IGameRules.ets` 定义统一契约 `GameRules<S extends BaseGameState>`：
+
+```ts
+validateConfig(config) / createTopology(config) / createInitialState(config)
+generateMoves(state, from) / generateAllMoves(state) / isLegal(state, move)
+getPieceSide(piece) / applyMove(state, move)
+getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(state)
+```
+
+- 新增棋种只需实现接口并在 `RuleRegistry.init()` 注册，UI、存档、复盘、联机层**零改动**。
+- `applyMove` 是**纯函数**：不改入参、返回全新状态；配置（如五子棋禁手）随 `state` 传递，不依赖任何静态可变字段。
+- 走法生成分「伪合法」与「真合法」两层：先生成候选，再经 `isLegal` 过滤掉送将、将帅照面等，兼顾性能与正确性。
+
+#### ② 棋盘拓扑：坐标与渲染解耦
+
+`IBoardTopology` 统一 1 维节点编号与几何：
+
+- `RectTopology`：矩形网格（象棋 / 国象 / 五子棋 / 围棋），提供 `toNode`、四方向成线缓存 `getLines()`、归一化布局 `getLayout()`。
+- `StarTopology`：跳棋六角星，基于 cube 坐标 `(x+y+z=0)` 生成中心六边形（半径 4，61 格）+ 6 个角（各 10 格）= 121 格；`getNeighbors` 给六方向邻接，`getJumpTarget` 算隔子对称落点，布局用统一比例尺避免三角网格纵向拉伸。
+- 布局输出归一化坐标 `[0,1]`，`BoardView` 乘画布尺寸得到像素，规则层与渲染层只通过 `node` 编号交互。
+
+#### ③ 状态推进：不可变状态 + 四栈协同
+
+`GameSessionVM` 维护 `state`（当前局面）、`stateStack`（每步前局面）、`moves`（棋谱记录）、`redoStack`（被撤销走法），并委托：
+
+- `MoveRecorder`：生成带时间戳与耗时（`elapsedMs`）的 `MoveRecord`；
+- `UndoManager`：撤销配额与重做栈规则（撤销扣配额、重做不返还、新走法清空重做）；
+- `ReplayEngine`：一次性重放缓存全部中间状态，复盘游标 O(1) 跳转与 `fork` 重下。
+
+#### ④ 会话中枢：`@Observed GameSessionVM`
+
+- 所有页面与 Canvas 组件通过 `@ObjectLink` 订阅同一个 VM，属性变更自动触发重绘，不持有任何 UI 引用。
+- 交互入口 `onTapNode(node)` 统一处理：复盘只读 → 对局结束拦截 → 落子确认二段式 → 放置/移动类分支 → 选中己方棋子并高亮合法落点 → 提交走法。
+- `loadFromRecord(record)` 按棋谱重放重建整局（含坏档防御：遇到非法步中断并保留已重放部分），恢复时间、记谱、撤销配额与续玩状态。
+
+#### ⑤ 局域网联机：权威主机 + 行帧通道
+
+```text
+客机                                  主机（权威判定方）
+ │  UDP 广播发现房间（45678）  ←──────── 每 2s 广播
+ │  TCP connect（45679）                 │
+ │  HELLO ──────────────────────────────▶│ 分配座位 / 满员拒绝（JOIN_REJECT）
+ │  ◀────────────────────────── WELCOME + SYNC（当前权威局面）
+ │  MOVE ───────────────────────────────▶│ rules.isLegal → applyMove → 状态栈
+ │  ◀────────────────────────── MOVE_ACK（合法走法 + 权威状态 JSON）
+ │  ◀────────────────────────── MOVE_REJECT（非法/非你回合）
+ │  UNDO_REQUEST ───────────────────────▶│ 状态栈回滚 → UNDO_ACK（带权威状态）
+ │                                       │ 终局 → GAME_OVER + 结果
+```
+
+- 协议为 JSON 行帧（`\n` 分割），`LineBuffer` 处理 TCP 粘包/拆包。
+- 主机保留 `stateStack` 实现真悔棋；终局 `GameStatus` 通过 `winStatusOf(gameType, winner)` 统一按棋种映射。
+- 纯逻辑层（`LanMatchHost/Client`）通过 `ILanTransport` 抽象与传输解耦，单测用 `MemoryTransport` 在进程内端到端跑完整对局。
+- 真机传输 `LanTransport` 实现 UDP 房间发现（优先绑定 WLAN 网卡，失败降级）与 TCP 服务/连接，监听先于 `await` 注册，避免丢消息窗口。
+
+#### ⑥ 存档与自动保存
+
+```text
+落子/撤销/重做/认输 → VM.autoSaveHook → ArchiveService.scheduleAuto
+   → AutoSaveService（300ms 防抖）→ RecordRepo
+        ├── index.json（摘要索引，列表页只读它）
+        ├── records/{id}.json（每局完整棋谱）
+        └── current.json（当前进行中对局指针，断点续玩）
+```
+
+- 存档文件为可序列化 `GameRecord`（配置 + 全部走法 + 结果 + 耗时 + 撤销配额）。
+- 终局时由规则引擎补齐 `winner / reason / detail`；手动认输单独还原 `reason: 'resign'`。
+- 历史页按棋种筛选、重命名、多选扫选（缓存卡片 Y 区间 + 边缘自动滚动，避免逐帧测量造成卡顿）。
+- 系统云备份通过 `backup_config.json` 声明包含 `preferences/` 与 `files/`，由系统按清单自动备份/恢复。
+
+#### ⑦ 渲染与交互：Canvas + 视口变换
+
+- `BoardView` 用 Canvas 绘制：棋盘网格、楚河汉界、格子棋盘、星形点位、棋子渐变与投影、合法点提示、最后一手标记、待确认标记、选中圈。
+- 视口模型：`world` 坐标 = 棋盘内容坐标；`nodeToWorld` / `worldToScreen` 互转；`translate → scale → translate` 完成缩放平移，`clip` 限制绘制区域。
+- 手势：双指捏合缩放、单指平移（仅在缩放态生效）、双击 1x↔2x、单击按最近节点 + 阈值命中；`MinimapView` 显示全盘缩略与红色视口框，支持「指哪看哪」与地图内拖视口。
+- 落子动画：`easeOutBack` 回弹缩放 + 红色扩散涟漪（260ms，16ms 帧循环），定时器在组件销毁时清理。
+
+#### ⑧ 鸿蒙系统能力接入
+
+- **跨设备接续**：`module.json5` 开启 `continuable`；源端 `onContinue` 把当前对局序列化为 `GameRecord` JSON 写入 `wantParam`（<100KB 校验，无对局返回 `REJECT`），并关闭 Navigation 页面栈自动恢复；对端 `onCreate/onNewWant` 仅在 `CONTINUATION` 启动原因下把记录交给 `Index` 消费，自动恢复并进入对局页；补实现 `onWindowStageRestore`。
+- **应用设置**：`SettingsStore` 基于 Preferences 持久化，`Index` 启动时 `await` 加载后再消费接续记录，避免首屏读到默认值。
+
+### 5. 一步棋的旅程
+
+```text
+用户点击棋盘
+  → BoardView.handleTap（反算 world 坐标 → 最近节点命中）
+  → GameSessionVM.onTapNode（选子 → 高亮合法目标）
+  → 再点目标：tryMove / tryPlace
+  → rules.isLegal（过滤伪合法）
+  → VM.commitMove → rules.applyMove（纯函数生成新状态）
+  → stateStack / moves / UndoManager 同步 → 自动保存钩子
+  → @Observed 属性变更 → BoardView.drawAll 重绘 + 落子动画
+```
+
+### 6. 质量保障
+
+- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端与回归用例；当前 **401 项断言全部通过**（静态校验 321 + 核心规则 47 + 缺陷探针 3 + 回归 30）。
+- **项目内文档**：
+  - `.workbuddy/code-index/CODE_INDEX.md` —— 架构与符号速查（覆盖全部业务源码）
+  - `.workbuddy/code-index/code-index.html` —— 离线可搜索代码索引页（支持符号检索与源码定位）
+  - `.workbuddy/code-index/PITFALLS.md` —— 52 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势）
+  - `.workbuddy/code-index/TEST_BASELINE.md` —— 测试基线、修复记录与复现命令
+  - `.workbuddy/code-index/HARMONYOS_API_NOTES.md` —— 鸿蒙官方 API 核对笔记
+
+---
+
+## 三、构建与运行
+
+### 方式一：DevEco Studio（推荐）
+
+1. 安装 DevEco Studio 26.x（HarmonyOS SDK API 26）。
+2. `Open` 打开工程根目录，等待 Sync 完成。
+3. 登录华为账号，在 `File → Project Structure → Signing Configs` 勾选 **Automatically generate signature**（生成调试证书与 Profile）。
+4. 连接真机（开启开发者模式与 USB 调试，`hdc list targets` 可见设备），选择设备后点 **Run**。首次启动会自动编译、签名、安装并拉起 `EntryAbility`。
+5. 开发期修改 ArkTS 代码后可直接使用工具栏 **Hot Reload** 增量推送，不重启 Ability、保留当前对局。
+
+### 方式二：命令行
+
+```bash
+# 项目根目录执行；需保证 DEVECO_SDK_HOME 指向 DevEco Studio 自带 SDK
+# hvigorw 位于 DevEco Studio 安装目录的 tools/hvigor/bin/ 下（或使用 command-line-tools）
+hvigorw assembleHap --mode module -p product=default -p module=entry@default --no-daemon
+
+# 安装到已授权真机
+hdc install -r entry/build/default/outputs/default/entry-default-signed.hap
+hdc shell aa start -a EntryAbility -b com.ruoan.wanyifang
+```
+
+> 未配置签名时构建会在 `SignHap` 阶段报证书缺失，但已产出 `entry-default-unsigned.hap`（无法直接安装到真机，需自行签名）。
+
+### 发布包
+
+GitHub Releases 提供各版本产物：
+[**Releases**](https://github.com/zmx-h/wanyifang/releases) · 最新 [`v1.0.0`](https://github.com/zmx-h/wanyifang/releases/tag/v1.0.0)
+
+- `wanyifang-v1.0.0-unsigned.hap`：未签名 HAP（1.14 MB），真机安装前需用 DevEco 自动签名或 `hap-sign-tool` 重新签名。
+- `wanyifang-v1.0.0-source.zip`：与 tag 一致的源码压缩包。
+
+---
+
+## 四、已知限制与后续方向
+
+- 3 人以上跳棋的联机多连接路由与名次榜 UI 尚未完整实现（规则层已支持排名顺序）。
+- UDP 房间广播与 Socket 通信运行在 UI 线程，极端场景可迁移至 Worker/taskpool。
+- 跨设备接续与系统云备份依赖真机系统能力，当前按官方文档规范实现并通过静态/逻辑测试，尚需真机联调确认。
+- 发布包需开发者自行签名；HMOS 上架所需的软著与 App 备案等资质不在代码范畴内。
+
+---
+
+## 五、参与与反馈
+
+- 代码索引、易错清单与测试脚本随仓库提供，便于快速定位与二次开发。
+- 欢迎提 Issue / PR 反馈棋规细节、联机体验或鸿蒙能力适配问题。
