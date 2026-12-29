@@ -1,0 +1,794 @@
+# -*- coding: utf-8 -*-
+"""万弈坊 (鸿蒙原生五棋合一) 代码索引生成器。
+
+扫描 entry/src/main/ets 下的 ArkTS 源码，结合语义注释表，输出：
+  - index.json        结构化机器可读索引（含行数组，支持行级全文检索）
+  - CODE_INDEX.md     人类/Agent 可读的架构与符号速查文档
+  - code-index.html   离线可搜索浏览器检索页
+
+用法: python build_index.py
+"""
+
+import json
+import os
+import re
+from collections import defaultdict
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+SRC = os.path.join(ROOT, 'entry', 'src', 'main', 'ets')
+OUT = os.path.dirname(os.path.abspath(__file__))
+
+# ---------------------------------------------------------------------------
+# 语义元数据：每个文件的职责、标签、阅读提示
+# ---------------------------------------------------------------------------
+ROLES = {
+    'entryability/EntryAbility.ets': {
+        'layer': '入口', 'role': 'UIAbility 生命周期入口；加载 pages/Index，处理跨设备接续参数',
+        'tags': ['Ability', '启动', '跨设备接续', 'AppStorage', 'loadContent'],
+        'note': 'onContinue 读 lastAutosaveRecord、onCreate/onNewWant 写 continueRecord；两个键目前均未闭环。'
+    },
+    'pages/Index.ets': {
+        'layer': '入口', 'role': '@Entry 页面容器：Navigation 路由表 + 启动初始化',
+        'tags': ['路由', 'NavPathStack', 'Navigation', '初始化', 'RuleRegistry'],
+        'note': 'aboutToAppear 中依次调用 RuleRegistry.init / SettingsStore.load / ArchiveService.init；pagesMap 注册 4 个 NavDestination。'
+    },
+    'backup/BackupExtension.ets': {
+        'layer': '入口', 'role': '系统云备份扩展：备份/恢复 preferences 与 files/records',
+        'tags': ['云备份', 'BackupExtensionAbility', '恢复', '沙箱'],
+        'note': 'onBackup 按 0_/1_ 前缀扁平化复制到 cacheDir/backup；onRestore 按前缀还原。'
+    },
+    'viewmodel/SessionCarrier.ets': {
+        'layer': '视图模型', 'role': '跨页面静态传递 GameSessionVM 的兜底载体',
+        'tags': ['SessionCarrier', 'VM传递', '静态单例'],
+        'note': 'pushPathByName 参数与 SessionCarrier.set 双保险，GamePage.onReady 优先取参数。'
+    },
+    'viewmodel/GameSessionVM.ets': {
+        'layer': '视图模型', 'role': '对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排',
+        'tags': ['核心VM', 'onTapNode', 'commitMove', 'stateStack', 'undo', 'redo', 'replay', '视口', '联机'],
+        'note': '规则契约的唯一 UI 调用方；自行维护 stateStack/moves/redoStack/replayStates，未复用 core/record 与 core/replay 工具类。'
+    },
+    'core/model/GameTypes.ets': {
+        'layer': '核心模型', 'role': '全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / MoveRecord',
+        'tags': ['枚举', 'MoveFlag', 'GameConfig', 'createDefaultConfig', '类型'],
+        'note': 'createDefaultConfig 默认 15 路、贴目 7.5、先手 0、两人。'
+    },
+    'core/model/GameState.ets': {
+        'layer': '核心模型', 'role': '局面状态模型：BaseGameState + 五个棋种的扩展状态接口',
+        'tags': ['BaseGameState', 'positionHistory', 'GomokuState', 'XiangqiState', 'ChessState', 'GoState', 'CheckersState'],
+        'note': 'board 为长度 = topology.nodeCount 的一维数组，-1 表示空；要求纯函数式 applyMove 返回新状态。'
+    },
+    'core/model/GameMove.ets': {
+        'layer': '核心模型', 'role': '走法结构与工厂函数 createPlaceMove / createStepMove',
+        'tags': ['GameMove', 'path', 'captured', 'promotion', 'flags'],
+        'note': 'from=-1 表示放置；path 用于跳棋连跳与国象易位；captured 为被提/被吃节点列表。'
+    },
+    'core/model/GameRecord.ets': {
+        'layer': '核心模型', 'role': '可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary',
+        'tags': ['棋谱', 'GameRecord', 'MoveSnapshot', 'RecordSummary', 'RECORD_SCHEMA_VERSION'],
+        'note': 'snapshot 字段预留但未写入；当前恢复靠重放 moves。'
+    },
+    'core/topology/IBoardTopology.ets': {
+        'layer': '棋盘拓扑', 'role': '棋盘坐标与几何契约：规则层与渲染层的唯一坐标接口',
+        'tags': ['IBoardTopology', 'NodeLayout', 'getLayout', 'getJumpTarget', 'getLines'],
+        'note': 'getLayout 返回 0~1 归一化坐标，UI 乘画布尺寸得像素。'
+    },
+    'core/topology/RectTopology.ets': {
+        'layer': '棋盘拓扑', 'role': '矩形网格拓扑（象棋/国象/五子棋/围棋共用），含四方向成线缓存',
+        'tags': ['RectTopology', '矩形', 'toNode', 'getLines', 'linesCache'],
+        'note': 'getLines 仅保留长度 >= 5 的横/竖/两对角线段；getJumpTarget/isInCorner 返回 -1/false。'
+    },
+    'core/topology/StarTopology.ets': {
+        'layer': '棋盘拓扑', 'role': '中国跳棋六角星 121 格拓扑（cube 坐标 + 6 个各 10 格的角）',
+        'tags': ['StarTopology', '跳棋', '立方坐标', 'getJumpTarget', 'getCornerNodes', '等比缩放'],
+        'note': '中心六边形半径 4（61 格）+ 6 角各 10 格；getLayout 用统一比例尺避免三角网格纵向拉伸。'
+    },
+    'core/rules/IGameRules.ets': {
+        'layer': '规则引擎', 'role': '棋种规则插件统一契约（泛型 GameRules<S>）',
+        'tags': ['GameRules', '接口', 'validateConfig', 'createTopology', 'generateMoves', 'applyMove', 'toNotation'],
+        'note': '新增棋种只需实现此接口并注册到 RuleRegistry，UI/存档层零改动。'
+    },
+    'core/rules/RuleRegistry.ets': {
+        'layer': '规则引擎', 'role': '棋种注册表：init / register / get / has / list',
+        'tags': ['RuleRegistry', '注册表', '插件', 'init'],
+        'note': 'Index.aboutToAppear 与联机会话构造时调用 init，注册 5 种规则。'
+    },
+    'core/rules/gomoku/GomokuRules.ets': {
+        'layer': '规则引擎', 'role': '五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手',
+        'tags': ['五子棋', 'GomokuRules', 'maxRunLength', '禁手', 'forbiddenEnabledStatic'],
+        'note': '禁手通过进程级静态字段 forbiddenEnabledStatic 由 VM 注入，非完美纯函数。'
+    },
+    'core/rules/xiangqi/XiangqiRules.ets': {
+        'layer': '规则引擎', 'role': '中国象棋规则：9×10、七类棋子、蹩马腿/塞象眼/飞将、将杀/困毙/长将/重复局面',
+        'tags': ['象棋', 'XiangqiRules', 'XqPieceType', 'isNodeAttacked', 'isInCheck', 'hasAnyLegalMove', '连续将军'],
+        'note': '棋子编码 side*16+type；CONTINUOUS_CHECK_LIMIT=6；60 回合无吃子无兵动判和。'
+    },
+    'core/rules/chess/ChessRules.ets': {
+        'layer': '规则引擎', 'role': '国际象棋规则：8×8、王车易位、吃过路兵、四选一升变、将杀/逼和/子力不足',
+        'tags': ['国际象棋', 'ChessRules', 'ChessPieceType', 'genCastling', 'genPawn', 'isSquareAttacked', 'isInsufficientMaterial'],
+        'note': 'castlingRights 4 位权限；positionKey 含 side|rights|enPassantTarget 用于三次重复判定。'
+    },
+    'core/rules/go/GoRules.ets': {
+        'layer': '规则引擎', 'role': '围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/pass 终局',
+        'tags': ['围棋', 'GoRules', 'group', 'koPoint', 'consecutivePasses', 'computeScore', 'finishByScoring', '贴目'],
+        'note': '连续两次 pass 触发数子；列名跳过 I；默认贴目 3.75。'
+    },
+    'core/rules/checkers/CheckersRules.ets': {
+        'layer': '规则引擎', 'role': '中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜',
+        'tags': ['跳棋', 'CheckersRules', 'collectJumps', 'MULTI_JUMP', 'isPlayerFinished', '六人局'],
+        'note': '棋子编码 side*16+1；连跳每个落点均为可选终点；3 人以上 winner 暂记 DRAW。'
+    },
+    'core/record/MoveRecorder.ets': {
+        'layer': '对局记录', 'role': '走法记录生成器（纯逻辑，当前为独立工具类、VM 未调用）',
+        'tags': ['MoveRecorder', 'append', 'truncateTo', 'elapsedMs'],
+        'note': '记录 index/side/from/to/path/captured/notation/timestamp/elapsedMs。'
+    },
+    'core/record/UndoManager.ets': {
+        'layer': '对局记录', 'role': '撤销/重做双栈与配额管理（纯逻辑，当前 VM 未调用）',
+        'tags': ['UndoManager', 'undoStack', 'redoStack', 'canUndo', '配额'],
+        'note': '规则：撤销扣配额，重做不返还；remaining=-1 表示无限。'
+    },
+    'core/replay/ReplayEngine.ets': {
+        'layer': '复盘', 'role': '棋谱复盘引擎：一次性重放缓存全部中间状态，游标 O(1) 跳转与 fork 重下',
+        'tags': ['ReplayEngine', 'buildStates', 'seek', 'fork', '复盘'],
+        'note': '当前 GameSessionVM.enterReplay 使用自身 replayStates，未调用本引擎。'
+    },
+    'core/net/LanProtocol.ets': {
+        'layer': '联机协议', 'role': '局域网协议枚举、消息/载荷类型、JSON 编解码与 ILanTransport 接口',
+        'tags': ['LanProtocol', 'LanMessageType', 'ILanTransport', 'HELLO', 'MOVE_ACK', 'SYNC'],
+        'note': '主机权威判定，客机发走法请求等 ACK；消息以 JSON 行（\\n 分隔）传输。'
+    },
+    'core/net/LanMatch.ets': {
+        'layer': '联机会话', 'role': '权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport',
+        'tags': ['LanMatchHost', 'LanMatchClient', 'MemoryTransport', 'applyAndBroadcast', '权威状态', '悔棋', '认输'],
+        'note': '主机校验 isLegal 后 applyMove 并广播 MOVE_ACK；undoOneStep 为空实现，联机悔棋尚未闭环。'
+    },
+    'data/SettingsStore.ets': {
+        'layer': '数据持久化', 'role': '应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化',
+        'tags': ['SettingsStore', 'Preferences', 'undoLimit', 'boardTheme', 'replaySpeedMs', 'autoSave'],
+        'note': 'load(context) 异步读、get() 同步读缓存、update(patch) 局部更新并 flush。'
+    },
+    'data/RecordRepo.ets': {
+        'layer': '数据持久化', 'role': '棋谱文件仓库：index.json 摘要索引 + records/{id}.json 每局独立文件',
+        'tags': ['RecordRepo', 'index.json', 'current.json', 'save', 'load', 'rename', 'remove', 'exportText'],
+        'note': 'list() 对旧索引缺 gameType 自动回填；current.json 支撑断点续玩。'
+    },
+    'data/AutoSaveService.ets': {
+        'layer': '数据持久化', 'role': '自动保存服务：300ms 防抖节流、flush 落盘、cancel 放弃、finish 归档',
+        'tags': ['AutoSaveService', 'debounce', 'schedule', 'flush', 'cancel', 'recoverCurrent'],
+        'note': 'flush 同时写 records/{id}.json 与 current.json；finish 额外清除 current 指针。'
+    },
+    'data/ArchiveService.ets': {
+        'layer': '数据持久化', 'role': '存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线',
+        'tags': ['ArchiveService', 'capture', 'restore', 'saveCurrent', 'scheduleAuto', 'discardCurrent'],
+        'note': 'Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto。'
+    },
+    'data/LanTransport.ets': {
+        'layer': '联机传输', 'role': '真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道）',
+        'tags': ['LanDiscovery', 'LanTcpTransport', 'LineBuffer', 'UDP', 'TCP', '45678'],
+        'note': 'UDP 端口 45678、每 2s 广播；TCP 以 JSON + \\n 分帧；GameSessionVM.LAN_PORT=45679。'
+    },
+    'view/pages/HomePage.ets': {
+        'layer': '界面', 'role': '首页：五棋种卡片列表 + 模式选择弹窗（本地双人 / 局域网）',
+        'tags': ['HomePage', '棋种列表', 'ModeDialog', 'SessionCarrier', '条件渲染'],
+        'note': '弹窗改用 Stack 条件渲染，规避 .overlay() 空节点拦截触摸的问题。'
+    },
+    'view/pages/GamePage.ets': {
+        'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认',
+        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'ExitDialog', 'moreMenuItems', '响应式'],
+        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 固定 1200ms 未读取设置。'
+    },
+    'view/pages/HistoryPage.ets': {
+        'layer': '界面', 'role': '历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除',
+        'tags': ['HistoryPage', '扫选', 'cacheSweepRects', 'sweepSelectAt', '批量删除', '重命名'],
+        'note': '扫选缓存卡片 Y 区间并做 px2vp 换算，避免逐帧 getRectangleById 卡顿。'
+    },
+    'view/pages/SettingsPage.ets': {
+        'layer': '界面', 'role': '设置页：落子确认、撤销上限、自动保存、主题、音效振动、复盘速度',
+        'tags': ['SettingsPage', 'RowToggle', 'RowStepper', 'RowThemePicker', '设置'],
+        'note': '修改即时 SettingsStore.update 持久化；恢复默认设置按钮。'
+    },
+    'view/pages/LanPage.ets': {
+        'layer': '界面', 'role': '局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入',
+        'tags': ['LanPage', '房间发现', 'startScan', 'prune', 'doHost', 'doJoin'],
+        'note': 'onShown 开启扫描、onHidden/onAboutToDisappear 停止；房间 key = hostAddress:port。'
+    },
+    'view/board/BoardView.ets': {
+        'layer': '界面', 'role': 'Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画',
+        'tags': ['BoardView', 'Canvas', 'nodeToWorld', 'worldToScreen', 'handleTap', 'drawStones', 'drawXiangqiPieces', 'drawChessPieces', 'drawCheckersBoard', 'easeOutBack'],
+        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms。'
+    },
+    'view/board/MinimapView.ets': {
+        'layer': '界面', 'role': '小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动',
+        'tags': ['MinimapView', 'locate', 'mapDragStart', 'centerViewportOn', 'clampPos', '视口'],
+        'note': '子手势优先：地图内拖动改视口、地图外拖动移窗口；draw 读 vm.state 而非 getDisplayState。'
+    },
+}
+
+CONCEPTS = [
+    {'name': '启动与路由', 'desc': 'UIAbility 加载 Index → 初始化规则/设置/存档 → Navigation 栈路由 4 个子页',
+     'files': ['entryability/EntryAbility.ets', 'pages/Index.ets', 'view/pages/HomePage.ets']},
+    {'name': '落子主链路', 'desc': 'BoardView.handleTap 命中节点 → VM.onTapNode → tryMove/tryPlace → rules.isLegal → commitMove → applyMove → @Observed 刷新 Canvas',
+     'files': ['view/board/BoardView.ets', 'viewmodel/GameSessionVM.ets', 'core/rules/IGameRules.ets']},
+    {'name': '新增棋种', 'desc': '实现 GameRules<S> + 可选拓扑 → 在 RuleRegistry.init 注册 → GameType 枚举与首页卡片补充说明',
+     'files': ['core/rules/IGameRules.ets', 'core/rules/RuleRegistry.ets', 'core/model/GameTypes.ets']},
+    {'name': '坐标与拓扑', 'desc': 'node 编号统一索引 board 数组，IBoardTopology 提供归一化布局、邻接、跳跃、成线与角成员',
+     'files': ['core/topology/IBoardTopology.ets', 'core/topology/RectTopology.ets', 'core/topology/StarTopology.ets']},
+    {'name': '撤销/重做/复盘', 'desc': 'VM 内 stateStack/moves/redoStack/replayStates 四栈；撤销扣配额，重做不返还；复盘只读游标',
+     'files': ['viewmodel/GameSessionVM.ets', 'view/pages/GamePage.ets', 'core/record/UndoManager.ets', 'core/replay/ReplayEngine.ets']},
+    {'name': '存档与自动保存', 'desc': 'VM.autoSaveHook → ArchiveService.scheduleAuto → AutoSaveService 300ms 防抖 → RecordRepo 写 index.json/records/{id}.json/current.json',
+     'files': ['data/ArchiveService.ets', 'data/AutoSaveService.ets', 'data/RecordRepo.ets', 'backup/BackupExtension.ets']},
+    {'name': '局域网联机', 'desc': 'LanPage UDP 发现房间 → VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK',
+     'files': ['view/pages/LanPage.ets', 'data/LanTransport.ets', 'core/net/LanProtocol.ets', 'core/net/LanMatch.ets']},
+    {'name': '视口与小地图', 'desc': 'VM 持有 viewScale/viewOffsetX/Y 并按棋种记忆；BoardView 手势更新视口；MinimapView 联动定位',
+     'files': ['viewmodel/GameSessionVM.ets', 'view/board/BoardView.ets', 'view/board/MinimapView.ets']},
+    {'name': '设置持久化', 'desc': 'SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings)；VM 在 HomePage/LanPage 创建时注入',
+     'files': ['data/SettingsStore.ets', 'view/pages/SettingsPage.ets']},
+]
+
+DEBTS = [
+    {'title': '跨设备接续未闭环', 'where': 'entryability/EntryAbility.ets:33,18',
+     'detail': 'onContinue 读取 AppStorage 键 lastAutosaveRecord，但全工程无写入点；continueRecord 写入后也无人消费，onContinue 恒返回 MISMATCH。'},
+    {'title': '核心工具类未被 VM 使用', 'where': 'core/record/MoveRecorder.ets, UndoManager.ets, core/replay/ReplayEngine.ets',
+     'detail': '三者均为独立纯逻辑实现；GameSessionVM 自行维护 stateStack/moves/redoStack/replayStates 与撤销配额，存在逻辑重复。'},
+    {'title': '五子棋禁手开关为进程级静态量', 'where': 'core/rules/gomoku/GomokuRules.ets:174-178',
+     'detail': 'forbiddenEnabledStatic 破坏了 applyMove 的纯函数性；同一进程内多局并存或复盘时可能串味。'},
+    {'title': '复盘自动播放速度设置未生效', 'where': 'view/pages/GamePage.ets:115-124',
+     'detail': 'startAutoPlay 硬编码 1200ms，未读取 SettingsStore.replaySpeedMs（设置页可配置 200~5000ms）。'},
+    {'title': '联机悔棋为空实现', 'where': 'core/net/LanMatch.ets:218-223',
+     'detail': 'LanMatchHost.undoOneStep() 直接 return false；handleUndoRequest 仍会递增 undoCount 并广播 UNDO_ACK，客机无法回滚。'},
+    {'title': '联机座位满员判断失效', 'where': 'core/net/LanMatch.ets:148-156',
+     'detail': 'allocateSeat 满员时返回 next（>= playerCount）而非注释约定的 -1，调用方未拦截。'},
+    {'title': '联机认输胜方状态枚举未棋种化', 'where': 'core/net/LanMatch.ets:240-244,374-377',
+     'detail': '固定映射为 BLACK_WIN/WHITE_WIN，中国象棋（RED_WIN）等棋种语义不准。'},
+    {'title': '小地图复盘不跟随游标', 'where': 'view/board/MinimapView.ets:222',
+     'detail': 'draw() 读取 this.vm.state 而非 vm.getDisplayState()，复盘时主棋盘变化但小地图仍显示终局局面。'},
+    {'title': '跳棋 3 人以上胜利用和棋占位', 'where': 'core/rules/checkers/CheckersRules.ets:244-253',
+     'detail': 'finishedOrder 记录名次，但 winner>=2 时状态置为 DRAW，未做多人排名展示。'},
+]
+
+CONFIG_FILES = [
+    ('AppScope/app.json5', '应用级配置：bundleName=com.ruoan.wanyifang，版本 1.0.0'),
+    ('entry/src/main/module.json5', '模块配置：EntryAbility、BackupExtension、INTERNET/GET_NETWORK_INFO 权限、phone/tablet/2in1'),
+    ('entry/src/main/resources/base/profile/main_pages.json', '页面路由表：仅 pages/Index（其余由 Navigation 管理）'),
+    ('oh-package.json5', '工程依赖：@ohos/hypium 1.0.19、@ohos/hamock 1.0.0'),
+    ('build-profile.json5', 'HarmonyOS 构建配置（API 23 / modelVersion 26.0.1）'),
+]
+
+# ---------------------------------------------------------------------------
+# 解析
+# ---------------------------------------------------------------------------
+TOP_DECL = re.compile(
+    r'^(?:(?:export|default|public|private|protected|static|readonly|async|abstract|override|declare)\s+)*'
+    r'(class|interface|enum|struct|type|const|function)\s+([A-Za-z_$][\w$]*)'
+)
+METHOD_DECL = re.compile(
+    r'^(\s{2})(?:(?:public|private|protected|static|readonly|async|override|get|set)\s+)*'
+    r'([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]+)?\{'
+)
+IMPORT_RE = re.compile(r"from\s+['\"](\.\.?/[^'\"]+)['\"]")
+KEYWORDS = {'if', 'for', 'while', 'switch', 'catch', 'return', 'else', 'do', 'with', 'new', 'typeof'}
+ROLE_KEYS = {k[:-4] if k.endswith('.ets') else k for k in ROLES}
+
+
+def collect_ets_files():
+    result = []
+    for dirpath, _, filenames in os.walk(SRC):
+        for fn in filenames:
+            if fn.endswith('.ets'):
+                full = os.path.join(dirpath, fn)
+                rel = os.path.relpath(full, SRC).replace('\\', '/')
+                result.append((rel, full))
+    return sorted(result)
+
+
+def parse_symbols(lines):
+    """提取顶层声明与类/组件内方法、生命周期、Builder。"""
+    symbols = []
+    in_comment = False
+    for i, line in enumerate(lines, 1):
+        s = line.strip()
+        if s.startswith('/*'):
+            in_comment = True
+        if in_comment:
+            if '*/' in s:
+                in_comment = False
+            continue
+        if s.startswith('//') or s.startswith('*'):
+            continue
+        m = TOP_DECL.match(line)
+        if m:
+            symbols.append({'name': m.group(2), 'kind': m.group(1), 'line': i})
+            continue
+        m = METHOD_DECL.match(line)
+        if m:
+            indent, name = len(m.group(1)), m.group(2)
+            if name not in KEYWORDS and not name.startswith('@'):
+                kind = 'builder' if any('@Builder' in l for l in lines[max(0, i - 3):i]) else 'method'
+                symbols.append({'name': name, 'kind': kind, 'line': i, 'indent': indent})
+    # 去重（同名同位置）
+    seen = set()
+    out = []
+    for sym in symbols:
+        k = (sym['name'], sym['line'])
+        if k not in seen:
+            seen.add(k)
+            sym.pop('indent', None)
+            out.append(sym)
+    return out
+
+
+def parse_imports(rel, lines):
+    deps = []
+    base_dir = os.path.dirname(rel)
+    for line in lines:
+        for m in IMPORT_RE.finditer(line):
+            target = os.path.normpath(os.path.join(base_dir, m.group(1))).replace('\\', '/')
+            if target.endswith('.ets'):
+                target = target[:-4]
+            if target in ROLE_KEYS:
+                deps.append(target + '.ets')
+    return sorted(set(deps))
+
+
+def main():
+    files = []
+    rel_to_entry = {}
+    for rel, full in collect_ets_files():
+        with open(full, 'r', encoding='utf-8') as f:
+            lines = [l.rstrip('\r\n') for l in f]
+        meta = ROLES.get(rel, {'layer': '未知', 'role': '', 'tags': [], 'note': ''})
+        symbols = parse_symbols(lines)
+        imports = parse_imports(rel, lines)
+        entry = {
+            'path': rel,
+            'layer': meta['layer'],
+            'role': meta['role'],
+            'tags': meta['tags'],
+            'note': meta['note'],
+            'linesCount': len(lines),
+            'symbols': symbols,
+            'imports': imports,
+            'usedBy': [],
+            'lines': lines,
+        }
+        files.append(entry)
+        rel_to_entry[rel] = entry
+
+    for e in files:
+        for dep in e['imports']:
+            if dep in rel_to_entry:
+                rel_to_entry[dep]['usedBy'].append(e['path'])
+
+    layers = sorted(set(e['layer'] for e in files))
+    data = {
+        'project': '万弈坊 · 鸿蒙原生五棋合一',
+        'bundleName': 'com.ruoan.wanyifang',
+        'root': 'entry/src/main/ets',
+        'stats': {
+            'files': len(files),
+            'lines': sum(e['linesCount'] for e in files),
+            'symbols': sum(len(e['symbols']) for e in files),
+            'layers': len(layers),
+        },
+        'layers': layers,
+        'files': files,
+        'concepts': CONCEPTS,
+        'debts': DEBTS,
+        'configFiles': [{'path': p, 'role': r} for p, r in CONFIG_FILES],
+    }
+
+    with open(os.path.join(OUT, 'index.json'), 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+    write_markdown(data)
+    write_html(data)
+    print('OK files=%d lines=%d symbols=%d' % (
+        data['stats']['files'], data['stats']['lines'], data['stats']['symbols']))
+
+
+def write_markdown(data):
+    out = []
+    add = out.append
+    add('# 万弈坊 · 代码索引与架构说明')
+    add('')
+    add('> 鸿蒙原生（ArkTS / API 23+）五棋合一应用：`com.ruoan.wanyifang`')
+    add('> 自动生成索引：`index.json`（机器可读）、`code-index.html`（浏览器离线检索）')
+    add('')
+    add('## 1. 总览')
+    add('')
+    add('| 指标 | 数值 |')
+    add('| --- | --- |')
+    add('| 业务源码文件 | %d |' % data['stats']['files'])
+    add('| 源码总行数 | %d |' % data['stats']['lines'])
+    add('| 提取符号数 | %d |' % data['stats']['symbols'])
+    add('| 分层数 | %d |' % data['stats']['layers'])
+    add('')
+    add('五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；')
+    add('支持本地双人同屏、局域网 TCP 对战、棋谱存档与自动保存、复盘、悔棋/重做、视口缩放与小地图、系统云备份。')
+    add('')
+    add('## 2. 目录结构')
+    add('')
+    add('```text')
+    add('entry/src/main/ets/')
+    add('├── entryability/EntryAbility.ets     UIAbility 入口 + 跨设备接续')
+    add('├── backup/BackupExtension.ets        系统云备份/恢复')
+    add('├── pages/Index.ets                   @Entry 容器 + Navigation 路由表')
+    add('├── core/                             纯逻辑层（无 UI/系统 API 依赖）')
+    add('│   ├── model/                        枚举、状态、走法、棋谱')
+    add('│   ├── topology/                     IBoardTopology / RectTopology / StarTopology')
+    add('│   ├── rules/                        IGameRules / RuleRegistry + 5 个棋种实现')
+    add('│   ├── record/                       MoveRecorder / UndoManager')
+    add('│   ├── replay/                       ReplayEngine')
+    add('│   └── net/                          LanProtocol / LanMatch（权威主机+客机）')
+    add('├── data/                             持久化与真机传输')
+    add('│   ├── SettingsStore / RecordRepo / AutoSaveService / ArchiveService')
+    add('│   └── LanTransport                  UDP 房间发现 + TCP 行帧')
+    add('├── viewmodel/                        GameSessionVM（会话中枢）+ SessionCarrier')
+    add('└── view/')
+    add('    ├── pages/                        Home / Game / History / Settings / Lan')
+    add('    └── board/                        BoardView / MinimapView（Canvas 渲染）')
+    add('```')
+    add('')
+    add('### 2.1 配置与资源')
+    add('')
+    for c in data['configFiles']:
+        add('- `%s` — %s' % (c['path'], c['role']))
+    add('')
+    add('## 3. 分层与依赖规则')
+    add('')
+    add('```text')
+    add('view/pages, view/board  ──►  viewmodel/GameSessionVM  ──►  core/rules (RuleRegistry)')
+    add('        │                            │                      └──►  core/topology')
+    add('        │                            ├──►  data/ArchiveService ──► RecordRepo / AutoSaveService')
+    add('        │                            └──►  data/LanTransport ──► core/net/LanMatch')
+    add('        └──────────────────────────►  data/SettingsStore')
+    add('```')
+    add('')
+    add('- **core 层为纯逻辑契约**：规则引擎只依赖 `BaseGameState` / `GameMove` / `IBoardTopology`，`applyMove` 约定返回新状态不改入参。')
+    add('- **插件化扩展**：`RuleRegistry.init()` 注册 5 个 `GameRules` 实现；新增棋种只需实现接口 + 注册，UI 与记录层零改动。')
+    add('- **VM 是唯一交互中枢**：`@Observed GameSessionVM` 被 `BoardView` / `MinimapView` / `GameContent` 以 `@ObjectLink` 观察。')
+    add('')
+    add('## 4. 关键业务链路')
+    add('')
+    for i, c in enumerate(data['concepts'], 1):
+        add('### 4.%d %s' % (i, c['name']))
+        add('')
+        add(c['desc'])
+        add('')
+        add('入口文件：' + '、'.join('`%s`' % f for f in c['files']))
+        add('')
+    add('## 5. 文件索引与符号速查')
+    add('')
+    for layer in data['layers']:
+        group = [e for e in data['files'] if e['layer'] == layer]
+        add('### %s（%d）' % (layer, len(group)))
+        add('')
+        add('| 文件 | 行数 | 职责 | 主要符号 |')
+        add('| --- | ---: | --- | --- |')
+        for e in group:
+            top = [s['name'] for s in e['symbols'] if s['kind'] in ('class', 'interface', 'enum', 'struct', 'function', 'const')]
+            meth = [s['name'] for s in e['symbols'] if s['kind'] in ('method', 'builder')]
+            syms = ', '.join('`%s`' % s for s in (top[:3] + meth[:5]))
+            add('| `%s` | %d | %s | %s |' % (e['path'], e['linesCount'], e['role'], syms))
+        add('')
+    add('## 6. 已知技术债 / 待闭环点')
+    add('')
+    for i, d in enumerate(data['debts'], 1):
+        add('%d. **%s**（`%s`）— %s' % (i, d['title'], d['where'], d['detail']))
+    add('')
+    add('---')
+    add('')
+    add('检索方式：打开同目录 `code-index.html`（离线全文/符号检索），或检索 `index.json` 中的 `files[].symbols` 与 `files[].lines`。')
+    with open(os.path.join(OUT, 'CODE_INDEX.md'), 'w', encoding='utf-8') as f:
+        f.write('\n'.join(out) + '\n')
+
+
+def write_html(data):
+    payload = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    html = r'''<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>万弈坊 · 代码索引检索</title>
+<style>
+:root{
+  --bg:#0e1117; --panel:#151a23; --panel2:#1b222e; --line:#2a3342;
+  --text:#e6edf3; --muted:#8b98a9; --dim:#647084;
+  --accent:#5aa9ff; --accent-bg:#1c334d; --green:#4ec9a0; --amber:#e3b341; --purple:#c792ea;
+  --code:#0b0e14; --hit:#4a3b12; --hit-text:#ffd76a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font-family:"PingFang SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px}
+button,input{font:inherit;color:inherit}
+.app{display:flex;flex-direction:column;height:100vh}
+header{padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.brand{font-size:16px;font-weight:700;letter-spacing:.3px;white-space:nowrap}
+.brand span{color:var(--accent)}
+.stat{color:var(--muted);font-size:12px;white-space:nowrap}
+.search-wrap{flex:1;min-width:220px;position:relative}
+#q{width:100%;padding:9px 12px 9px 34px;border-radius:8px;border:1px solid var(--line);
+  background:var(--code);outline:none;font-size:13px}
+#q:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(90,169,255,.15)}
+.search-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--dim);font-size:14px}
+.kbd{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--dim);font-size:11px;
+  border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:8px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+.chip{padding:4px 11px;border-radius:14px;border:1px solid var(--line);background:transparent;
+  color:var(--muted);cursor:pointer;font-size:12px;white-space:nowrap}
+.chip:hover{color:var(--text);border-color:var(--accent)}
+.chip.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}
+.tabs{display:flex;gap:6px;margin-left:auto}
+.main{display:flex;flex:1;min-height:0}
+.side{width:340px;min-width:260px;border-right:1px solid var(--line);background:var(--panel);
+  display:flex;flex-direction:column;overflow:hidden}
+.side-title{padding:9px 14px;color:var(--muted);font-size:12px;border-bottom:1px solid var(--line);
+  display:flex;justify-content:space-between}
+.list{overflow:auto;flex:1}
+.item{padding:9px 14px;border-bottom:1px solid rgba(42,51,66,.55);cursor:pointer}
+.item:hover{background:var(--panel2)}
+.item.on{background:var(--accent-bg);border-left:3px solid var(--accent);padding-left:11px}
+.item-name{font-family:"Cascadia Code",Consolas,monospace;font-size:12.5px;color:var(--text);word-break:break-all}
+.item-dir{color:var(--dim);font-size:11px;margin-bottom:2px}
+.item-role{color:var(--muted);font-size:11.5px;margin-top:3px;line-height:1.45;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.item-meta{display:flex;gap:8px;margin-top:4px;font-size:10.5px;color:var(--dim)}
+.badge{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.hitcount{color:var(--amber)}
+.detail{flex:1;overflow:auto;padding:20px 24px}
+.crumb{color:var(--muted);font-size:12px;font-family:Consolas,monospace;word-break:break-all}
+h1{font-size:20px;margin:6px 0 10px;font-family:Consolas,"Microsoft YaHei",monospace}
+.role{font-size:14px;line-height:1.7;color:var(--text);margin:0 0 8px}
+.note{font-size:12.5px;color:var(--muted);line-height:1.65;border-left:2px solid var(--accent);
+  padding:4px 10px;background:var(--panel);margin:10px 0 14px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.tag{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--panel2);color:var(--accent);border:1px solid var(--line)}
+.sec{margin:18px 0 8px;font-size:12px;letter-spacing:.5px;color:var(--muted);text-transform:uppercase;
+  border-bottom:1px solid var(--line);padding-bottom:5px;display:flex;justify-content:space-between;align-items:center}
+.sec-tip{font-size:11px;color:var(--dim);text-transform:none;letter-spacing:0}
+.sym-grid{display:flex;flex-wrap:wrap;gap:6px}
+.sym{font-family:Consolas,monospace;font-size:11.5px;padding:3px 8px;border-radius:5px;
+  background:var(--panel2);border:1px solid var(--line);cursor:pointer}
+.sym:hover{border-color:var(--accent);color:var(--accent)}
+.sym .k{color:var(--purple);font-size:10px;margin-right:5px}
+.dep{font-family:Consolas,monospace;font-size:11.5px;color:var(--green);cursor:pointer;margin:2px 6px 2px 0;display:inline-block}
+.dep:hover{text-decoration:underline}
+.code{background:var(--code);border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:60vh;font-family:Consolas,"Cascadia Code",monospace;font-size:12px;line-height:1.55}
+.cl{display:flex;white-space:pre;padding:0 10px}
+.cl:hover{background:rgba(90,169,255,.06)}
+.cl.hit{background:var(--hit);color:var(--hit-text)}
+.ln{color:var(--dim);width:44px;min-width:44px;text-align:right;padding-right:12px;user-select:none}
+.cmt{color:#6a7b8f}
+.caption{color:var(--muted);font-size:12.5px;line-height:1.7;margin:8px 0}
+.concept{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:10px}
+.concept h3{margin:0 0 6px;font-size:14px;color:var(--accent)}
+.concept p{margin:0 0 8px;color:var(--muted);font-size:12.5px;line-height:1.6}
+.debt{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);
+  border-radius:6px;padding:10px 13px;margin-bottom:9px}
+.debt b{color:var(--amber);font-size:13px}
+.debt code{color:var(--green);font-family:Consolas,monospace;font-size:11.5px}
+.debt p{margin:5px 0 0;color:var(--muted);font-size:12.5px;line-height:1.6}
+.empty{color:var(--dim);text-align:center;padding:40px 20px;font-size:13px}
+mark{background:var(--hit);color:var(--hit-text);border-radius:2px;padding:0 1px}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:#2c3646;border-radius:4px}
+::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="brand">⚫ 万弈坊 <span>代码索引</span></div>
+  <div class="stat" id="stat"></div>
+  <div class="search-wrap">
+    <span class="search-icon">⌕</span>
+    <input id="q" placeholder="搜索文件、职责、标签、符号名或源码内容（空格分隔多关键词）" autocomplete="off">
+    <span class="kbd">/</span>
+  </div>
+</header>
+<div class="chips">
+  <button class="chip on" data-layer="全部">全部</button>
+  <span id="layerChips" style="display:contents"></span>
+  <div class="tabs">
+    <button class="chip on" data-tab="files">文件索引</button>
+    <button class="chip" data-tab="symbols">符号检索</button>
+    <button class="chip" data-tab="concepts">业务链路</button>
+    <button class="chip" data-tab="debts">技术债</button>
+  </div>
+</div>
+<div class="main">
+  <div class="side">
+    <div class="side-title"><span id="listTitle">文件列表</span><span id="listCount"></span></div>
+    <div class="list" id="list"></div>
+  </div>
+  <div class="detail" id="detail"></div>
+</div>
+</div>
+<script>
+const DATA = __PAYLOAD__;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let state = {layer:'全部', tab:'files', selected:DATA.files[0].path, query:''};
+
+$('#stat').textContent = `${DATA.stats.files} 文件 · ${DATA.stats.lines} 行 · ${DATA.stats.symbols} 符号`;
+DATA.layers.forEach(l => {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.dataset.layer = l; b.textContent = l;
+  $('#layerChips').appendChild(b);
+});
+
+function terms(){ return state.query.trim().toLowerCase().split(/\s+/).filter(Boolean); }
+
+function fileMatches(f, ts){
+  if(!ts.length) return {ok:true, lines:[], syms:[]};
+  const hay = (f.path + ' ' + f.role + ' ' + f.tags.join(' ') + ' ' + f.note + ' ' +
+    f.symbols.map(s=>s.name).join(' ')).toLowerCase();
+  if(ts.every(t=>hay.includes(t))){
+    const hitLines = [];
+    f.lines.forEach((l,i)=>{ if(ts.every(t=>l.toLowerCase().includes(t))) hitLines.push(i+1); });
+    return {ok:true, lines:hitLines.slice(0,40), syms:f.symbols.filter(s=>ts.every(t=>s.name.toLowerCase().includes(t)))};
+  }
+  const hitLines = [];
+  f.lines.forEach((l,i)=>{ if(ts.every(t=>l.toLowerCase().includes(t))) hitLines.push(i+1); });
+  if(hitLines.length) return {ok:true, lines:hitLines.slice(0,40), syms:[]};
+  return {ok:false, lines:[], syms:[]};
+}
+
+function renderChips(){
+  document.querySelectorAll('.chip[data-layer]').forEach(b=>b.classList.toggle('on',b.dataset.layer===state.layer));
+  document.querySelectorAll('.chip[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===state.tab));
+}
+
+function renderList(){
+  const ts = terms();
+  $('#listTitle').textContent = {files:'文件索引',symbols:'符号检索',concepts:'业务链路',debts:'技术债'}[state.tab];
+  let html = '';
+  if(state.tab==='files'){
+    const rows = DATA.files.filter(f=>(state.layer==='全部'||f.layer===state.layer)).map(f=>({f,m:fileMatches(f,ts)}))
+      .filter(x=>x.m.ok);
+    $('#listCount').textContent = rows.length + ' / ' + DATA.files.length;
+    if(!rows.length){ $('#list').innerHTML='<div class="empty">没有匹配的文件</div>'; return; }
+    html = rows.map(({f,m})=>{
+      const dir = f.path.split('/').slice(0,-1).join('/');
+      const name = f.path.split('/').pop();
+      const hits = m.lines.length ? `<span class="hitcount">${m.lines.length} 行命中</span>` : '';
+      return `<div class="item ${f.path===state.selected?'on':''}" data-open="${esc(f.path)}">
+        <div class="item-dir">${esc(dir)}</div>
+        <div class="item-name">${esc(name)}</div>
+        <div class="item-role">${esc(f.role)}</div>
+        <div class="item-meta"><span class="badge">${esc(f.layer)}</span><span>${f.linesCount} 行</span><span>${f.symbols.length} 符号</span>${hits}</div>
+      </div>`;
+    }).join('');
+  } else if(state.tab==='symbols'){
+    const syms=[];
+    DATA.files.filter(f=>state.layer==='全部'||f.layer===state.layer).forEach(f=>{
+      f.symbols.forEach(s=>{
+        const hay=(s.name+' '+f.path+' '+f.role).toLowerCase();
+        if(!ts.length || ts.every(t=>hay.includes(t))) syms.push({f,s});
+      });
+    });
+    $('#listCount').textContent = syms.length + ' 符号';
+    if(!syms.length){ $('#list').innerHTML='<div class="empty">没有匹配的符号</div>'; return; }
+    html = syms.slice(0,300).map(({f,s})=>`<div class="item ${f.path===state.selected?'on':''}" data-open="${esc(f.path)}" data-line="${s.line}">
+      <div class="item-name"><span class="k" style="color:var(--purple)">${esc(s.kind)}</span> ${esc(s.name)}</div>
+      <div class="item-dir">${esc(f.path)} : ${s.line}</div>
+      <div class="item-role">${esc(f.role)}</div>
+    </div>`).join('');
+  } else if(state.tab==='concepts'){
+    $('#listCount').textContent = DATA.concepts.length + ' 条链路';
+    html = DATA.concepts.map((c,i)=>`<div class="item" data-concept="${i}">
+      <div class="item-name">${i+1}. ${esc(c.name)}</div>
+      <div class="item-role">${esc(c.desc)}</div>
+    </div>`).join('');
+  } else {
+    $('#listCount').textContent = DATA.debts.length + ' 项';
+    html = DATA.debts.map((d,i)=>`<div class="item" data-debt="${i}">
+      <div class="item-name" style="color:var(--amber)">${i+1}. ${esc(d.title)}</div>
+      <div class="item-dir">${esc(d.where)}</div>
+    </div>`).join('');
+  }
+  $('#list').innerHTML = html;
+}
+
+function codeHtml(f, hitLines, focusLine){
+  const hits = new Set(hitLines||[]);
+  return f.lines.map((l,i)=>{
+    const n=i+1;
+    const cls = (hits.has(n)||n===focusLine)?'cl hit':'cl';
+    const body = l.trim().startsWith('//') ? `<span class="cmt">${esc(l)}</span>` : esc(l);
+    return `<div class="${cls}" id="L${n}"><span class="ln">${n}</span><span>${body||' '}</span></div>`;
+  }).join('');
+}
+
+function renderDetail(f, hitLines, focusLine){
+  const top = f.symbols.filter(s=>['class','interface','enum','struct','function','const'].includes(s.kind));
+  const meth = f.symbols.filter(s=>['method','builder'].includes(s.kind));
+  const symHtml = (arr)=>arr.map(s=>`<span class="sym" data-goto="${s.line}"><span class="k">${esc(s.kind)}</span>${esc(s.name)}<span style="color:var(--dim);margin-left:4px">:${s.line}</span></span>`).join('');
+  $('#detail').innerHTML = `
+    <div class="crumb">entry/src/main/ets/${esc(f.path)}</div>
+    <h1>${esc(f.path.split('/').pop())}</h1>
+    <p class="role">${esc(f.role)}</p>
+    ${f.note?`<div class="note">📌 ${esc(f.note)}</div>`:''}
+    <div class="tags">${f.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}<span class="tag" style="color:var(--muted)">${esc(f.layer)}</span></div>
+    ${top.length?`<div class="sec">顶层声明 <span class="sec-tip">${top.length}</span></div><div class="sym-grid">${symHtml(top)}</div>`:''}
+    ${meth.length?`<div class="sec">方法与构建器 <span class="sec-tip">${meth.length} · 点击跳转</span></div><div class="sym-grid">${symHtml(meth)}</div>`:''}
+    <div class="sec">内部依赖 <span class="sec-tip">${f.imports.length} 出 / ${f.usedBy.length} 入</span></div>
+    <div>${f.imports.length?f.imports.map(d=>`<span class="dep" data-open="${esc(d)}">→ ${esc(d.split('/').pop())}</span>`).join(''):'<span style="color:var(--dim)">无</span>'}</div>
+    ${f.usedBy.length?`<div style="margin-top:6px">被引用：${f.usedBy.map(d=>`<span class="dep" data-open="${esc(d)}">← ${esc(d.split('/').pop())}</span>`).join('')}</div>`:''}
+    <div class="sec">源码 <span class="sec-tip">${f.linesCount} 行${hitLines&&hitLines.length?` · 命中 ${hitLines.length} 行`:''}</span></div>
+    <div class="code" id="codeBox">${codeHtml(f,hitLines,focusLine)}</div>`;
+  if(focusLine){
+    const el = $('#L'+focusLine);
+    if(el) el.scrollIntoView({block:'center'});
+  }
+}
+
+function renderDetailByTab(){
+  if(state.tab==='concepts'||state.tab==='debts'){
+    const arr = state.tab==='concepts'?DATA.concepts:DATA.debts;
+    $('#detail').innerHTML = state.tab==='concepts'
+      ? `<h1>业务链路与入口</h1><p class="role">按功能域快速定位入口文件与调用顺序</p>` +
+        arr.map((c,i)=>`<div class="concept"><h3>${i+1}. ${esc(c.name)}</h3><p>${esc(c.desc)}</p>
+          <div>${c.files.map(f=>`<span class="dep" data-open="${esc(f)}">${esc(f)}</span>`).join('')}</div></div>`).join('')
+      : `<h1>已知技术债 / 待闭环点</h1><p class="role">阅读与维护时建议优先关注的缺口</p>` +
+        arr.map(d=>`<div class="debt"><b>${esc(d.title)}</b> <code>${esc(d.where)}</code><p>${esc(d.detail)}</p></div>`).join('');
+    return;
+  }
+  const f = DATA.files.find(x=>x.path===state.selected) || DATA.files[0];
+  const m = fileMatches(f, terms());
+  renderDetail(f, m.lines, null);
+}
+
+function render(){ renderChips(); renderList(); renderDetailByTab(); }
+
+document.addEventListener('click', e=>{
+  const layerBtn = e.target.closest('.chip[data-layer]');
+  if(layerBtn){ state.layer=layerBtn.dataset.layer; render(); return; }
+  const tabBtn = e.target.closest('.chip[data-tab]');
+  if(tabBtn){ state.tab=tabBtn.dataset.tab; render(); return; }
+  const goto = e.target.closest('[data-goto]');
+  if(goto){
+    const n=+goto.dataset.goto, el=$('#L'+n);
+    document.querySelectorAll('.cl.hit').forEach(x=>x.classList.remove('hit'));
+    if(el){ el.classList.add('hit'); el.scrollIntoView({block:'center'}); }
+    return;
+  }
+  const open = e.target.closest('[data-open]');
+  if(open){
+    const p=open.dataset.open, line=open.dataset.line?+open.dataset.line:null;
+    if(DATA.files.some(f=>f.path===p)){
+      state.selected=p; state.tab='files'; state.layer='全部';
+      const f=DATA.files.find(x=>x.path===p);
+      render(); renderDetail(f, fileMatches(f,terms()).lines, line);
+    }
+    return;
+  }
+  const concept = e.target.closest('[data-concept]');
+  if(concept){ state.tab='concepts'; render(); return; }
+  const debt = e.target.closest('[data-debt]');
+  if(debt){ state.tab='debts'; render(); return; }
+  const item = e.target.closest('.item[data-open]');
+  if(item){
+    state.selected=item.dataset.open;
+    const f=DATA.files.find(x=>x.path===state.selected);
+    renderList(); renderDetail(f, fileMatches(f,terms()).lines, item.dataset.line?+item.dataset.line:null);
+  }
+});
+
+$('#q').addEventListener('input', e=>{ state.query=e.target.value; render(); });
+document.addEventListener('keydown', e=>{
+  if(e.key==='/' && document.activeElement!==$('#q')){ e.preventDefault(); $('#q').focus(); }
+  if(e.key==='Escape'){ $('#q').value=''; state.query=''; render(); $('#q').blur(); }
+});
+render();
+</script>
+</body>
+</html>'''
+    html = html.replace('__PAYLOAD__', payload)
+    with open(os.path.join(OUT, 'code-index.html'), 'w', encoding='utf-8') as f:
+        f.write(html)
+
+
+if __name__ == '__main__':
+    main()

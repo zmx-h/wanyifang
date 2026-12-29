@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "万弈坊主模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "万弈坊 · 多棋类对弈"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "万弈坊"
+    }
+  ]
+}
