@@ -237,10 +237,11 @@ hdc shell aa start -a EntryAbility -b com.ruoan.wanyifang
 ### 发布包
 
 GitHub Releases 提供各版本产物：
-[**Releases**](https://github.com/zmx-h/wanyifang/releases) · 最新 [`v1.0.0`](https://github.com/zmx-h/wanyifang/releases/tag/v1.0.0)
+[**Releases**](https://github.com/zmx-h/wanyifang/releases) · 最新 [`v1.1.0`](https://github.com/zmx-h/wanyifang/releases/tag/v1.1.0)
 
-- `wanyifang-v1.0.0-unsigned.hap`：未签名 HAP（1.14 MB），真机安装前需用 DevEco 自动签名或 `hap-sign-tool` 重新签名。
-- `wanyifang-v1.0.0-source.zip`：与 tag 一致的源码压缩包。
+- `wanyifang-v1.1.0-unsigned.hap`：未签名 HAP，真机安装前需用 DevEco 自动签名或 `hap-sign-tool` 重新签名。
+- `wanyifang-v1.1.0-source.zip`：与 tag 一致的源码压缩包。
+- 历史版本 `v1.0.0`：首个公开版本。
 
 ---
 
