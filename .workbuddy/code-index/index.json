@@ -4,8 +4,8 @@
   "root": "entry/src/main/ets",
   "stats": {
     "files": 36,
-    "lines": 9885,
-    "symbols": 623,
+    "lines": 10101,
+    "symbols": 632,
     "layers": 12
   },
   "layers": [
@@ -489,7 +489,7 @@
         "类型"
       ],
       "note": "createDefaultConfig 默认 15 路、贴目 7.5、先手 0、两人；winStatusOf 供 VM 与联机双方共用棋种化胜方映射。",
-      "linesCount": 104,
+      "linesCount": 113,
       "symbols": [
         {
           "name": "GameType",
@@ -534,7 +534,7 @@
         {
           "name": "winStatusOf",
           "kind": "function",
-          "line": 83
+          "line": 92
         }
       ],
       "imports": [],
@@ -633,10 +633,19 @@
         "}",
         "",
         "export function createDefaultConfig(gameType: GameType): GameConfig {",
+        "  // 按棋种给合法默认棋盘尺寸：围棋仅支持 9/13/19 路，默认 15 会导致开局校验失败",
+        "  let boardSize: number = 15;",
+        "  if (gameType === GameType.GO) {",
+        "    boardSize = 19;",
+        "  } else if (gameType === GameType.XIANGQI) {",
+        "    boardSize = 10;",
+        "  } else if (gameType === GameType.CHESS) {",
+        "    boardSize = 8;",
+        "  }",
         "  const config: GameConfig = {",
         "    gameType: gameType,",
         "    firstPlayer: 0,",
-        "    boardSize: 15,",
+        "    boardSize: boardSize,",
         "    komi: 7.5,",
         "    forbiddenEnabled: false,",
         "    repetitionRule: 'basic',",
@@ -685,207 +694,217 @@
         "winStatusOf"
       ],
       "note": "主机保留 stateStack 真正回滚并广播权威 stateJson；满员返回 -1 并发 JOIN_REJECT；认输/终局统一 winStatusOf 映射。",
-      "linesCount": 533,
+      "linesCount": 612,
       "symbols": [
         {
           "name": "LanMatchEvents",
           "kind": "interface",
-          "line": 25
+          "line": 26
         },
         {
           "name": "MultiPlayerState",
           "kind": "interface",
-          "line": 37
+          "line": 38
+        },
+        {
+          "name": "parsePayload",
+          "kind": "function",
+          "line": 43
+        },
+        {
+          "name": "parseStatePayload",
+          "kind": "function",
+          "line": 56
         },
         {
           "name": "LanMatchHost",
           "kind": "class",
-          "line": 43
+          "line": 64
         },
         {
           "name": "localMove",
           "kind": "method",
-          "line": 75
+          "line": 96
         },
         {
           "name": "localUndo",
           "kind": "method",
-          "line": 87
+          "line": 108
         },
         {
           "name": "handleMessage",
           "kind": "method",
-          "line": 91
+          "line": 112
         },
         {
           "name": "allocateSeat",
           "kind": "method",
-          "line": 154
+          "line": 198
         },
         {
           "name": "sendTo",
           "kind": "method",
-          "line": 164
+          "line": 208
         },
         {
           "name": "broadcast",
           "kind": "method",
-          "line": 169
+          "line": 213
         },
         {
           "name": "rejectMove",
           "kind": "method",
-          "line": 174
+          "line": 218
         },
         {
           "name": "applyAndBroadcast",
           "kind": "method",
-          "line": 180
+          "line": 224
         },
         {
           "name": "handleUndoRequest",
           "kind": "method",
-          "line": 212
+          "line": 256
         },
         {
           "name": "undoOneStep",
           "kind": "method",
-          "line": 229
+          "line": 273
         },
         {
           "name": "undoReject",
           "kind": "method",
-          "line": 242
+          "line": 286
         },
         {
           "name": "handleResign",
           "kind": "method",
-          "line": 247
+          "line": 291
         },
         {
           "name": "checkersWinnerAfterResign",
           "kind": "method",
-          "line": 271
+          "line": 315
         },
         {
           "name": "sendSync",
           "kind": "method",
-          "line": 284
+          "line": 328
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 292
+          "line": 336
         },
         {
           "name": "LanMatchClient",
           "kind": "class",
-          "line": 299
+          "line": 343
         },
         {
           "name": "constructor",
           "kind": "method",
-          "line": 312
+          "line": 356
         },
         {
           "name": "join",
           "kind": "method",
-          "line": 323
+          "line": 367
         },
         {
           "name": "sendMove",
           "kind": "method",
-          "line": 332
+          "line": 376
         },
         {
           "name": "isMyTurn",
           "kind": "method",
-          "line": 348
+          "line": 393
         },
         {
           "name": "requestUndo",
           "kind": "method",
-          "line": 355
+          "line": 400
         },
         {
           "name": "resign",
           "kind": "method",
-          "line": 363
+          "line": 408
         },
         {
           "name": "syncNeeded",
           "kind": "method",
-          "line": 372
+          "line": 417
         },
         {
           "name": "handleMessage",
           "kind": "method",
-          "line": 376
+          "line": 421
         },
         {
           "name": "setupRules",
           "kind": "method",
-          "line": 447
+          "line": 521
         },
         {
           "name": "applyStateJson",
           "kind": "method",
-          "line": 456
+          "line": 530
         },
         {
           "name": "getState",
           "kind": "method",
-          "line": 461
+          "line": 540
         },
         {
           "name": "getMySeat",
           "kind": "method",
-          "line": 465
+          "line": 544
         },
         {
           "name": "generateMoves",
           "kind": "method",
-          "line": 470
+          "line": 549
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 484
+          "line": 563
         },
         {
           "name": "MemoryTransport",
           "kind": "class",
-          "line": 491
+          "line": 570
         },
         {
           "name": "pair",
           "kind": "method",
-          "line": 497
+          "line": 576
         },
         {
           "name": "startHost",
           "kind": "method",
-          "line": 506
+          "line": 585
         },
         {
           "name": "join",
           "kind": "method",
-          "line": 510
+          "line": 589
         },
         {
           "name": "send",
           "kind": "method",
-          "line": 514
+          "line": 593
         },
         {
           "name": "broadcast",
           "kind": "method",
-          "line": 521
+          "line": 600
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 529
+          "line": 608
         }
       ],
       "imports": [
@@ -894,7 +913,8 @@
         "core/model/GameTypes.ets",
         "core/net/LanProtocol.ets",
         "core/rules/IGameRules.ets",
-        "core/rules/RuleRegistry.ets"
+        "core/rules/RuleRegistry.ets",
+        "core/rules/chess/ChessRules.ets"
       ],
       "usedBy": [
         "viewmodel/GameSessionVM.ets"
@@ -913,8 +933,9 @@
         "",
         "import type { GameRules } from '../rules/IGameRules';",
         "import { RuleRegistry } from '../rules/RuleRegistry';",
-        "import { GameStatus, GameType, winStatusOf } from '../model/GameTypes';",
+        "import { GameStatus, GameType, MoveFlag, winStatusOf } from '../model/GameTypes';",
         "import type { GameConfig, GameResult } from '../model/GameTypes';",
+        "import { ChessRules } from '../rules/chess/ChessRules';",
         "import type { BaseGameState } from '../model/GameState';",
         "import type { GameMove } from '../model/GameMove';",
         "import { LanMessageType, LanProtocol } from './LanProtocol';",
@@ -938,6 +959,26 @@
         "/** 多人棋种（跳棋）状态中的完赛名次扩展 */",
         "interface MultiPlayerState extends BaseGameState {",
         "  finishedOrder: number[];",
+        "}",
+        "",
+        "/** 显式类型断言 + 字段校验的 JSON 载荷解析；坏包返回 null，避免联机消息导致闪退 */",
+        "function parsePayload<T extends object>(raw: string, isValid: (p: T) => boolean): T | null {",
+        "  try {",
+        "    const parsed: T = JSON.parse(raw) as T;",
+        "    if (parsed === null || !isValid(parsed)) {",
+        "      return null;",
+        "    }",
+        "    return parsed;",
+        "  } catch (e) {",
+        "    return null;",
+        "  }",
+        "}",
+        "",
+        "/** 权威状态 JSON 校验（board / status / positionHistory 必须具备） */",
+        "function parseStatePayload(json: string): BaseGameState | null {",
+        "  return parsePayload<BaseGameState>(json, (p: BaseGameState): boolean =>",
+        "    typeof p === 'object' && Array.isArray(p.board) && typeof p.status === 'string'",
+        "    && Array.isArray(p.positionHistory) && typeof p.sideToMove === 'number');",
         "}",
         "",
         "// ================= 主机 =================",
@@ -993,8 +1034,13 @@
         "  private handleMessage(fromSeat: number, msg: LanMessage): void {",
         "    switch (msg.type) {",
         "      case LanMessageType.HELLO: {",
-        "        const p: HelloPayload = JSON.parse(msg.payload) as HelloPayload;",
-        "        if (p.nickname !== undefined && p.nickname.length > 0) {",
+        "        const p: HelloPayload | null = parsePayload<HelloPayload>(msg.payload,",
+        "          (v: HelloPayload): boolean => typeof v.nickname === 'string');",
+        "        if (p === null) {",
+        "          this.events.onNotice('收到无效的加入请求');",
+        "          return;",
+        "        }",
+        "        if (p.nickname.length > 0) {",
         "          this.guestNickname = p.nickname;",
         "        }",
         "        const seat: number = this.allocateSeat();",
@@ -1021,9 +1067,27 @@
         "          this.rejectMove(fromSeat, '还没轮到你的回合');",
         "          return;",
         "        }",
-        "        const p: MovePayload = JSON.parse(msg.payload) as MovePayload;",
+        "        const p: MovePayload | null = parsePayload<MovePayload>(msg.payload,",
+        "          (v: MovePayload): boolean => typeof v.from === 'number' && typeof v.to === 'number');",
+        "        if (p === null) {",
+        "          this.rejectMove(fromSeat, '走法格式无效');",
+        "          return;",
+        "        }",
+        "        const path: number[] = Array.isArray(p.path) ? p.path : [];",
+        "        const promotion: number = typeof p.promotion === 'number' ? p.promotion : 0;",
+        "        const flags: number = typeof p.flags === 'number' ? p.flags : 0;",
+        "        const captured: number[] = Array.isArray(p.captured) ? p.captured : [];",
+        "        // 吃过路兵的被吃兵位置由 from/to 唯一确定，不信任客机上报的 captured",
+        "        if (this.config.gameType === GameType.CHESS && (flags & MoveFlag.EN_PASSANT) !== 0) {",
+        "          captured.length = 0;",
+        "          const pawnNode: number = ChessRules.toNode(ChessRules.rowOf(p.from), ChessRules.colOf(p.to));",
+        "          if (pawnNode >= 0) {",
+        "            captured.push(pawnNode);",
+        "          }",
+        "        }",
         "        const move: GameMove = {",
-        "          from: p.from, to: p.to, path: p.path ?? [], promotion: p.promotion ?? 0, captured: [], flags: 0",
+        "          from: p.from, to: p.to, path: path, promotion: promotion,",
+        "          captured: captured, flags: flags",
         "        };",
         "        if (!this.rules.isLegal(this.state, move)) {",
         "          this.rejectMove(fromSeat, '非法走法');",
@@ -1185,7 +1249,7 @@
         "",
         "  private sendSync(seat: number): void {",
         "    const p: SyncPayload = {",
-        "      moveCount: 0,",
+        "      moveCount: this.stateStack.length,",
         "      stateJson: JSON.stringify(this.state)",
         "    };",
         "    this.sendTo(seat, LanMessageType.SYNC, JSON.stringify(p));",
@@ -1242,7 +1306,8 @@
         "    this.seq++;",
         "    this.transport.send(0, LanProtocol.create(LanMessageType.MOVE,",
         "      this.mySeat, this.seq, JSON.stringify({",
-        "        from: move.from, to: move.to, path: move.path, promotion: move.promotion",
+        "        from: move.from, to: move.to, path: move.path,",
+        "        promotion: move.promotion, flags: move.flags, captured: move.captured",
         "      })));",
         "  }",
         "",
@@ -1278,48 +1343,72 @@
         "  private handleMessage(msg: LanMessage): void {",
         "    switch (msg.type) {",
         "      case LanMessageType.WELCOME: {",
-        "        const p: WelcomePayload = JSON.parse(msg.payload) as WelcomePayload;",
+        "        const p: WelcomePayload | null = parsePayload<WelcomePayload>(msg.payload,",
+        "          (v: WelcomePayload): boolean => typeof v.seat === 'number'",
+        "            && typeof v.gameType === 'string' && typeof v.boardSize === 'number');",
+        "        if (p === null) {",
+        "          this.events.onNotice('加入响应格式无效');",
+        "          return;",
+        "        }",
         "        this.mySeat = p.seat;",
-        "        this.gameType = p.gameType;",
+        "        this.gameType = p.gameType as GameType;",
         "        this.boardSize = p.boardSize;",
         "        this.setupRules();",
         "        this.events.onStatus(`已加入对局，你是座位 ${p.seat}`);",
         "        break;",
         "      }",
         "      case LanMessageType.MOVE_ACK: {",
-        "        const p: MoveAckPayload = JSON.parse(msg.payload) as MoveAckPayload;",
-        "        this.applyStateJson(p.stateJson);",
+        "        const p: MoveAckPayload | null = parsePayload<MoveAckPayload>(msg.payload,",
+        "          (v: MoveAckPayload): boolean => v.move !== undefined && typeof v.move.to === 'number'",
+        "            && typeof v.stateJson === 'string');",
+        "        if (p === null || !this.applyStateJson(p.stateJson)) {",
+        "          return;",
+        "        }",
         "        this.events.onStateUpdated(this.state as BaseGameState, p.move.to);",
         "        break;",
         "      }",
         "      case LanMessageType.MOVE_REJECT: {",
-        "        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;",
-        "        this.events.onNotice(`走法被拒：${p.reason}`);",
+        "        const p: RejectPayload | null = parsePayload<RejectPayload>(msg.payload,",
+        "          (v: RejectPayload): boolean => typeof v.reason === 'string');",
+        "        if (p !== null) {",
+        "          this.events.onNotice(`走法被拒：${p.reason}`);",
+        "        }",
         "        break;",
         "      }",
         "      case LanMessageType.JOIN_REJECT: {",
-        "        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;",
-        "        this.events.onNotice(`加入被拒：${p.reason}`);",
+        "        const p: RejectPayload | null = parsePayload<RejectPayload>(msg.payload,",
+        "          (v: RejectPayload): boolean => typeof v.reason === 'string');",
+        "        if (p !== null) {",
+        "          this.events.onNotice(`加入被拒：${p.reason}`);",
+        "        }",
         "        break;",
         "      }",
         "      case LanMessageType.UNDO_ACK: {",
-        "        const p: UndoPayload = JSON.parse(msg.payload) as UndoPayload;",
-        "        if (typeof p.stateJson === 'string' && p.stateJson.length > 0) {",
-        "          this.applyStateJson(p.stateJson);",
+        "        const p: UndoPayload | null = parsePayload<UndoPayload>(msg.payload,",
+        "          (v: UndoPayload): boolean => typeof v.stateJson === 'string');",
+        "        if (p !== null && p.stateJson.length > 0 && this.applyStateJson(p.stateJson)) {",
         "          this.events.onStateUpdated(this.state as BaseGameState, -1);",
         "        }",
         "        this.events.onNotice('对方接受悔棋，请重走');",
         "        break;",
         "      }",
         "      case LanMessageType.UNDO_REJECT: {",
-        "        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;",
-        "        this.events.onNotice(`悔棋被拒：${p.reason}`);",
+        "        const p: RejectPayload | null = parsePayload<RejectPayload>(msg.payload,",
+        "          (v: RejectPayload): boolean => typeof v.reason === 'string');",
+        "        if (p !== null) {",
+        "          this.events.onNotice(`悔棋被拒：${p.reason}`);",
+        "        }",
         "        break;",
         "      }",
         "      case LanMessageType.GAME_OVER: {",
+        "        const p: GameOverPayload | null = parsePayload<GameOverPayload>(msg.payload,",
+        "          (v: GameOverPayload): boolean => typeof v.winner === 'number'",
+        "            && typeof v.reason === 'string' && typeof v.detail === 'string'",
+        "            && typeof v.stateJson === 'string');",
+        "        if (p === null || !this.applyStateJson(p.stateJson)) {",
+        "          return;",
+        "        }",
         "        this.finished = true;",
-        "        const p: GameOverPayload = JSON.parse(msg.payload) as GameOverPayload;",
-        "        this.applyStateJson(p.stateJson);",
         "        const status: GameStatus = p.status !== undefined",
         "          ? p.status : winStatusOf(this.gameType, p.winner);",
         "        const result: GameResult = {",
@@ -1329,14 +1418,19 @@
         "        break;",
         "      }",
         "      case LanMessageType.SYNC: {",
-        "        const p: SyncPayload = JSON.parse(msg.payload) as SyncPayload;",
-        "        this.applyStateJson(p.stateJson);",
-        "        this.events.onStateUpdated(this.state as BaseGameState, -1);",
+        "        const p: SyncPayload | null = parsePayload<SyncPayload>(msg.payload,",
+        "          (v: SyncPayload): boolean => typeof v.stateJson === 'string');",
+        "        if (p !== null && this.applyStateJson(p.stateJson)) {",
+        "          this.events.onStateUpdated(this.state as BaseGameState, -1);",
+        "        }",
         "        break;",
         "      }",
         "      case LanMessageType.CHAT: {",
-        "        const p: ChatPayload = JSON.parse(msg.payload) as ChatPayload;",
-        "        this.events.onNotice(`聊天：${p.text}`);",
+        "        const p: ChatPayload | null = parsePayload<ChatPayload>(msg.payload,",
+        "          (v: ChatPayload): boolean => typeof v.text === 'string');",
+        "        if (p !== null) {",
+        "          this.events.onNotice(`聊天：${p.text}`);",
+        "        }",
         "        break;",
         "      }",
         "      case LanMessageType.PONG:",
@@ -1355,9 +1449,14 @@
         "    }",
         "  }",
         "",
-        "  private applyStateJson(json: string): void {",
-        "    const parsed: BaseGameState = JSON.parse(json) as BaseGameState;",
+        "  private applyStateJson(json: string): boolean {",
+        "    const parsed: BaseGameState | null = parseStatePayload(json);",
+        "    if (parsed === null) {",
+        "      this.events.onNotice('收到无效的权威状态');",
+        "      return false;",
+        "    }",
         "    this.state = parsed;",
+        "    return true;",
         "  }",
         "",
         "  getState(): BaseGameState | null {",
@@ -1450,7 +1549,7 @@
         "SYNC"
       ],
       "note": "主机权威判定，客机发走法请求等 ACK；UndoPayload 带 stateJson、GameOverPayload 带棋种化 status；JSON 行（\\n 分隔）传输。",
-      "linesCount": 150,
+      "linesCount": 181,
       "symbols": [
         {
           "name": "LanMessageType",
@@ -1480,72 +1579,77 @@
         {
           "name": "MoveAckPayload",
           "kind": "interface",
-          "line": 59
+          "line": 63
         },
         {
           "name": "RejectPayload",
           "kind": "interface",
-          "line": 68
+          "line": 72
         },
         {
           "name": "UndoPayload",
           "kind": "interface",
-          "line": 72
+          "line": 76
         },
         {
           "name": "ResignPayload",
           "kind": "interface",
-          "line": 77
+          "line": 81
         },
         {
           "name": "GameOverPayload",
           "kind": "interface",
-          "line": 81
+          "line": 85
         },
         {
           "name": "ReadyPayload",
           "kind": "interface",
-          "line": 90
+          "line": 94
         },
         {
           "name": "ChatPayload",
           "kind": "interface",
-          "line": 93
+          "line": 97
         },
         {
           "name": "SyncPayload",
           "kind": "interface",
-          "line": 97
+          "line": 101
         },
         {
           "name": "LanRoomInfo",
           "kind": "interface",
-          "line": 103
+          "line": 107
         },
         {
           "name": "LanProtocol",
           "kind": "class",
-          "line": 112
+          "line": 116
         },
         {
           "name": "encode",
           "kind": "method",
-          "line": 115
+          "line": 119
         },
         {
           "name": "decode",
           "kind": "method",
-          "line": 119
+          "line": 123
+        },
+        {
+          "name": "isKnownType",
+          "kind": "method",
+          "line": 138
         },
         {
           "name": "create",
           "kind": "method",
-          "line": 131
+          "line": 162
         },
         {
           "name": "ILanTransport",
           "kind": "interface",
-          "line": 143
+          "line": 174
         }
       ],
       "imports": [
@@ -1613,6 +1717,10 @@
         "  to: number;",
         "  path: number[];",
         "  promotion: number;",
+        "  /** MoveFlag 位掩码（易位/吃过路兵/升变等必须随包传递，否则主机校验会拒绝） */",
+        "  flags?: number;",
+        "  /** 被吃子/被提子节点（吃过路兵等） */",
+        "  captured?: number[];",
         "}",
         "",
         "export interface MoveAckPayload {",
@@ -1677,13 +1785,40 @@
         "",
         "  static decode(raw: string): LanMessage | null {",
         "    try {",
-        "      const msg = JSON.parse(raw) as LanMessage;",
-        "      if (msg === null || msg.type === undefined) {",
+        "      const msg: LanMessage = JSON.parse(raw) as LanMessage;",
+        "      if (msg === null || typeof msg !== 'object' || !LanProtocol.isKnownType(msg.type)",
+        "        || typeof msg.seq !== 'number' || typeof msg.seat !== 'number'",
+        "        || typeof msg.payload !== 'string') {",
         "        return null;",
         "      }",
         "      return msg;",
         "    } catch (e) {",
         "      return null;",
+        "    }",
+        "  }",
+        "",
+        "  /** 显式枚举校验：避免未知 type 进入 switch 或被当作合法包 */",
+        "  private static isKnownType(type: string): boolean {",
+        "    switch (type) {",
+        "      case LanMessageType.HELLO:",
+        "      case LanMessageType.WELCOME:",
+        "      case LanMessageType.JOIN_REJECT:",
+        "      case LanMessageType.READY:",
+        "      case LanMessageType.MOVE:",
+        "      case LanMessageType.MOVE_ACK:",
+        "      case LanMessageType.MOVE_REJECT:",
+        "      case LanMessageType.UNDO_REQUEST:",
+        "      case LanMessageType.UNDO_ACK:",
+        "      case LanMessageType.UNDO_REJECT:",
+        "      case LanMessageType.RESIGN:",
+        "      case LanMessageType.GAME_OVER:",
+        "      case LanMessageType.CHAT:",
+        "      case LanMessageType.SYNC:",
+        "      case LanMessageType.PING:",
+        "      case LanMessageType.PONG:",
+        "        return true;",
+        "      default:",
+        "        return false;",
         "    }",
         "  }",
         "",
@@ -2473,6 +2608,7 @@
       "usedBy": [
         "core/net/LanMatch.ets",
         "core/replay/ReplayEngine.ets",
+        "data/ArchiveService.ets",
         "pages/Index.ets",
         "view/pages/HomePage.ets",
         "viewmodel/GameSessionVM.ets"
@@ -2537,7 +2673,7 @@
         "六人局"
       ],
       "note": "棋子编码 side*16+1；连跳每个落点均为可选终点；finishedOrder[0] 0/1/2 映射黑/白/红胜，>=3 保留 DRAW 且 detail 写明获胜玩家与名次。",
-      "linesCount": 353,
+      "linesCount": 356,
       "symbols": [
         {
           "name": "CK_EMPTY",
@@ -2617,37 +2753,37 @@
         {
           "name": "nextSide",
           "kind": "method",
-          "line": 274
+          "line": 277
         },
         {
           "name": "isPlayerFinished",
           "kind": "method",
-          "line": 279
+          "line": 282
         },
         {
           "name": "getStatus",
           "kind": "method",
-          "line": 294
+          "line": 297
         },
         {
           "name": "getResult",
           "kind": "method",
-          "line": 298
+          "line": 301
         },
         {
           "name": "toNotation",
           "kind": "method",
-          "line": 326
+          "line": 329
         },
         {
           "name": "getPositionKey",
           "kind": "method",
-          "line": 340
+          "line": 343
         },
         {
           "name": "positionKey",
           "kind": "method",
-          "line": 345
+          "line": 348
         }
       ],
       "imports": [
@@ -2927,6 +3063,9 @@
         "",
         "  /** 把 finishedOrder 拼成含获胜玩家与名次的结果说明 */",
         "  static rankingDetail(s: CheckersState): string {",
+        "    if (s.finishedOrder.length === 0) {",
+        "      return '对局结束';",
+        "    }",
         "    const parts: string[] = [];",
         "    for (let i: number = 0; i < s.finishedOrder.length; i++) {",
         "      parts.push(`玩家${s.finishedOrder[i] + 1}（第${i + 1}名）`);",
@@ -3031,7 +3170,7 @@
         "isInsufficientMaterial"
       ],
       "note": "castlingRights 4 位权限；positionKey 含 side|rights|enPassantTarget 用于三次重复判定。",
-      "linesCount": 828,
+      "linesCount": 833,
       "symbols": [
         {
           "name": "ChessPieceType",
@@ -3116,137 +3255,137 @@
         {
           "name": "toNode",
           "kind": "method",
-          "line": 73
+          "line": 77
         },
         {
           "name": "rowOf",
           "kind": "method",
-          "line": 80
+          "line": 84
         },
         {
           "name": "colOf",
           "kind": "method",
-          "line": 84
+          "line": 88
         },
         {
           "name": "validateConfig",
           "kind": "method",
-          "line": 90
+          "line": 94
         },
         {
           "name": "createTopology",
           "kind": "method",
-          "line": 99
+          "line": 103
         },
         {
           "name": "createInitialState",
           "kind": "method",
-          "line": 103
+          "line": 107
         },
         {
           "name": "generateMoves",
           "kind": "method",
-          "line": 137
+          "line": 141
         },
         {
           "name": "generateAllMoves",
           "kind": "method",
-          "line": 168
+          "line": 172
         },
         {
           "name": "genKnight",
           "kind": "method",
-          "line": 233
+          "line": 237
         },
         {
           "name": "genKing",
           "kind": "method",
-          "line": 254
+          "line": 258
         },
         {
           "name": "genPawn",
           "kind": "method",
-          "line": 276
+          "line": 280
         },
         {
           "name": "genCastling",
           "kind": "method",
-          "line": 338
+          "line": 342
         },
         {
           "name": "findKing",
           "kind": "method",
-          "line": 384
+          "line": 388
         },
         {
           "name": "isSquareAttacked",
           "kind": "method",
-          "line": 395
+          "line": 399
         },
         {
           "name": "isInCheck",
           "kind": "method",
-          "line": 499
+          "line": 503
         },
         {
           "name": "simulate",
           "kind": "method",
-          "line": 509
+          "line": 513
         },
         {
           "name": "isLegal",
           "kind": "method",
-          "line": 534
+          "line": 538
         },
         {
           "name": "applyMove",
           "kind": "method",
-          "line": 568
+          "line": 573
         },
         {
           "name": "hasAnyLegalMove",
           "kind": "method",
-          "line": 666
+          "line": 671
         },
         {
           "name": "isInsufficientMaterial",
           "kind": "method",
-          "line": 678
+          "line": 683
         },
         {
           "name": "getStatus",
           "kind": "method",
-          "line": 712
+          "line": 717
         },
         {
           "name": "getResult",
           "kind": "method",
-          "line": 716
+          "line": 721
         },
         {
           "name": "pieceLetter",
           "kind": "method",
-          "line": 757
+          "line": 762
         },
         {
           "name": "squareName",
           "kind": "method",
-          "line": 776
+          "line": 781
         },
         {
           "name": "toNotation",
           "kind": "method",
-          "line": 782
+          "line": 787
         },
         {
           "name": "getPositionKey",
           "kind": "method",
-          "line": 815
+          "line": 820
         },
         {
           "name": "positionKey",
           "kind": "method",
-          "line": 820
+          "line": 825
         }
       ],
       "imports": [
@@ -3258,6 +3397,7 @@
         "core/topology/RectTopology.ets"
       ],
       "usedBy": [
+        "core/net/LanMatch.ets",
         "core/rules/RuleRegistry.ets"
       ],
       "lines": [
@@ -3330,6 +3470,10 @@
         "  }",
         "",
         "  getPieceSide(piece: number): number {",
+        "    // IGameRules 契约：空位(-1)或未知编码返回 -1，不能被误判为白方(0)",
+        "    if (piece < 0 || piece >= 2 * SIDE_OFFSET) {",
+        "      return -1;",
+        "    }",
         "    return ChessRules.sideOf(piece);",
         "  }",
         "",
@@ -3806,11 +3950,12 @@
         "    if (piece === CHESS_EMPTY || ChessRules.sideOf(piece) !== s.sideToMove) {",
         "      return false;",
         "    }",
-        "    // 必须在伪合法集合内（按 from/to/promotion 匹配）",
+        "    // 必须在伪合法集合内（按 from/to/promotion/flags 匹配；避免伪造 EN_PASSANT/CASTLE 标志篡改棋盘）",
         "    const pseudo: GameMove[] = this.generateMoves(s, move.from);",
         "    let found: boolean = false;",
         "    for (let i: number = 0; i < pseudo.length; i++) {",
-        "      if (pseudo[i].to === move.to && pseudo[i].promotion === move.promotion) {",
+        "      if (pseudo[i].to === move.to && pseudo[i].promotion === move.promotion",
+        "        && pseudo[i].flags === move.flags) {",
         "        found = true;",
         "        break;",
         "      }",
@@ -4106,7 +4251,7 @@
         "贴目"
       ],
       "note": "连续两次 pass 触发数子；列名跳过 I；默认贴目 3.75。",
-      "linesCount": 493,
+      "linesCount": 482,
       "symbols": [
         {
           "name": "GO_EMPTY",
@@ -4199,44 +4344,49 @@
           "line": 244
         },
         {
-          "name": "finishByScoring",
+          "name": "scoreOf",
           "kind": "method",
-          "line": 347
+          "line": 348
+        },
+        {
+          "name": "statusOfScores",
+          "kind": "method",
+          "line": 404
         },
         {
           "name": "computeScore",
           "kind": "method",
-          "line": 417
+          "line": 415
         },
         {
           "name": "getStatus",
           "kind": "method",
-          "line": 432
+          "line": 421
         },
         {
           "name": "getResult",
           "kind": "method",
-          "line": 436
+          "line": 425
         },
         {
           "name": "columnLetter",
           "kind": "method",
-          "line": 463
+          "line": 452
         },
         {
           "name": "toNotation",
           "kind": "method",
-          "line": 469
+          "line": 458
         },
         {
           "name": "getPositionKey",
           "kind": "method",
-          "line": 480
+          "line": 469
         },
         {
           "name": "positionKeyOf",
           "kind": "method",
-          "line": 485
+          "line": 474
         }
       ],
       "imports": [
@@ -4523,7 +4673,8 @@
         "        boardSize: s.boardSize",
         "      };",
         "      if (passes >= 2) {",
-        "        this.finishByScoring(next);",
+        "        const scores: number[] = this.scoreOf(next);",
+        "        next.status = this.statusOfScores(scores[0], scores[1]);",
         "      }",
         "      return next;",
         "    }",
@@ -4596,9 +4747,8 @@
         "",
         "  // ================= 数子终局 =================",
         "",
-        "  /** 中国规则数子：黑 = 黑子 + 黑空；白 = 白子 + 白空 + 贴目 */",
-        "  private finishByScoring(state: GoState): void {",
-        "    const size: number = this.sizeOf(state);",
+        "  /** 中国规则数子（纯函数）：黑 = 黑子 + 黑空；白 = 白子 + 白空 + 贴目；返回 [黑, 白] */",
+        "  private scoreOf(state: GoState): number[] {",
         "    let blackStones: number = 0;",
         "    let whiteStones: number = 0;",
         "    for (let i: number = 0; i < state.board.length; i++) {",
@@ -4650,34 +4800,23 @@
         "    }",
         "    const blackScore: number = blackStones + blackTerritory;",
         "    const whiteScore: number = whiteStones + whiteTerritory + state.komi;",
-        "    if (blackScore > whiteScore) {",
-        "      state.status = GameStatus.BLACK_WIN;",
-        "    } else if (whiteScore > blackScore) {",
-        "      state.status = GameStatus.WHITE_WIN;",
-        "    } else {",
-        "      state.status = GameStatus.DRAW;",
-        "    }",
-        "    // 记录分数到 halfMoveClock 之外无处存放，用 result 计算时重算",
-        "    this.lastBlackScore = blackScore;",
-        "    this.lastWhiteScore = whiteScore;",
+        "    return [blackScore, whiteScore];",
         "  }",
         "",
-        "  /** 最近一次数子结果（getResult 使用） */",
-        "  public lastBlackScore: number = 0;",
-        "  public lastWhiteScore: number = 0;",
+        "  /** 分数 -> 终局状态（纯函数，不改动规则实例或入参） */",
+        "  private statusOfScores(blackScore: number, whiteScore: number): GameStatus {",
+        "    if (blackScore > whiteScore) {",
+        "      return GameStatus.BLACK_WIN;",
+        "    }",
+        "    if (whiteScore > blackScore) {",
+        "      return GameStatus.WHITE_WIN;",
+        "    }",
+        "    return GameStatus.DRAW;",
+        "  }",
         "",
-        "  /** 对外：计算当前局面数子结果（不改变状态） */",
+        "  /** 对外：计算当前局面数子结果（纯函数，不改变状态或规则实例） */",
         "  computeScore(state: BaseGameState): number[] {",
-        "    const s: GoState = state as GoState;",
-        "    const snapshot: GoState = {",
-        "      gameType: s.gameType, board: s.board.slice(), sideToMove: s.sideToMove,",
-        "      halfMoveClock: s.halfMoveClock, fullMoveNumber: s.fullMoveNumber,",
-        "      status: s.status, positionHistory: [], koPoint: s.koPoint,",
-        "      consecutivePasses: s.consecutivePasses, capturedByBlack: s.capturedByBlack,",
-        "      capturedByWhite: s.capturedByWhite, komi: s.komi, boardSize: s.boardSize",
-        "    };",
-        "    this.finishByScoring(snapshot);",
-        "    return [this.lastBlackScore, this.lastWhiteScore];",
+        "    return this.scoreOf(state as GoState);",
         "  }",
         "",
         "  // ================= 状态与结果 =================",
@@ -6788,97 +6927,103 @@
         "discardCurrent"
       ],
       "note": "Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化。",
-      "linesCount": 221,
+      "linesCount": 247,
       "symbols": [
         {
           "name": "ArchiveService",
           "kind": "class",
-          "line": 15
+          "line": 16
         },
         {
           "name": "getInstance",
           "kind": "method",
-          "line": 20
+          "line": 21
         },
         {
           "name": "init",
           "kind": "method",
-          "line": 28
+          "line": 29
         },
         {
           "name": "capture",
           "kind": "method",
-          "line": 36
+          "line": 37
         },
         {
           "name": "saveCurrent",
           "kind": "method",
-          "line": 93
+          "line": 108
         },
         {
           "name": "scheduleAuto",
           "kind": "method",
-          "line": 112
+          "line": 127
         },
         {
           "name": "flushAuto",
           "kind": "method",
-          "line": 133
+          "line": 148
         },
         {
           "name": "captureActiveJson",
           "kind": "method",
-          "line": 141
+          "line": 156
         },
         {
           "name": "restore",
           "kind": "method",
-          "line": 155
+          "line": 170
         },
         {
           "name": "listSummaries",
           "kind": "method",
-          "line": 164
+          "line": 179
         },
         {
           "name": "loadRecord",
           "kind": "method",
-          "line": 170
+          "line": 185
         },
         {
           "name": "removeRecord",
           "kind": "method",
-          "line": 176
+          "line": 191
+        },
+        {
+          "name": "clearCurrentGame",
+          "kind": "method",
+          "line": 197
         },
         {
           "name": "discardCurrent",
           "kind": "method",
-          "line": 182
+          "line": 208
         },
         {
           "name": "renameRecord",
           "kind": "method",
-          "line": 198
+          "line": 224
         },
         {
           "name": "genId",
           "kind": "method",
-          "line": 207
+          "line": 233
         },
         {
           "name": "fmtDate",
           "kind": "method",
-          "line": 211
+          "line": 237
         },
         {
           "name": "pad",
           "kind": "method",
-          "line": 218
+          "line": 244
         }
       ],
       "imports": [
         "core/model/GameRecord.ets",
         "core/model/GameTypes.ets",
+        "core/rules/RuleRegistry.ets",
         "data/AutoSaveService.ets",
         "data/RecordRepo.ets",
         "data/SettingsStore.ets",
@@ -6889,7 +7034,9 @@
         "entryability/EntryAbility.ets",
         "pages/Index.ets",
         "view/pages/GamePage.ets",
-        "view/pages/HistoryPage.ets"
+        "view/pages/HistoryPage.ets",
+        "view/pages/HomePage.ets",
+        "view/pages/LanPage.ets"
       ],
       "lines": [
         "// [API 23+] 存档服务：VM <-> GameRecord 转换 + RecordRepo 持久化 + 自动保存接线",
@@ -6904,6 +7051,7 @@
         "import { GameSessionVM } from '../viewmodel/GameSessionVM';",
         "import { SessionCarrier } from '../viewmodel/SessionCarrier';",
         "import { GameResult, GameStatus } from '../core/model/GameTypes';",
+        "import { RuleRegistry } from '../core/rules/RuleRegistry';",
         "import { SettingsStore } from './SettingsStore';",
         "",
         "export class ArchiveService {",
@@ -6956,13 +7104,27 @@
         "    }",
         "    let result: GameResult | null = null;",
         "    if (vm.state.status !== GameStatus.PLAYING) {",
-        "      const r: GameResult = {",
-        "        status: vm.state.status,",
-        "        winner: -1,",
-        "        reason: '',",
-        "        detail: vm.resultText.length > 0 ? vm.resultText : '对局结束'",
-        "      };",
-        "      result = r;",
+        "      // 由规则引擎补齐 winner/reason/detail，避免历史棋谱结果元数据缺失",
+        "      RuleRegistry.init();",
+        "      const r: GameResult | null = RuleRegistry.get(vm.config.gameType).getResult(vm.state);",
+        "      if (r !== null) {",
+        "        if (vm.resultText.includes('认输')) {",
+        "          // 手动认输由 VM 直接改写终局状态，规则引擎无法区分，需按认输还原 reason/detail",
+        "          r.reason = 'resign';",
+        "          r.detail = vm.resultText;",
+        "        } else if (r.detail.length === 0) {",
+        "          r.detail = vm.resultText.length > 0 ? vm.resultText : '对局结束';",
+        "        }",
+        "        result = r;",
+        "      } else {",
+        "        const fallback: GameResult = {",
+        "          status: vm.state.status,",
+        "          winner: -1,",
+        "          reason: 'game_end',",
+        "          detail: vm.resultText.length > 0 ? vm.resultText : '对局结束'",
+        "        };",
+        "        result = fallback;",
+        "      }",
         "    }",
         "    const startedAt: number = vm.startedAt > 0 ? vm.startedAt : Date.now();",
         "    const record: GameRecord = {",
@@ -7070,6 +7232,17 @@
         "  public removeRecord(id: string): boolean {",
         "    const repo = this.repo;",
         "    return repo === null ? false : repo.remove(id);",
+        "  }",
+        "",
+        "  /** 开新局前清理断点指针：取消未落盘自动保存并删除 current.json，但不删除已归档历史 */",
+        "  public clearCurrentGame(): void {",
+        "    const auto: AutoSaveService | null = this.auto;",
+        "    if (auto !== null) {",
+        "      auto.cancel();",
+        "    }",
+        "    if (this.repo !== null) {",
+        "      this.repo.clearCurrent();",
+        "    }",
         "  }",
         "",
         "  /** 放弃当前局（退出时选择“不保存”）：取消未落盘的自动保存并删除该局存档 */",
@@ -7289,7 +7462,7 @@
         "45678"
       ],
       "note": "监听先于 await 注册并补 error 日志；UDP 广播尝试 bindSocket 绑定 WLAN，失败降级；仅需 INTERNET + GET_NETWORK_INFO。",
-      "linesCount": 299,
+      "linesCount": 305,
       "symbols": [
         {
           "name": "DOMAIN",
@@ -7304,97 +7477,102 @@
         {
           "name": "DISCOVERY_PORT",
           "kind": "const",
-          "line": 24
+          "line": 25
+        },
+        {
+          "name": "LAN_TCP_PORT",
+          "kind": "const",
+          "line": 27
         },
         {
           "name": "PREFIX",
           "kind": "const",
-          "line": 25
+          "line": 28
         },
         {
           "name": "bindWlanForBroadcast",
           "kind": "function",
-          "line": 28
+          "line": 31
         },
         {
           "name": "LanDiscovery",
           "kind": "class",
-          "line": 60
+          "line": 63
         },
         {
           "name": "startHostAdvertising",
           "kind": "method",
-          "line": 66
+          "line": 69
         },
         {
           "name": "stopListen",
           "kind": "method",
-          "line": 123
+          "line": 129
         },
         {
           "name": "bufferToString",
           "kind": "method",
-          "line": 130
+          "line": 136
         },
         {
           "name": "stopHostAdvertising",
           "kind": "method",
-          "line": 140
+          "line": 146
         },
         {
           "name": "LineBuffer",
           "kind": "class",
-          "line": 154
+          "line": 160
         },
         {
           "name": "push",
           "kind": "method",
-          "line": 157
+          "line": 163
         },
         {
           "name": "LanTcpTransport",
           "kind": "class",
-          "line": 176
+          "line": 182
         },
         {
           "name": "startHost",
           "kind": "method",
-          "line": 186
+          "line": 192
         },
         {
           "name": "handleHostData",
           "kind": "method",
-          "line": 211
+          "line": 217
         },
         {
           "name": "join",
           "kind": "method",
-          "line": 225
+          "line": 231
         },
         {
           "name": "send",
           "kind": "method",
-          "line": 247
+          "line": 253
         },
         {
           "name": "sendToSeat",
           "kind": "method",
-          "line": 260
+          "line": 266
         },
         {
           "name": "broadcast",
           "kind": "method",
-          "line": 269
+          "line": 275
         },
         {
           "name": "framed",
           "kind": "method",
-          "line": 277
+          "line": 283
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 285
+          "line": 291
         }
       ],
       "imports": [
@@ -7428,7 +7606,10 @@
         "",
         "const DOMAIN: number = 0x0001;",
         "const TAG: string = 'LanTransport';",
-        "const DISCOVERY_PORT: number = 45678; // UDP 房间发现端口",
+        "/** UDP 房间发现端口（集中定义，避免多处硬编码漂移） */",
+        "export const DISCOVERY_PORT: number = 45678;",
+        "/** TCP 对局通道端口（GameSessionVM 复用此常量，避免与广播端配置脱节） */",
+        "export const LAN_TCP_PORT: number = 45679;",
         "const PREFIX: string = 'BGM_LAN';     // UDP 报文头",
         "",
         "/** 按官方 FAQ「限制 UDPSocket 通过特定网络发送广播」绑定到 WLAN；失败时降级不崩溃 */",
@@ -7515,7 +7696,10 @@
         "      }",
         "      try {",
         "        const room: LanRoomInfo = JSON.parse(text.slice(PREFIX.length + 1)) as LanRoomInfo;",
-        "        onRoom(room);",
+        "        if (room !== null && typeof room === 'object' && typeof room.hostAddress === 'string'",
+        "          && typeof room.port === 'number' && typeof room.gameType === 'string') {",
+        "          onRoom(room);",
+        "        }",
         "      } catch (e) {",
         "        // 忽略坏包",
         "      }",
@@ -7721,7 +7905,7 @@
         "exportText"
       ],
       "note": "list() 对旧索引缺 gameType 自动回填；current.json 支撑断点续玩。",
-      "linesCount": 246,
+      "linesCount": 262,
       "symbols": [
         {
           "name": "DOMAIN",
@@ -7789,69 +7973,79 @@
           "line": 64
         },
         {
+          "name": "isValidRecord",
+          "kind": "method",
+          "line": 78
+        },
+        {
           "name": "loadIndex",
           "kind": "method",
-          "line": 77
+          "line": 87
+        },
+        {
+          "name": "isValidIndex",
+          "kind": "method",
+          "line": 107
         },
         {
           "name": "saveIndex",
           "kind": "method",
-          "line": 97
+          "line": 111
         },
         {
           "name": "toSummary",
           "kind": "method",
-          "line": 101
+          "line": 115
         },
         {
           "name": "save",
           "kind": "method",
-          "line": 120
+          "line": 134
         },
         {
           "name": "load",
           "kind": "method",
-          "line": 129
+          "line": 143
         },
         {
           "name": "list",
           "kind": "method",
-          "line": 142
+          "line": 157
         },
         {
           "name": "listByStatus",
           "kind": "method",
-          "line": 168
+          "line": 183
         },
         {
           "name": "rename",
           "kind": "method",
-          "line": 173
+          "line": 188
         },
         {
           "name": "remove",
           "kind": "method",
-          "line": 191
+          "line": 206
         },
         {
           "name": "saveCurrent",
           "kind": "method",
-          "line": 206
+          "line": 221
         },
         {
           "name": "loadCurrent",
           "kind": "method",
-          "line": 210
+          "line": 225
         },
         {
           "name": "clearCurrent",
           "kind": "method",
-          "line": 222
+          "line": 238
         },
         {
           "name": "exportText",
           "kind": "method",
-          "line": 230
+          "line": 246
         }
       ],
       "imports": [
@@ -7938,6 +8132,16 @@
         "",
         "  // ---- 索引 ----",
         "",
+        "  /** 显式类型断言 + 字段校验：坏档返回 null，避免列表/复盘访问 undefined 崩溃 */",
+        "  private isValidRecord(rec: GameRecord | null): boolean {",
+        "    if (rec === null || typeof rec !== 'object' || typeof rec.id !== 'string'",
+        "      || rec.id.length === 0 || rec.config === null || typeof rec.config !== 'object'",
+        "      || typeof rec.config.gameType !== 'string' || !Array.isArray(rec.moves)) {",
+        "      return false;",
+        "    }",
+        "    return true;",
+        "  }",
+        "",
         "  private loadIndex(): RecordIndex {",
         "    const raw: string = this.readText(this.indexPath());",
         "    if (raw.length === 0) {",
@@ -7945,8 +8149,8 @@
         "      return empty;",
         "    }",
         "    try {",
-        "      const parsed = JSON.parse(raw) as RecordIndex;",
-        "      if (parsed === null || parsed.summaries === undefined) {",
+        "      const parsed: RecordIndex = JSON.parse(raw) as RecordIndex;",
+        "      if (!this.isValidIndex(parsed)) {",
         "        const empty: RecordIndex = { summaries: [] };",
         "        return empty;",
         "      }",
@@ -7956,6 +8160,10 @@
         "      const empty: RecordIndex = { summaries: [] };",
         "      return empty;",
         "    }",
+        "  }",
+        "",
+        "  private isValidIndex(index: RecordIndex | null): boolean {",
+        "    return index !== null && typeof index === 'object' && Array.isArray(index.summaries);",
         "  }",
         "",
         "  private saveIndex(index: RecordIndex): void {",
@@ -7996,7 +8204,8 @@
         "      return null;",
         "    }",
         "    try {",
-        "      return JSON.parse(raw) as GameRecord;",
+        "      const parsed: GameRecord = JSON.parse(raw) as GameRecord;",
+        "      return this.isValidRecord(parsed) ? parsed : null;",
         "    } catch (e) {",
         "      hilog.error(DOMAIN, TAG, `棋谱解析失败 ${id}: ${e}`);",
         "      return null;",
@@ -8077,7 +8286,8 @@
         "      return null;",
         "    }",
         "    try {",
-        "      return JSON.parse(raw) as GameRecord;",
+        "      const parsed: GameRecord = JSON.parse(raw) as GameRecord;",
+        "      return this.isValidRecord(parsed) ? parsed : null;",
         "    } catch (e) {",
         "      return null;",
         "    }",
@@ -8123,7 +8333,7 @@
         "autoSave"
       ],
       "note": "load(context) 异步读、get() 同步读缓存、update(patch) 局部更新并 flush。",
-      "linesCount": 120,
+      "linesCount": 160,
       "symbols": [
         {
           "name": "AppSettings",
@@ -8161,19 +8371,24 @@
           "line": 67
         },
         {
+          "name": "parsePatch",
+          "kind": "method",
+          "line": 80
+        },
+        {
           "name": "get",
           "kind": "method",
-          "line": 81
+          "line": 121
         },
         {
           "name": "update",
           "kind": "method",
-          "line": 86
+          "line": 126
         },
         {
           "name": "merge",
           "kind": "method",
-          "line": 94
+          "line": 134
         }
       ],
       "imports": [],
@@ -8257,12 +8472,52 @@
         "      this.prefs = await preferences.getPreferences(context, PREF_NAME);",
         "      const raw: string = await this.prefs.get('settings', '') as string;",
         "      if (raw.length > 0) {",
-        "        const parsed: SettingsPatch = JSON.parse(raw) as SettingsPatch;",
-        "        this.cache = this.merge(parsed);",
+        "        this.cache = this.merge(this.parsePatch(raw));",
         "      }",
         "    } catch (e) {",
         "      this.cache = DEFAULT_SETTINGS;",
         "    }",
+        "  }",
+        "",
+        "  /** JSON.parse 后逐字段类型校验，防止坏档/手工篡改的 Preferences 写入非法类型 */",
+        "  private parsePatch(raw: string): SettingsPatch {",
+        "    const patch: SettingsPatch = {};",
+        "    try {",
+        "      const parsed: SettingsPatch = JSON.parse(raw) as SettingsPatch;",
+        "      if (parsed === null || typeof parsed !== 'object') {",
+        "        return patch;",
+        "      }",
+        "      if (typeof parsed.undoLimit === 'number' && Number.isFinite(parsed.undoLimit)) {",
+        "        patch.undoLimit = parsed.undoLimit;",
+        "      }",
+        "      if (typeof parsed.moveConfirm === 'boolean') {",
+        "        patch.moveConfirm = parsed.moveConfirm;",
+        "      }",
+        "      if (typeof parsed.soundEnabled === 'boolean') {",
+        "        patch.soundEnabled = parsed.soundEnabled;",
+        "      }",
+        "      if (typeof parsed.vibrationEnabled === 'boolean') {",
+        "        patch.vibrationEnabled = parsed.vibrationEnabled;",
+        "      }",
+        "      if (typeof parsed.boardTheme === 'string') {",
+        "        patch.boardTheme = parsed.boardTheme;",
+        "      }",
+        "      if (typeof parsed.showCoordinates === 'boolean') {",
+        "        patch.showCoordinates = parsed.showCoordinates;",
+        "      }",
+        "      if (typeof parsed.autoSave === 'boolean') {",
+        "        patch.autoSave = parsed.autoSave;",
+        "      }",
+        "      if (typeof parsed.replaySpeedMs === 'number' && Number.isFinite(parsed.replaySpeedMs)) {",
+        "        patch.replaySpeedMs = parsed.replaySpeedMs;",
+        "      }",
+        "      if (typeof parsed.minimapDefault === 'boolean') {",
+        "        patch.minimapDefault = parsed.minimapDefault;",
+        "      }",
+        "    } catch (e) {",
+        "      return patch;",
+        "    }",
+        "    return patch;",
         "  }",
         "",
         "  /** 读取当前设置（同步，读缓存） */",
@@ -10080,7 +10335,7 @@
         "响应式"
       ],
       "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs。",
-      "linesCount": 721,
+      "linesCount": 723,
       "symbols": [
         {
           "name": "WIDE_BREAKPOINT",
@@ -10200,12 +10455,12 @@
         {
           "name": "MoveListPanel",
           "kind": "builder",
-          "line": 671
+          "line": 673
         },
         {
           "name": "RecordItem",
           "kind": "interface",
-          "line": 717
+          "line": 719
         }
       ],
       "imports": [
@@ -10819,6 +11074,8 @@
         "        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })",
         "        .enabled(!this.vm.isRemote())",
         "        .onClick(() => {",
+        "          // 先清掉旧局的 current.json 断点与未落盘自动保存，避免新局未落子即退出时冷启动恢复上一局",
+        "          ArchiveService.getInstance().clearCurrentGame();",
         "          if (this.vm.config !== null) {",
         "            this.vm.startNewGame(this.vm.config, this.vm.undoLimit);",
         "          }",
@@ -11836,57 +12093,58 @@
         "条件渲染"
       ],
       "note": "弹窗改用 Stack 条件渲染，规避 .overlay() 空节点拦截触摸的问题。",
-      "linesCount": 288,
+      "linesCount": 291,
       "symbols": [
         {
           "name": "GameEntry",
           "kind": "interface",
-          "line": 14
+          "line": 15
         },
         {
           "name": "HomePage",
           "kind": "struct",
-          "line": 24
+          "line": 25
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 37
+          "line": 38
         },
         {
           "name": "buildVm",
           "kind": "method",
-          "line": 183
+          "line": 184
         },
         {
           "name": "gotoGame",
           "kind": "method",
-          "line": 196
+          "line": 198
         },
         {
           "name": "startGame",
           "kind": "method",
-          "line": 201
+          "line": 203
         },
         {
           "name": "doStart",
           "kind": "method",
-          "line": 209
+          "line": 211
         },
         {
           "name": "applySettings",
           "kind": "method",
-          "line": 224
+          "line": 227
         },
         {
           "name": "ModeDialog",
           "kind": "builder",
-          "line": 231
+          "line": 234
         }
       ],
       "imports": [
         "core/model/GameTypes.ets",
         "core/rules/RuleRegistry.ets",
+        "data/ArchiveService.ets",
         "data/SettingsStore.ets",
         "viewmodel/GameSessionVM.ets",
         "viewmodel/SessionCarrier.ets"
@@ -11907,6 +12165,7 @@
         "import { createDefaultConfig, GameType } from '../../core/model/GameTypes';",
         "import { RuleRegistry } from '../../core/rules/RuleRegistry';",
         "import { SettingsStore, type AppSettings } from '../../data/SettingsStore';",
+        "import { ArchiveService } from '../../data/ArchiveService';",
         "",
         "interface GameEntry {",
         "  gameType: GameType;",
@@ -12084,6 +12343,7 @@
         "      return null;",
         "    }",
         "    const settings = SettingsStore.getInstance().get();",
+        "    ArchiveService.getInstance().clearCurrentGame();",
         "    const vm: GameSessionVM = new GameSessionVM();",
         "    vm.startNewGame(config, settings.undoLimit);",
         "    this.applySettings(vm, settings);",
@@ -12112,6 +12372,7 @@
         "      return;",
         "    }",
         "    const settings = SettingsStore.getInstance().get();",
+        "    ArchiveService.getInstance().clearCurrentGame();",
         "    const vm: GameSessionVM = new GameSessionVM();",
         "    vm.startNewGame(config, settings.undoLimit);",
         "    this.applySettings(vm, settings);",
@@ -12198,87 +12459,88 @@
         "doJoin"
       ],
       "note": "onShown 开启扫描、onHidden/onAboutToDisappear 停止；房间 key = hostAddress:port。",
-      "linesCount": 338,
+      "linesCount": 341,
       "symbols": [
         {
           "name": "RoomEntry",
           "kind": "interface",
-          "line": 17
+          "line": 18
         },
         {
           "name": "GameChip",
           "kind": "interface",
-          "line": 23
+          "line": 24
         },
         {
           "name": "GAME_CHIPS",
           "kind": "const",
-          "line": 29
+          "line": 30
         },
         {
           "name": "ROOM_STALE_MS",
           "kind": "const",
-          "line": 37
+          "line": 38
         },
         {
           "name": "LanPage",
           "kind": "struct",
-          "line": 40
+          "line": 41
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 50
+          "line": 51
         },
         {
           "name": "startScan",
           "kind": "method",
-          "line": 218
+          "line": 219
         },
         {
           "name": "stopScan",
           "kind": "method",
-          "line": 234
+          "line": 235
         },
         {
           "name": "prune",
           "kind": "method",
-          "line": 243
+          "line": 244
         },
         {
           "name": "syncRooms",
           "kind": "method",
-          "line": 257
+          "line": 258
         },
         {
           "name": "aboutToDisappear",
           "kind": "method",
-          "line": 265
+          "line": 266
         },
         {
           "name": "doHost",
           "kind": "method",
-          "line": 271
+          "line": 272
         },
         {
           "name": "doJoin",
           "kind": "method",
-          "line": 292
+          "line": 294
         },
         {
           "name": "applySettings",
           "kind": "method",
-          "line": 314
+          "line": 317
         },
         {
           "name": "gameName",
           "kind": "method",
-          "line": 320
+          "line": 323
         }
       ],
       "imports": [
         "core/model/GameTypes.ets",
         "core/net/LanProtocol.ets",
+        "data/ArchiveService.ets",
         "data/LanTransport.ets",
         "data/SettingsStore.ets",
         "viewmodel/GameSessionVM.ets",
@@ -12300,6 +12562,7 @@
         "import { SessionCarrier } from '../../viewmodel/SessionCarrier';",
         "import { createDefaultConfig, GameType } from '../../core/model/GameTypes';",
         "import { SettingsStore, type AppSettings } from '../../data/SettingsStore';",
+        "import { ArchiveService } from '../../data/ArchiveService';",
         "import { LanDiscovery } from '../../data/LanTransport';",
         "import type { LanRoomInfo } from '../../core/net/LanProtocol';",
         "import { promptAction } from '@kit.ArkUI';",
@@ -12565,6 +12828,7 @@
         "    this.busy = true;",
         "    const config = createDefaultConfig(this.gameType);",
         "    const settings = SettingsStore.getInstance().get();",
+        "    ArchiveService.getInstance().clearCurrentGame();",
         "    const vm: GameSessionVM = new GameSessionVM();",
         "    await vm.startRemoteHost(config, settings.undoLimit,",
         "      this.nickInput.trim().length > 0 ? this.nickInput.trim() : '主机');",
@@ -12587,6 +12851,7 @@
         "    promptAction.showToast({ message: `正在加入 ${room.roomName}…` });",
         "    const config = createDefaultConfig(room.gameType as GameType);",
         "    const settings = SettingsStore.getInstance().get();",
+        "    ArchiveService.getInstance().clearCurrentGame();",
         "    const vm: GameSessionVM = new GameSessionVM();",
         "    await vm.joinRemote(room.hostAddress, config, settings.undoLimit,",
         "      this.nickInput.trim().length > 0 ? this.nickInput.trim() : '客机');",
@@ -12734,7 +12999,7 @@
         "            Button('恢复默认设置')",
         "              .fontSize(14)",
         "              .backgroundColor($r('app.color.danger'))",
-        "              .fontColor($r('app.color.danger'))",
+        "              .fontColor('#FFFFFF')",
         "              .onClick(() => {",
         "                this.save({",
         "                  undoLimit: DEFAULT_SETTINGS.undoLimit,",
@@ -12890,7 +13155,7 @@
         "联机"
       ],
       "note": "规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。",
-      "linesCount": 889,
+      "linesCount": 893,
       "symbols": [
         {
           "name": "GameSessionVM",
@@ -13030,112 +13295,112 @@
         {
           "name": "canRedo",
           "kind": "method",
-          "line": 575
+          "line": 579
         },
         {
           "name": "redo",
           "kind": "method",
-          "line": 581
+          "line": 585
         },
         {
           "name": "resign",
           "kind": "method",
-          "line": 597
+          "line": 601
         },
         {
           "name": "sideName",
           "kind": "method",
-          "line": 610
+          "line": 614
         },
         {
           "name": "getRemainingUndo",
           "kind": "method",
-          "line": 629
+          "line": 633
         },
         {
           "name": "rememberViewport",
           "kind": "method",
-          "line": 640
+          "line": 644
         },
         {
           "name": "restoreViewport",
           "kind": "method",
-          "line": 648
+          "line": 652
         },
         {
           "name": "setViewport",
           "kind": "method",
-          "line": 660
+          "line": 664
         },
         {
           "name": "centerViewportOn",
           "kind": "method",
-          "line": 676
+          "line": 680
         },
         {
           "name": "resetViewport",
           "kind": "method",
-          "line": 681
+          "line": 685
         },
         {
           "name": "toggleMinimap",
           "kind": "method",
-          "line": 688
+          "line": 692
         },
         {
           "name": "toggleFullscreen",
           "kind": "method",
-          "line": 692
+          "line": 696
         },
         {
           "name": "isZoomed",
           "kind": "method",
-          "line": 697
+          "line": 701
         },
         {
           "name": "notifyAutosave",
           "kind": "method",
-          "line": 704
+          "line": 708
         },
         {
           "name": "loadFromRecord",
           "kind": "method",
-          "line": 711
+          "line": 715
         },
         {
           "name": "isPlacementGame",
           "kind": "method",
-          "line": 779
+          "line": 783
         },
         {
           "name": "isOwnPiece",
           "kind": "method",
-          "line": 784
+          "line": 788
         },
         {
           "name": "tryPlace",
           "kind": "method",
-          "line": 791
+          "line": 795
         },
         {
           "name": "tryMove",
           "kind": "method",
-          "line": 809
+          "line": 813
         },
         {
           "name": "commitMove",
           "kind": "method",
-          "line": 827
+          "line": 831
         },
         {
           "name": "refreshStatusText",
           "kind": "method",
-          "line": 861
+          "line": 865
         },
         {
           "name": "currentlyInCheck",
           "kind": "method",
-          "line": 877
+          "line": 881
         }
       ],
       "imports": [
@@ -13181,7 +13446,7 @@
         "import { GameRules } from '../core/rules/IGameRules';",
         "import { RuleRegistry } from '../core/rules/RuleRegistry';",
         "import { IBoardTopology } from '../core/topology/IBoardTopology';",
-        "import { LanTcpTransport, LanDiscovery } from '../data/LanTransport';",
+        "import { LanTcpTransport, LanDiscovery, LAN_TCP_PORT } from '../data/LanTransport';",
         "import { LanMatchHost, LanMatchClient, LanMatchEvents } from '../core/net/LanMatch';",
         "import { connection } from '@kit.NetworkKit';",
         "",
@@ -13250,8 +13515,8 @@
         "  public remoteConnected: boolean = false;",
         "  /** 联机提示（对方走子/悔棋/拒绝原因等） */",
         "  public remoteNotices: string[] = [];",
-        "  /** 联机本地固定端口 */",
-        "  static readonly LAN_PORT: number = 45679;",
+        "  /** 联机本地固定端口（与 LanTransport 集中定义保持一致） */",
+        "  static readonly LAN_PORT: number = LAN_TCP_PORT;",
         "  private hostSession: LanMatchHost | null = null;",
         "  private clientSession: LanMatchClient | null = null;",
         "  private discovery: LanDiscovery | null = null;",
@@ -13710,6 +13975,10 @@
         "    if (!this.canUndo() || this.state === null || this.undoManager === null || this.recorder === null) {",
         "      return false;",
         "    }",
+        "    // 四栈一致性：stateStack 与 moves 长度应严格同步，先校验再 pop，避免半途失败造成两栈错位",
+        "    if (this.stateStack.length !== this.moves.length) {",
+        "      return false;",
+        "    }",
         "    // UndoManager 共享 vm.moves 数组：内部完成 pop + 重做栈入栈 + 配额扣减",
         "    const undone: MoveRecord | null = this.undoManager.undo();",
         "    if (undone === null) {",
@@ -13874,8 +14143,8 @@
         "",
         "  /** 从存档恢复整局：重放走法重建状态栈，保留原始记谱与用时 */",
         "  public loadFromRecord(record: GameRecord): boolean {",
-        "    const rules: GameRules<BaseGameState> = RuleRegistry.get(record.config.gameType);",
         "    RuleRegistry.init();",
+        "    const rules: GameRules<BaseGameState> = RuleRegistry.get(record.config.gameType);",
         "    this.rules = rules;",
         "    this.config = record.config;",
         "    this.undoLimit = record.undoLimit;",
@@ -13926,8 +14195,8 @@
         "    this.state = st;",
         "    this.recordId = record.id;",
         "    this.startedAt = record.createdAt;",
-        "    const n: number = record.moves.length;",
-        "    this.lastMoveNode = n > 0 ? record.moves[n - 1].to : -1;",
+        "    const n: number = this.moves.length;",
+        "    this.lastMoveNode = n > 0 ? this.moves[n - 1].to : -1;",
         "    this.lastMoveTime = this.recorder.getLastMoveWall();",
         "    this.selectedNode = -1;",
         "    this.legalTargets = [];",

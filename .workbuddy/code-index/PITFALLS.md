@@ -1,0 +1,480 @@
+# 万弈坊 · 容易出错的问题清单（PITFALLS）
+
+> 适用工程：`E:/rabbish/wanyifang`（鸿蒙原生 ArkTS / API 23+，五棋合一「万弈坊」）
+> 生成日期：2026-12-29　扫描范围：`entry/src/main/ets` 全部 36 个业务文件 + 7 个配置/资源文件
+> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互与可维护性 8 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`）的依据。
+> 行号以本轮修复后重建的索引（`index.json`）为准；若后续重构导致行号漂移，优先按「符号名」定位。
+
+## 目录
+
+| 类别 | 编号 | 条目数 |
+| --- | --- | --- |
+| 1. HarmonyOS 配置与生命周期 | P01–P07 | 7 |
+| 2. ArkTS 严格模式 | P08–P13 | 6 |
+| 3. 状态与渲染 | P14–P19 | 6 |
+| 4. 规则引擎 | P20–P28 | 9 |
+| 5. 联机与网络 | P29–P35 | 7 |
+| 6. 存档与数据 | P36–P41 | 6 |
+| 7. UI 交互与手势 | P42–P47 | 6 |
+| 8. 代码可维护性 | P48–P52 | 5 |
+| **合计** | | **52** |
+
+---
+
+## 1. HarmonyOS 配置与生命周期
+
+### P01 · `EntryAbility` 未开 `continuable` / `launchType` 导致接续不可见
+- **风险等级**：高
+- **典型位置**：`entry/src/main/module.json5:25-26`（`abilities[0].continuable`、`launchType`）
+- **错误表现**：对端不显示接续图标，`onContinue` 永不触发。
+- **根因**：`continuable` 默认 `false`；官方接续要求多实例应用（`launchType: "standard"`）；不存在 `continuation` / `supportModes` 标签。
+- **正确做法**：配置 `"continuable": true`、`"launchType": "standard"`；运行时可用 `setMissionContinueState` 动态开关。
+- **官方依据/自查**：[module-configuration-file-V5](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/module-configuration-file-V5)；`HARMONYOS_API_NOTES.md` §1.2；自查 `fixes-regression.mjs`「接续闭环」。
+
+### P02 · 迁移启动漏实现 `onWindowStageRestore`
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/entryability/EntryAbility.ets:30`（`onWindowStageRestore`）
+- **错误表现**：接续到目标设备后白屏或首屏未加载。
+- **根因**：迁移启动在 `onCreate()`/`onNewWant()` 之后触发 `onWindowStageRestore()`，**不执行** `onWindowStageCreate()`；写在后者的 `loadContent` 不会执行。
+- **正确做法**：在 `onWindowStageRestore` 重复 `windowStage.loadContent('pages/Index', ...)`。
+- **官方依据/自查**：[UIAbility V2](https://developer.huawei.com/consumer/cn/doc/harmonyos-references-V2/js-apis-app-ability-uiability-0000001493584184-V2)；`HARMONYOS_API_NOTES.md` §1.1。
+
+### P03 · `wantParam` 系统保留键覆盖与 100KB 上限、`MISMATCH` 误用
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/entryability/EntryAbility.ets:40-52`（`onContinue`）、`entry/src/main/ets/core/model/GameRecord.ets:39-41`（`CONTINUE_KEY` / `CONTINUE_MAX_BYTES`）
+- **错误表现**：自定义数据被系统覆盖、超长棋谱迁移失败，或把「无活动对局」误报为版本不匹配。
+- **根因**：`version`/`targetDevice`/`sessionId`/`SUPPORT_CONTINUE_PAGE_STACK_KEY` 为系统保留；`wantParam` 建议 < 100KB；`MISMATCH` 仅表示版本不匹配，不是「无数据」。
+- **正确做法**：用 `boardgames_continue_record` 自定义键；`captureActiveJson()` 后校验 `parseContinueRecord` 与长度，有数据返回 `AGREE`，无活动对局返回 `REJECT`；大数据改走 `distributedDataObject` + `DISTRIBUTED_DATASYNC`。
+- **官方依据/自查**：[bpta-continue-data](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-continue-data)；`HARMONYOS_API_NOTES.md` §1.2、§7.1。
+
+### P04 · Navigation 页面栈不随系统自动恢复
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/entryability/EntryAbility.ets:42`、`entry/src/main/ets/pages/Index.ets:31-47`（`consumeContinueRecord`）
+- **错误表现**：接续后停在主页，而不是恢复原对局页。
+- **根因**：系统页面栈自动恢复仅支持 Router，不支持 Navigation；且 `restoreWindowStage` 必须在 `onCreate`/`onNewWant` 同步路径调用。
+- **正确做法**：`wantParam[wantConstant.Params.SUPPORT_CONTINUE_PAGE_STACK_KEY] = false`；对端仅当 `LaunchReason.CONTINUATION` 写入一次性 `continueRecord`，由 `Index.aboutToAppear` 解析、`restore()` 后手动 `pathStack.pushPathByName('GamePage', vm)` 并删除一次性键。
+- **官方依据/自查**：[bpta-continue-cast](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-continue-cast)；`HARMONYOS_API_NOTES.md` §1.1、§7.1。
+
+### P05 · `INTERNET` 与 `GET_NETWORK_INFO` 权限职责混同
+- **风险等级**：中
+- **典型位置**：`entry/src/main/module.json5:55-58`、`entry/src/main/ets/viewmodel/GameSessionVM.ets:194`（`getLocalIp`）、`entry/src/main/ets/data/LanTransport.ets:10-12`
+- **错误表现**：漏配权限导致 `socket.listen/connect/bind` 或 `connection.getDefaultNet()` 失败；误加 `DISTRIBUTED_DATASYNC` 引起不必要动态授权。
+- **根因**：`@kit.NetworkKit` 的 `socket` 全部接口需 `INTERNET`；`connection.getDefaultNet/getConnectionProperties/getAllNets` 需 `GET_NETWORK_INFO`；两者都是 `system_grant`。
+- **正确做法**：两项均保留；纯 TCP/UDP 局域网对战不需要分布式权限。
+- **官方依据/自查**：[js-apis-socket](https://gitee.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-network-kit/js-apis-socket.md)；`HARMONYOS_API_NOTES.md` §4.1。
+
+### P06 · `SettingsStore.load()` 未 `await` 引发首屏竞态
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/pages/Index.ets:22-28`（`aboutToAppear`）、`entry/src/main/ets/data/SettingsStore.ets:67`（`load`）
+- **错误表现**：首屏读到 `DEFAULT_SETTINGS`（如复盘速度 1200ms、撤销上限 10），用户已保存的设置看似失效。
+- **根因**：`preferences.getPreferences`/`put`/`flush` 均为异步，未 await 时 `get()` 返回尚未加载的内存缓存。
+- **正确做法**：`async aboutToAppear()` 中 `await SettingsStore.getInstance().load(ctx)` 后再 `init` 存档与消费接续记录。
+- **官方依据/自查**：[js-apis-data-preferences](https://gitee.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-arkdata/js-apis-data-preferences.md)；`HARMONYOS_API_NOTES.md` §3.2。
+
+### P07 · 备份 `metadata` 用 `value` 且缺 `backup_config.json`
+- **风险等级**：高
+- **典型位置**：`entry/src/main/module.json5:45-50`、`entry/src/main/resources/base/profile/backup_config.json:1-9`、`entry/src/main/ets/backup/BackupExtension.ets:24-33`
+- **错误表现**：系统云备份看似注册成功实际不拷贝任何沙箱数据。
+- **根因**：官方要求 `metadata` 为 `"name": "ohos.extension.backup"` + `"resource": "$profile:backup_config"`；`allowToBackupRestore` 默认 `false`；`BackupExtensionContext` 只有 `backupDir`，不是 `cacheDir/backup`。
+- **正确做法**：新增 `backup_config.json`（`allowToBackupRestore: true`、`includes` 指向 `el2/base/preferences/` 与 `el2/base/files/`、`fullBackupOnly: false`）；`BackupExtension` 用 `@kit.CoreFileKit` 零拷贝空实现，`onRestore(bundleVersion: BundleVersion)` 同步等待。
+- **官方依据/自查**：[app-file-backup-extension](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/app-file-backup-extension)；`fixes-regression.mjs`「官方备份配置」。
+
+---
+
+## 2. ArkTS 严格模式
+
+### P08 · `any` / `unknown` 与泛型类型实参
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/rules/IGameRules.ets:10`（`GameRules<S extends BaseGameState>`）、`entry/src/main/ets/core/rules/RuleRegistry.ets:14`（`Map<string, GameRules<BaseGameState>>`）
+- **错误表现**：编译报 `arkts-no-any-unknown`（10605008）或 `arkts-no-inferred-generic-params`（10605034）。
+- **根因**：ArkTS 禁用 `any`/`unknown`、条件/映射/交叉类型，仅支持 `Partial`/`Required`/`Readonly`/`Record`，不能仅凭返回类型推断泛型。
+- **正确做法**：全部显式类型与类型实参，泛型约束用 `extends`；`catch (e)` 不标注 `any`。
+- **官方依据/自查**：[typescript-to-arkts-migration-guide](https://gitee.com/openharmony/docs/blob/master/zh-cn/application-dev/quick-start/typescript-to-arkts-migration-guide.md)；`pitfalls-regression.mjs`「全工程静态扫描」正则检查 36 文件。
+
+### P09 · 禁用 `Object.assign` 与动态对象接口
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/data/SettingsStore.ets:94`（`merge`）、`entry/src/main/ets/data/ArchiveService.ets:18,36`（`capture`）
+- **错误表现**：编译报 `arkts-limited-stdlib`（10605144）。
+- **根因**：`Object.assign` / `Object.create` / `Object.defineProperty` / `Object.freeze` / `eval` 在 ArkTS 标准库中禁用。
+- **正确做法**：逐字段显式赋值或用带参构造函数/工厂函数构造新对象。
+- **官方依据/自查**：`HARMONYOS_API_NOTES.md` §5；自查 `Grep "Object.assign"` 应无命中。
+
+### P10 · `JSON.parse` 无显式类型断言 / 无字段校验 / 双断言
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/model/GameRecord.ets:50`（`parseContinueRecord`）、`entry/src/main/ets/core/net/LanMatch.ets:43-59`（`parsePayload` / `parseStatePayload`）、`entry/src/main/ets/data/RecordRepo.ets:84,135,216`、`entry/src/main/ets/data/SettingsStore.ets:80`（`parsePatch`）
+- **错误表现**：坏包/坏档导致 `ClassCastException` 或访问 `undefined` 闪退；双断言 `as unknown as X` 编译失败。
+- **根因**：`arkts-as-casts`（10605053）规定 `as` 是唯一转换语法；JSON.parse 只保证是合法 JSON，不保证字段存在与类型。
+- **正确做法**：`const p: T = JSON.parse(raw) as T;` 后逐字段 `typeof`/`Array.isArray` 校验，不合法返回 `null` 或空补丁；网络/续传包在入口统一校验。
+- **官方依据/自查**：`HARMONYOS_API_NOTES.md` §5；`pitfalls-regression.mjs`「畸形载荷不导致主机/客机抛异常」。
+
+### P11 · 纯类型导入未用 `import type` / import 位置错误
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/core/model/GameRecord.ets:4`、`entry/src/main/ets/core/net/LanProtocol.ets:19`、`entry/src/main/ets/core/net/LanMatch.ets:12-22`
+- **错误表现**：编译告警「The re-export name 'xx' need to be marked as type」、运行时找不到类型符号或 `arkts-no-misplaced-imports`（10605150）。
+- **根因**：仅作类型标注的符号若被普通 import，可能残留运行时引用；除动态 `import()` 外 import 必须在其他语句之前。
+- **正确做法**：接口/类型一律 `import type`，并把所有 import 置于文件顶部。
+- **官方依据/自查**：[arkts-language-guide-module-system](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-language-guide-module-system)；`HARMONYOS_API_NOTES.md` §5。
+
+### P12 · 状态管理 V1 `@Observed`/`@ObjectLink`/`@Watch` 限制
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/viewmodel/GameSessionVM.ets:23`（`@Observed`）、`entry/src/main/ets/view/board/BoardView.ets:61`、`entry/src/main/ets/view/board/MinimapView.ets:26,29-30`
+- **错误表现**：UI 不刷新、编译报 `@ObjectLink` 类型错误、`@Watch` 不触发或同步死循环。
+- **根因**：`@Observed` 须修饰 `new` 创建的 class 且只观察一层；`@ObjectLink` 在非 `@Entry` 组件使用、变量只读、API 19 前须为 `@Observed` 实例；`@Watch` 参数是同组件方法名常量、只观察一层、初始化不触发；V1 与 V2（`@ObservedV2`/`@Trace`）不可混用。
+- **正确做法**：VM 整体 `@Observed`，子组件 `@ObjectLink vm`；深层状态变更通过替换或 `@Observed` 子对象；V1 保持单一体系。
+- **官方依据/自查**：[arkts-observed-and-objectlink](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-observed-and-objectlink)、[arkts-watch](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-watch)。
+
+### P13 · 裸对象字面量、`this` 误用与多静态块
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/data/RecordRepo.ets:19-21`（`RecordIndex`）、`entry/src/main/ets/core/record/MoveRecorder.ets:45`（`MoveRecord` 字面量）
+- **错误表现**：`arkts-no-untyped-obj-literals`（10605038）、`arkts-no-standalone-this`（10605093）、`arkts-no-multiple-static-blocks`（10605016）。
+- **根因**：对象字面量必须对应显式 class/interface；`this` 仅能在实例方法中使用；静态成员须 `ClassName.member`；一类只允许一个 `static {}`。
+- **正确做法**：先声明接口并给局部变量显式类型；静态方法用类名访问静态成员（如 `RuleRegistry.RULES`）。
+- **官方依据/自查**：`HARMONYOS_API_NOTES.md` §5；自查静态字段访问方式。
+
+---
+
+## 3. 状态与渲染
+
+### P14 · `@Observed` VM 四栈一致性
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/viewmodel/GameSessionVM.ets:30-31,253-274`（`moves`/`stateStack`/`recorder`/`undoManager`）、`:549`（`undo` 前置校验）
+- **错误表现**：撤销后棋盘与步数列表错位、状态栈提前耗尽、自动保存棋谱与实际局面不符。
+- **根因**：`moves`、`stateStack`、`MoveRecorder.records`（绑定 `moves`）、`UndoManager.undoStack`（绑定 `moves`）必须等长；原 `undo()` 先 pop `moves` 再 pop `stateStack`，若后者为空会留下半完成状态。
+- **正确做法**：在修改任何栈前校验 `stateStack.length === moves.length`；落子同步 push `stateStack` + `moves`；撤销同步 pop；重做走 `commitMove`。
+- **官方依据/自查**：`pitfalls-regression.mjs`「四栈一致性」静态校验；手工连走/撤销/重做/复盘切换回归。
+
+### P15 · 复盘游标与当前状态混淆
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/viewmodel/GameSessionVM.ets:498`（`getDisplayState`）、`:509`（`getDisplayLastMove`）、`entry/src/main/ets/view/board/MinimapView.ets:222`（`draw`）
+- **错误表现**：进入复盘后小地图仍显示终局、棋盘与最后一步高亮不一致。
+- **根因**：`state` 是当前对局状态，`replayStates[replayCursor]` 才是复盘显示局面；两处渲染入口必须消费同一接口。
+- **正确做法**：`BoardView.drawAll()` 与 `MinimapView.draw()` 统一调用 `vm.getDisplayState()`/`vm.getDisplayLastMove()`；手动认输等终局在 `enterReplay` 补齐末态 status。
+- **官方依据/自查**：`fixes-regression.mjs`「小地图复盘跟随」；`pitfalls-regression.mjs`。
+
+### P16 · Canvas 落子动画定时器未清理/重复注册
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/board/BoardView.ets:82-87`（`aboutToDisappear`）、`:727-747`（`startPlaceAnim`/`tickAnim`）
+- **错误表现**：连点落子出现多个 timer 叠加、页面销毁后仍回调 `drawAll()`、内存与电量消耗。
+- **根因**：`tickAnim` 用 16ms 链式 `setTimeout` 自调度；若启动新动画或组件销毁时不 `clearTimeout`，旧链继续运行。
+- **正确做法**：`startPlaceAnim` 先清理旧 `animTimer`，`aboutToDisappear` 清理并置 -1；动画结束标记 `animNode=-1`。
+- **官方依据/自查**：[ts-canvasrenderingcontext2d](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-canvasrenderingcontext2d)；自查所有 `setInterval`/`setTimeout` 与 `clear*` 成对。
+
+### P17 · 视口 `scale`/`offset` 钳制与记忆恢复
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/viewmodel/GameSessionVM.ets:648-679`（`restoreViewport`/`setViewport`/`centerViewportOn`）
+- **错误表现**：缩放超过 4x 或平移出棋盘外出现空白、双击/捏合锚点漂移。
+- **根因**：`scale ∈ [1,4]`、`offset ∈ [0, 1-1/scale]`；记忆字符串 `"scale,offX,offY"` 若含非法数值会产生 `NaN` 视口。
+- **正确做法**：在 `setViewport` 统一夹取 scale 与两个偏移；恢复视口时校验 `Number.isFinite`，异常回退全览。
+- **官方依据/自查**：自查双击/捏合/小地图定位与 `resetViewport()` 后 `viewScale`/`viewOffsetX/Y` 均在界内。
+
+### P18 · 小地图与主棋盘视口/复盘同步
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/board/MinimapView.ets:137-197`（`locate`/`mapDragStart`/`mapDragUpdate`）、`:289-300`（视口矩形）
+- **错误表现**：小地图红框与主棋盘可见区域错位、拖动地图时悬浮窗一起移动。
+- **根因**：主棋盘与小地图必须用同一 `viewScale`/`viewOffsetX/Y` 与同一显示状态；父子 PanGesture 需子手势优先；窗口尺寸变化后需夹回悬浮窗。
+- **正确做法**：小地图写视口统一走 `vm.setViewport`/`centerViewportOn`；读状态走 `getDisplayState()`；`clampPos()` 与父组件 `onAreaChange` 双重夹取。
+- **官方依据/自查**：`fixes-regression.mjs`「MinimapView.draw 使用 getDisplayState」。
+
+### P19 · `@Watch` 回调内改同一状态导致死循环
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/board/BoardView.ets:99`（`onVmChanged`）、`entry/src/main/ets/view/board/MinimapView.ets:41,46`
+- **错误表现**：UI 卡死、重复重绘、Stack Overflow。
+- **根因**：`@Watch` 同步执行；在回调中修改所监听的同一状态变量会立即再次触发回调；回调内 `async/await` 也不被推荐。
+- **正确做法**：`onVmChanged()` 仅调用 `drawAll()`/`draw()` 读取 VM，不改任何被监听状态；`@Watch('onBoundsChange')` 仅做位置夹取。
+- **官方依据/自查**：[arkts-watch](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/arkts-watch)；`HARMONYOS_API_NOTES.md` §5。
+
+---
+
+## 4. 规则引擎
+
+### P20 · `applyMove` 必须是纯函数
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/rules/IGameRules.ets:30-31`、`entry/src/main/ets/core/rules/chess/ChessRules.ets:573`、`entry/src/main/ets/core/rules/go/GoRules.ets:244`
+- **错误表现**：调用 `applyMove` 后旧局面被就地修改，撤销、复盘、联机重放全部失真。
+- **根因**：直接 `state.board[to] = ...` 或 `state.positionHistory.push(...)` 污染入参。
+- **正确做法**：先 `board.slice()`、`positionHistory.slice()`、`finishedOrder.slice()`，再构造并返回新状态；`isLegal` 失败抛错而不改状态。
+- **官方依据/自查**：`CODE_INDEX.md` §3「core 层为纯逻辑契约」；`core-baseline.mjs` 全量规则测试。
+
+### P21 · 伪合法走法必须经 `isLegal` 过滤
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/viewmodel/GameSessionVM.ets:336-342`（选子高亮）、`:813-824`（`tryMove`）、`entry/src/main/ets/core/rules/chess/ChessRules.ets:538-563`
+- **错误表现**：UI 高亮可落点但点击后崩溃，或允许送将、飞将、自杀、打劫回提。
+- **根因**：`generateMoves` 为性能考虑只生成伪合法走法；照面/送将/自杀/劫争校验在 `isLegal`；`applyMove` 假定入参已通过 `isLegal`。
+- **正确做法**：选子高亮时 `generateMoves(...).filter(m => rules.isLegal(state, m))`；提交走法同样先 `isLegal`；`applyMove` 开头再复核一次。
+- **官方依据/自查**：`core-baseline.mjs`「飞将非法」「自杀禁着」「简单打劫」；`pitfalls-regression.mjs`「伪造吃过路兵」。
+
+### P22 · 禁手/贴目等配置不得用进程级或实例级可变状态
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/rules/gomoku/GomokuRules.ets:54,172`（`GomokuState.forbiddenEnabled`）、`entry/src/main/ets/core/rules/go/GoRules.ets:415`（`computeScore`）
+- **错误表现**：上一局开启禁手污染下一局；多局/复盘并行调用数子得到串味分数。
+- **根因**：原 `GomokuRules.forbiddenEnabledStatic` 进程静态量、原 `GoRules.lastBlackScore/lastWhiteScore` 规则实例字段均在 `applyMove`/`computeScore` 路径写共享可变状态。
+- **正确做法**：禁手由 `config.forbiddenEnabled` 初始化 `GomokuState` 并随 `applyMove` 传递；数子改为纯函数 `scoreOf(state): number[]`，外部签名 `computeScore(state): number[]` 不变，删除实例分数字段。
+- **官方依据/自查**：`HARMONYOS_API_NOTES.md` §7 #3；`pitfalls-regression.mjs`「computeScore 无实例可变字段」、`known-issues.mjs` FIX-3。
+
+### P23 · `getPieceSide` 空位 `-1` 误判为 WHITE(0)
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/rules/chess/ChessRules.ets:69`（`getPieceSide`）；对照 `entry/src/main/ets/core/rules/xiangqi/XiangqiRules.ets:555`、`checkers/CheckersRules.ets:42`
+- **错误表现**：国际象棋点击空位时 `VM.isOwnPiece(-1)` 返回 `true`，选中空格、产生无效高亮。
+- **根因**：`ChessRules.sideOf(-1)` 使用 `piece >= 16 ? 1 : 0`，`-1 < 16` 被判为白方；违反 `IGameRules.getPieceSide`「空位或未知返回 -1」契约。
+- **正确做法**：入口先判断 `piece < 0 || piece >= 2 * SIDE_OFFSET` 返回 `-1`，再委托 `sideOf`。
+- **官方依据/自查**：`entry/src/main/ets/core/rules/IGameRules.ets:27`；`pitfalls-regression.mjs`「getPieceSide 空位(-1)」。（本轮已修复）
+
+### P24 · 易位权限、吃过路兵与走法 flags 一致性
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/rules/chess/ChessRules.ets:338-380`（`genCastling`）、`:317`（`enPassantTarget`）、`:538-563`（`isLegal`）、`entry/src/main/ets/core/net/LanMatch.ets:148-175`
+- **错误表现**：王/车移动后仍可易位、王经过被攻击格易位、伪造 `EN_PASSANT` 标志移除任意棋子、联机易位被主机拒绝。
+- **根因**：`castlingRights`/`enPassantTarget` 必须随状态流转；`isLegal` 原先只匹配 `to`/`promotion` 未匹配 `flags`，`simulate` 却按 `move.flags` 修改棋盘；联机 `MovePayload` 原先丢弃 `flags`。
+- **正确做法**：`isLegal` 伪合法集合按 `to`+`promotion`+`flags` 严格匹配；`MovePayload` 增加 `flags`/`captured`，主机按 `from`/`to` 重算吃过路兵被吃位置、不信任客机列表；王/车移动或被吃即清对应权限位。
+- **官方依据/自查**：`pitfalls-regression.mjs`「伪造吃过路兵」「客机 MOVE 携带 flags/captured」。
+
+### P25 · 长将、三次重复与数子终局判定顺序
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/core/rules/xiangqi/XiangqiRules.ets:650-677`、`entry/src/main/ets/core/rules/chess/ChessRules.ets:633-663`、`entry/src/main/ets/core/rules/go/GoRules.ets:272-274`
+- **错误表现**：将杀与长将/重复判和优先级颠倒、`getResult` 的 `reason` 与真实终局原因不符。
+- **根因**：终局判定存在多条件叠加（无合法着、连续将军阈值、三次重复、半回合时钟、子力不足），顺序与 `reason` 推断逻辑必须一致。
+- **正确做法**：象棋按「将杀/困毙 → 长将判负 → 三次重复 → 120 半回合」；国象按「将杀/逼和 → 50 回合 → 三次重复 → 子力不足」；围棋两次 pass 纯函数数子定胜负。
+- **官方依据/自查**：`core-baseline.mjs`「长将判负」「三次重复」「逼和」「子力不足」「两次 pass 数子」。
+
+### P26 · 围棋 `koPoint` 与自杀禁着边界
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/rules/go/GoRules.ets:185-240`（`isLegal`）、`:310-317`（`koPoint`）
+- **错误表现**：可无限提劫、合法提子被误判自杀或自杀点被放行。
+- **根因**：简单劫只在「恰好提 1 子且己方新块为单子单气」时设 `koPoint`；自杀禁着须在「未提任何对方子」时才检查己方气。
+- **正确做法**：先模拟落子并提走无气敌块，`capturedCount === 0` 才判自杀；`captured === 1 && ownInfo.nodes.length === 1 && liberties.length === 1` 设劫点；pass/他处落子清 `koPoint`。
+- **官方依据/自查**：`core-baseline.mjs`「简单打劫 koPoint」「自杀禁着」。
+
+### P27 · 跳棋连跳 `visited` 防重复跨子与默认配置合法性
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/core/rules/checkers/CheckersRules.ets:130-167`（`collectJumps`）、`entry/src/main/ets/core/model/GameTypes.ets:69-90`（`createDefaultConfig`）
+- **错误表现**：DFS 连跳无限递归/重复跨同一棋子；围棋默认 15 路无法通过 `validateConfig` 导致开局失败。
+- **根因**：连跳路径需以 `visited[over]` 标记已跨过的棋子并在回溯时复位；`createDefaultConfig` 原先对所有棋种返回 `boardSize: 15`，而围棋仅支持 9/13/19。
+- **正确做法**：`visited[over] = true` → 递归 → `path.pop()` → `visited[over] = false`；按棋种返回合法默认尺寸（围棋 19、象棋 10、国象 8、五子棋 15），所有默认配置必须过 `validateConfig`。
+- **官方依据/自查**：`pitfalls-regression.mjs`「五种棋默认配置均通过 validateConfig」、`core-baseline.mjs`「DFS 两连跳」。
+
+### P28 · `positionHistory` 签名完整性
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/core/rules/chess/ChessRules.ets:620-622,825`（含 `rights`/`ep`）、`entry/src/main/ets/core/rules/go/GoRules.ets:320,485`（含 `side`/`ko`）、`entry/src/main/ets/core/rules/xiangqi/XiangqiRules.ets:631`
+- **错误表现**：不同局面因签名相同误判三次重复，或相同局面因签名不同漏判。
+- **根因**：重复局面判定依赖完整 FEN 类签名：棋盘 + 轮次 + 易位权 + 过路兵目标 + 劫点；遗漏任一维度即失真。
+- **正确做法**：所有规则在 `applyMove` 中构造包含该棋种全部影响后续合法性字段的 key，并 `history.push(key)`；禁止只存棋盘。
+- **官方依据/自查**：`pitfalls-regression.mjs` / `core-baseline.mjs` 重复局面用例；自查每个棋种 `getPositionKey`。
+
+---
+
+## 5. 联机与网络
+
+### P29 · 权威主机原则
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/net/LanMatch.ets:180-210`（`applyAndBroadcast`）、`:332-345`（`sendMove`）
+- **错误表现**：双方各算各的导致棋盘分叉、非法走法在客机短暂显示后被回滚闪烁。
+- **根因**：客机不含规则裁决权，仅发走法请求并等待 `MOVE_ACK` 携带的权威 `stateJson`。
+- **正确做法**：主机 `rules.isLegal` + `applyMove` 后广播 `MOVE_ACK`（含 `stateJson`、`moverSeat`）；客机 `applyStateJson` 并触发 `onStateUpdated`。
+- **官方依据/自查**：`core-baseline.mjs`「LanMatch E2E」。
+
+### P30 · 监听先于 `await` 注册
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/data/LanTransport.ets:104-119`（UDP `on('message')` 先于 `bind`）、`:189-207`（TCP `on('connect')` 先于 `listen`）、`:228-243`（`on('message')` 先于 `connect`）
+- **错误表现**：握手/广播包在 `await` 期间到达被丢弃，房间发现或首帧消息丢失。
+- **根因**：`bind`/`listen`/`connect` 是异步的，先 await 再注册监听存在毫秒级窗口。
+- **正确做法**：先 `udp.on('message')`/`server.on('connect')`/`client.on('message')` 与 `on('error')`，再 `await`。
+- **官方依据/自查**：[js-apis-socket](https://gitee.com/openharmony/docs/blob/master/zh-cn/application-dev/reference/apis-network-kit/js-apis-socket.md)；`fixes-regression.mjs`「LanTransport 监听先注册」。
+
+### P31 · UDP 广播 `bindSocket` 绑 WLAN 与选项顺序
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/data/LanTransport.ets:28-56`（`bindWlanForBroadcast`）、`:72-74`（`bind` → `setExtraOptions` → `bindWlanForBroadcast`）
+- **错误表现**：向 `255.255.255.255` 广播报 `Permission denied` 或走蜂窝网络导致对端收不到。
+- **根因**：`setExtraOptions({ broadcast: true })` 必须在 `bind` 成功后调用；广播前需用 `connection.getAllNets` + `getNetCapabilitiesSync(BEARER_WIFI)` 找 WLAN `NetHandle` 并 `bindSocket`。
+- **正确做法**：按 `bind` → `setExtraOptions` → `bindSocket(WLAN)` 顺序执行，找不到 WLAN 时降级不崩溃。
+- **官方依据/自查**：[faqs-network-70](https://developer.huawei.com/consumer/cn/doc/harmonyos-faqs/faqs-network-70)；`fixes-regression.mjs`「WLAN 绑定」。
+
+### P32 · TCP 行帧 `LineBuffer` 与错误/关闭回调
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/data/LanTransport.ets:154-172`（`LineBuffer`）、`:196-205`（`conn.on('error'/'close')`）、`:237-239`
+- **错误表现**：一条 JSON 被拆成多个 TCP 包或一次收到多包导致解析失败；断线后 seat 映射与缓冲区泄漏。
+- **根因**：TCP 是字节流无消息边界；`TextDecoder` 对分片 UTF-8 需按累计字符串拼接；缺少 `error`/`close` 回调时断线无感知。
+- **正确做法**：以 `\n` 分帧、残余缓存跨包累加；每个 socket 注册 `message`/`error`/`close`，`close` 时清理 `clientSockets` 与 `hostBuffers`；`close()` 统一关闭全部连接。
+- **官方依据/自查**：`LanProtocol.encode` + `framed()` 以 `\n` 结尾；`socket.on('error')` 全量日志。
+
+### P33 · 房间座位满员拒绝
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/net/LanMatch.ets:154-162`（`allocateSeat`）、`:113-122`（`JOIN_REJECT`）、`entry/src/main/ets/core/net/LanProtocol.ets:16`
+- **错误表现**：2 人房连发 3 个 HELLO 得到座位 `[1,2,2]`，第三人覆盖第二人会话。
+- **根因**：`allocateSeat()` 原先满员时仍返回 `next >= playerCount`。
+- **正确做法**：满员返回 `-1`，主机发 `JOIN_REJECT` 提示「房间已满」，客户端 `onNotice` 呈现。
+- **官方依据/自查**：`known-issues.mjs` FIX-2、`fixes-regression.mjs`「满员拒绝」。
+
+### P34 · `UNDO_ACK` 携带权威状态与真回滚
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/net/LanMatch.ets:228-240`（`undoOneStep`）、`entry/src/main/ets/core/net/LanProtocol.ets:72-75`（`UndoPayload.stateJson`）
+- **错误表现**：主机空实现 `localUndo()` 却广播 `UNDO_ACK`，客机被提示「请重走」而棋盘未回退。
+- **根因**：主机未在 `applyAndBroadcast` 压入走法前局面 `stateStack`，悔棋无法恢复。
+- **正确做法**：`stateStack.push(this.state)` 在 `this.state = next` 之前；`undoOneStep` 弹出前局面、清 `finished`、广播带 `stateJson` 的 `UNDO_ACK`，仅成功时扣 `undoCount`；客机应用权威状态。
+- **官方依据/自查**：`known-issues.mjs` FIX-1、`fixes-regression.mjs`「联机悔棋」。
+
+### P35 · 联机载荷校验、认输状态棋种化与断线清理
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/net/LanMatch.ets:43-59,110-175,420-515`、`entry/src/main/ets/core/model/GameTypes.ets:83`（`winStatusOf`）、`entry/src/main/ets/viewmodel/GameSessionVM.ets:174-191`（`closeRemote`）
+- **错误表现**：畸形网络包导致 `JSON.parse` 抛异常闪退；象棋认输显示黑白胜而非红黑胜；退后台后 socket 继续占用。
+- **根因**：`LanProtocol.decode` 原先仅检查 `type !== undefined`；各分支 `JSON.parse(payload) as T` 无字段校验；胜方状态原先写死黑白；socket 未在退出对局页时关闭。
+- **正确做法**：信封校验 `type` 枚举/`seq`/`seat`/`payload` 类型，载荷经 `parsePayload<T>` 逐字段校验；统一 `winStatusOf(gameType, winner)`；`GameContent.aboutToDisappear` 调 `closeRemote()` 停 UDP 广播与 TCP；`on('error')` 记录日志。
+- **官方依据/自查**：[socket-connection](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/socket-connection)；`pitfalls-regression.mjs`「畸形载荷不导致主机/客机抛异常」。
+
+---
+
+## 6. 存档与数据
+
+### P36 · 自动保存 300ms 防抖的 `schedule`/`flush`/`cancel`/`finish`
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/data/AutoSaveService.ets:10,27-78`、`entry/src/main/ets/data/ArchiveService.ets:112-138`
+- **错误表现**：退后台/退出页时最后一步丢失；「不保存退出」后定时器又把记录写回；终局后 `current.json` 残留。
+- **根因**：`schedule` 写 `pending` 并 300ms 后落盘；`flush` 立即写盘并清 timer/pending；`cancel` 丢弃 pending（不写盘）；`finish` 落盘后 `clearCurrent()`。
+- **正确做法**：`scheduleAuto` 在终局走 `auto.finish()`、进行中走 `auto.schedule()`；页面销毁/后台调 `flushAuto()`；放弃对局调 `discardCurrent()`（内部 `cancel()`）。
+- **官方依据/自查**：`CODE_INDEX.md` §4.6；自查 `setTimeout` 与 `clearTimeout` 配对。
+
+### P37 · `index.json` 与单文件一致性
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/data/RecordRepo.ets:120-127`（`save`）、`:173-189`（`rename`）、`:191-202`（`remove`）
+- **错误表现**：历史列表显示有记录但点开「存档读取失败」，或删除后索引仍残留。
+- **根因**：索引与实际文件是双写结构；若先写索引后写记录或中途异常，二者不一致。
+- **正确做法**：先写 `records/{id}.json` 再更新 `index.json`；覆盖保存时按 `id` 去重 `unshift`；重命名同时改两处；删除两处同步。
+- **官方依据/自查**：`pitfalls-regression.mjs`「RecordRepo 字段校验」；自查 `save`/`rename`/`remove` 顺序。
+
+### P38 · 开新局未清理 `current.json` 断点指针
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/viewmodel/GameSessionVM.ets:281`（`startNewGame` 清空 `recordId`）、`entry/src/main/ets/data/ArchiveService.ets:197`（`clearCurrentGame`）、`entry/src/main/ets/view/pages/GamePage.ets:600`
+- **错误表现**：新局未落子即退出，冷启动 `recoverCurrent()`/`captureActiveJson()` 恢复的还是上一局残局。
+- **根因**：`startNewGame` 只重置 VM 内存字段，不触碰磁盘 `current.json`；VM 按设计不依赖存储层，存储层清理须由页面入口触发。
+- **正确做法**：`ArchiveService.clearCurrentGame()`（`auto.cancel()` + `repo.clearCurrent()`，不删除已归档历史）；在 GamePage「新局」、HomePage 开局、LanPage 开房/加入前统一调用。
+- **官方依据/自查**：`pitfalls-regression.mjs`「新局入口清理 current.json」。（本轮已修复）
+
+### P39 · 旧索引 `gameType` 回填
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/data/RecordRepo.ets:142-166`（`list`）
+- **错误表现**：升级后历史页筛选标签失效、卡片角标显示「对局」。
+- **根因**：旧版 `RecordSummary` 无 `gameType` 字段，筛选依赖 `s.gameType === filter`。
+- **正确做法**：`list()` 发现缺字段时从 `records/{id}.json` 读取并用 `toSummary()` 重建，置 `dirty` 后一次写回索引。
+- **官方依据/自查**：`CODE_INDEX.md` §6 已闭环项；自查 `RecordRepo.list()`。
+
+### P40 · 坏档重放防御
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/viewmodel/GameSessionVM.ets:711-777`（`loadFromRecord`）、`entry/src/main/ets/core/replay/ReplayEngine.ets:27-46`（`buildStates`）
+- **错误表现**：打开非法/损坏棋谱时 `applyMove` 抛异常闪退，或步数列表与最后一步高亮错位。
+- **根因**：序列化记录可能来自旧版本、跨设备篡改或中断写入。
+- **正确做法**：逐手 `try/catch` 重放，非法步即中断并保留已成功部分；`lastMoveNode` 取 `this.moves.length` 而非原始 `record.moves.length`；复盘前 `loadFromRecord` 先 `RuleRegistry.init()` 再 `get()`。
+- **官方依据/自查**：`pitfalls-regression.mjs`「坏档与初始化顺序防御」。
+
+### P41 · 云备份零拷贝与异步等待
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/backup/BackupExtension.ets:24-33`、`entry/src/main/resources/base/profile/backup_config.json:1-9`
+- **错误表现**：手工拷贝 `cacheDir/backup` 因权限或目录约定错误导致备份文件丢失；`onRestore` 未完成异步操作就被框架清空备份目录。
+- **根因**：`BackupExtensionContext` 临时路径为 `backupDir` 而非 `cacheDir/backup`；`fullBackupOnly: false` 时框架按 `includes` 直接覆盖沙箱原路径。
+- **正确做法**：`backup_config.json` 声明 el2 的 `preferences/` 与 `files/`，`BackupExtension` 空实现仅打日志；若自定义合并才设 `fullBackupOnly: true` 并在 `async onRestore` 中 `await` 全部拷贝。
+- **官方依据/自查**：[app-data-migration-adaptation](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/app-data-migration-adaptation)；`fixes-regression.mjs`「备份配置」。
+
+---
+
+## 7. UI 交互与手势
+
+### P42 · `overlay` 空节点拦截触摸
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/view/pages/HomePage.ets:157-177`、`entry/src/main/ets/view/pages/HistoryPage.ets:650-688`
+- **错误表现**：弹窗关闭后首页卡片/齿轮/列表滚动全部无响应。
+- **根因**：官方 `overlay()` 包装节点即使渲染空内容也会参与触摸测试并阻塞下方交互。
+- **正确做法**：改为 `Stack` 内 `if (showDialog)` 条件渲染（关闭时零节点）；居中容器 `.hitTestBehavior(HitTestMode.None)` 使空白点击穿透到遮罩。
+- **官方依据/自查**：`HomePage.ets` 文件头修复说明；自查全工程无 `.overlay(` 弹窗节点。
+
+### P43 · `Stack` 条件渲染与返回键拦截顺序
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/pages/GamePage.ets:45-67`（`onBackPressed`）、`:161-281`（`Stack`）、`entry/src/main/ets/view/pages/HistoryPage.ets:694-709`
+- **错误表现**：按返回键直接退场丢失未保存对局；弹窗与全屏同时存在时退出顺序错乱。
+- **根因**：多个可消费返回事件的状态未按「最上层优先」排序。
+- **正确做法**：GamePage 顺序「全屏 → 退出确认弹窗 → 进行中已落子弹确认 → 存档并正常返回」；HistoryPage 顺序「删除确认 → 重命名 → 退出多选 → 正常返回」。
+- **官方依据/自查**：`GamePage.ets`/`HistoryPage.ets` `onBackPressed`；手工按返回键逐层验证。
+
+### P44 · `px2vp` 密度换算
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/pages/HistoryPage.ets:237-255`（`cacheSweepRects`）
+- **错误表现**：高密度屏上扫选生效区域被按密度因子压缩，滑过卡片选不中。
+- **根因**：`getRectangleById` 返回 `windowOffset`/`size` 单位为 px，而 `TouchEvent.windowY`、`Scroller.currentOffset().yOffset/scrollBy()` 单位为 vp。
+- **正确做法**：`ui.px2vp(rect.windowOffset.y)` 与 `ui.px2vp(rect.size.height)` 统一换算成 vp 后缓存。
+- **官方依据/自查**：`HistoryPage.ets:237` 注释；自查所有 `getRectangleById` 调用均有 `px2vp`。
+
+### P45 · 扫选缓存 Y 区间与滚动偏移补偿
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/pages/HistoryPage.ets:203-295`（`onListTouch`/`cacheSweepRects`/`sweepSelectAt`）
+- **错误表现**：快速滑动漏选、边缘自动滚动后选中错位、逐帧 `getRectangleById` 卡顿。
+- **根因**：扫选期间列表可程序化滚动，缓存坐标系固定而指针窗口坐标变化；同步测量查询昂贵。
+- **正确做法**：扫选激活时一次性缓存卡片 `[top, bottom]`，用 `scrollDelta() = currentOffset.yOffset - sweepBaseOffset` 补偿；以 `[min(prevY, curY), max(...)]` 区间覆盖命中，并在 `Up/Cancel` 清空缓存。
+- **官方依据/自查**：`HistoryPage.ets` 注释；自查 `sweepRects.clear()` 在抬手时执行。
+
+### P46 · 手势互斥与子手势优先
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/board/BoardView.ets:117-139`（`GestureGroup(GestureMode.Exclusive, ...)`）、`entry/src/main/ets/view/board/MinimapView.ets:99-131`
+- **错误表现**：双指捏合与单指拖动同时触发、拖动小地图时悬浮窗本体跟着跑、双击与单击落子冲突。
+- **根因**：多个 `gesture` 未声明互斥或未利用子手势优先规则。
+- **正确做法**：BoardView 用 `GestureMode.Exclusive` 包裹 Pinch/Pan/DoubleTap；MinimapView 在 `Canvas` 内挂独立 `PanGesture` 平移视口，父 `Row` 的 `PanGesture` 负责拖动窗口，由子手势优先隔离。
+- **官方依据/自查**：`MinimapView.ets` 文件头交互说明；实机手势验证（无 DevEco 环境时静态核对）。
+
+### P47 · 宽窄屏断点与 `onAreaChange`
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/pages/GamePage.ets:15,100-114,286-303`
+- **错误表现**：折叠屏展开/横屏后操作栏被挤压、小地图飘到屏幕外、棋盘与按钮重叠。
+- **根因**：固定宽高适配无法响应窗口尺寸变化。
+- **正确做法**：`WIDE_BREAKPOINT = 600` vp 区分左棋盘+右栏与上下布局，`onAreaChange` 更新 `pageWidth/pageHeight` 并 `clampPos` 把小地图夹回可视区；窄屏棋盘取 `min(w-24, h-280)` 双约束。
+- **官方依据/自查**：`GamePage.ets` 文件头与 `onAreaChange`；自查断点常量与侧栏宽度函数一致。
+
+---
+
+## 8. 代码可维护性
+
+### P48 · 规则实例可变状态污染
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/core/rules/go/GoRules.ets:347-417`（已纯函数化）、`entry/src/main/ets/core/rules/gomoku/GomokuRules.ets:54,172`
+- **错误表现**：同一规则单例被多局/复盘/联机共享时，上一局配置或计分结果污染下一局。
+- **根因**：规则对象由 `RuleRegistry` 全局单例复用，任何写在 `this` 上的对局态都是隐式全局状态。
+- **正确做法**：规则实例只保留只读元数据（`gameType`/`displayName` 等）与无状态算法；对局参数与结果全部经 `config`/`state`/返回值传递。
+- **官方依据/自查**：`HARMONYOS_API_NOTES.md` §7 #3；`pitfalls-regression.mjs`「computeScore 无实例可变字段」「静态字段已删除」。
+
+### P49 · 硬编码常量与设置项/端口脱节
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/view/pages/GamePage.ets:118`（`replaySpeedMs`）、`entry/src/main/ets/data/SettingsStore.ets:48`（默认 1200ms）、`entry/src/main/ets/data/LanTransport.ets:24-27`（`DISCOVERY_PORT`/`LAN_TCP_PORT`）、`entry/src/main/ets/viewmodel/GameSessionVM.ets:89`
+- **错误表现**：改了设置里的复盘速度仍按 1200ms 播放；UDP/TCP 端口在不同文件各写一份导致开房与加入端口不一致。
+- **正确做法**：复盘间隔读 `SettingsStore.getInstance().get().replaySpeedMs`（200~5000ms 由 `merge()` 钳制）；端口集中导出 `DISCOVERY_PORT=45678`、`LAN_TCP_PORT=45679`，VM 引用 `LAN_TCP_PORT`。
+- **官方依据/自查**：`fixes-regression.mjs`「无硬编码 1200」；`pitfalls-regression.mjs`「端口集中定义」。
+
+### P50 · 孤立工具类未接入主链路
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/core/record/MoveRecorder.ets`、`UndoManager.ets`、`entry/src/main/ets/core/replay/ReplayEngine.ets`、`entry/src/main/ets/viewmodel/GameSessionVM.ets:51-54,271-274,380-383`
+- **错误表现**：工具类单测全绿但实际业务仍走 VM 内部重复实现，修 bug 只修一边。
+- **根因**：重构阶段新增纯逻辑类但未替换 VM 原有内联逻辑。
+- **正确做法**：VM 通过 `bindRecords(this.moves)` / `bindUndoStack(this.moves)` / `new ReplayEngine(snapshot)` 委托三个工具类，公开 `@Observed` 字段保持兼容。
+- **官方依据/自查**：`HARMONYOS_API_NOTES.md` §7 #2；`fixes-regression.mjs`「VM 委托」。
+
+### P51 · 记谱与结果元数据缺失
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/data/ArchiveService.ets:64-90`（`capture`）、`entry/src/main/ets/core/model/GameRecord.ets:20-35`（`GameRecord.result`/`snapshot`）
+- **错误表现**：历史棋谱终局结果 `winner=-1`、`reason=''`，无法按胜方统计；手动认输 reason 误标将杀。
+- **根因**：`capture()` 原先只写 `detail = vm.resultText`，未调用规则引擎 `getResult(vm.state)`；`snapshot` 字段暂为空串（当前统一走逐手重放恢复）。
+- **正确做法**：终局时调用 `RuleRegistry.get(vm.config.gameType).getResult(vm.state)` 补齐 `winner`/`reason`/`detail`；若 `vm.resultText` 含「认输」则还原 `reason='resign'`。
+- **官方依据/自查**：`pitfalls-regression.mjs`「ArchiveService.capture 调用 Rules.getResult」。（本轮已修复）
+
+### P52 · UI 对比度与死代码
+- **风险等级**：低
+- **典型位置**：`entry/src/main/ets/view/pages/SettingsPage.ets:54-55`（「恢复默认设置」按钮）、`entry/src/main/ets/core/net/LanMatch.ets:syncNeeded`（未使用方法）
+- **错误表现**：按钮背景色与文字色相同导致文案不可见；未使用方法增加阅读噪声。
+- **根因**：复制按钮样式时只改了 `backgroundColor` 未改 `fontColor`；重构后残留旧辅助方法。
+- **正确做法**：`fontColor('#FFFFFF')` 与 `danger` 背景形成对比；定期清理未引用的私有辅助方法。
+- **官方依据/自查**：`pitfalls-regression.mjs`「恢复默认按钮文字与背景有对比度」。（本轮已修复按钮对比度）
+
+---
+
+## 自查命令（在 `E:/rabbish/wanyifang` 下执行）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+```

@@ -118,3 +118,51 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 - 真机接续需同华为账号、WLAN+蓝牙与接续开关；`wantParam` 超 100KB 时返回 REJECT，大棋谱需改走 `distributedDataObject` 并动态申请 `DISTRIBUTED_DATASYNC`。
 - 无 DevEco/真机环境，ArkUI 生命周期、`@kit.*` 调用与系统备份恢复仅按官方文档核对与静态校验，未做编译/真机验证。
 - 多人联机 TCP 当前仅双连接路由，3+ 人房间与跳棋多人名次 UI 排行榜留待后续；UDP 周期广播与 socket 操作仍在 UI 线程。
+
+---
+
+## 7. 易错清单与同类问题排查（2026-12-29）
+
+### 7.1 扫描范围与产出
+
+- 产出清单：`.workbuddy/code-index/PITFALLS.md`（8 大类、52 条易错点，每条含编号/标题/风险等级/典型位置/错误表现/根因/正确做法/官方依据或自查方法）。
+- 扫描范围：`entry/src/main/ets` 全部 **36 个业务文件**、7 个配置/资源文件（`module.json5`、`backup_config.json`、`main_pages.json`、`code-linter.json5`、`AppScope/app.json5`、两个 `oh-package.json5`、`build-profile.json5`）；重点核对 `@Watch`、`setInterval`/`setTimeout`、`socket` 监听、`JSON.parse` 类型断言与字段校验、硬编码常量、规则实例可变状态及配置文档一致性。
+- 新增回归套件：`.workbuddy/tests/pitfalls-regression.mjs`（14 项，含动态规则/联机用例与全工程 ArkTS 严格模式静态扫描）。
+
+### 7.2 新发现并修复的问题（12 项）
+
+| # | 问题 | 修复位置 |
+| --- | --- | --- |
+| 1 | `ChessRules.getPieceSide(-1)` 误判白方 0，违反 IGameRules「空位返回 -1」契约 | `core/rules/chess/ChessRules.ets:getPieceSide` |
+| 2 | `ChessRules.isLegal` 伪合法集合只匹配 to/promotion，未匹配 flags，可伪造吃过路兵篡改棋盘；联机 MOVE 丢失 flags/captured 导致易位/吃过路兵不可用 | `core/rules/chess/ChessRules.ets:isLegal`、`core/net/LanProtocol.ets:MovePayload`、`core/net/LanMatch.ets:handleMessage/sendMove` |
+| 3 | `GoRules.lastBlackScore/lastWhiteScore` 实例可变字段使 `computeScore`/`finishByScoring` 污染规则单例 | `core/rules/go/GoRules.ets:scoreOf/statusOfScores/computeScore` |
+| 4 | `ArchiveService.capture()` 终局结果固定 `winner=-1, reason=''`，历史棋谱结果元数据缺失 | `data/ArchiveService.ets:capture` |
+| 5 | `LanMatchHost.sendSync()` 的 `SyncPayload.moveCount` 恒 0 | `core/net/LanMatch.ets:sendSync` |
+| 6 | 开新局未清理 `current.json` 断点指针，新局未落子即退出时冷启动恢复上一局 | `data/ArchiveService.ets:clearCurrentGame`、`view/pages/GamePage.ets`、`view/pages/HomePage.ets`、`view/pages/LanPage.ets` |
+| 7 | `createDefaultConfig(GameType.GO)` 默认 `boardSize=15` 不合法（围棋仅 9/13/19），导致围棋无法开局 | `core/model/GameTypes.ets:createDefaultConfig` |
+| 8 | `GameSessionVM.loadFromRecord()` 先 `RuleRegistry.get` 后 `init()`；坏档重放中断后 `lastMoveNode` 用原始步数；`undo()` 两栈可能错位 | `viewmodel/GameSessionVM.ets:loadFromRecord/undo` |
+| 9 | `JSON.parse` 载荷缺字段校验：联机信封/载荷、设置 Preferences、棋谱与索引、UDP 房间广播 | `core/net/LanProtocol.ets:decode`、`core/net/LanMatch.ets:parsePayload/parseStatePayload`、`data/SettingsStore.ets:parsePatch`、`data/RecordRepo.ets:isValidRecord/isValidIndex`、`data/LanTransport.ets:startListen` |
+| 10 | 端口常量分散硬编码（45678/45679）易与开房/加入脱节 | `data/LanTransport.ets:DISCOVERY_PORT/LAN_TCP_PORT`、`viewmodel/GameSessionVM.ets:LAN_PORT` |
+| 11 | `CheckersRules.rankingDetail()` 空 `finishedOrder` 会越界访问 | `core/rules/checkers/CheckersRules.ets:rankingDetail` |
+| 12 | 「恢复默认设置」按钮背景与文字同色（均为 danger） | `view/pages/SettingsPage.ets` |
+
+### 7.3 最终复测（全部通过）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+```
+
+| 套件 | 结果 |
+| --- | --- |
+| 静态校验（索引随本轮改动重建：36 文件、133 index imports、145 src imports、7 配置） | **321/321 通过，0 失败** |
+| 核心基线 | **47/47 通过，0 失败** |
+| 已知缺陷探针 | **3/3 修复验证通过** |
+| 首轮针对性回归 | **16/16 通过，0 失败** |
+| 易错清单针对性回归 | **14/14 通过，0 失败** |
+
+**合计：401 项检查全部通过，失败 0**（321 + 47 + 3 + 16 + 14）。

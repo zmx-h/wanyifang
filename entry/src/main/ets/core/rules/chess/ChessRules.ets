@@ -67,6 +67,10 @@ export class ChessRules implements GameRules<BaseGameState> {
   }
 
   getPieceSide(piece: number): number {
+    // IGameRules 契约：空位(-1)或未知编码返回 -1，不能被误判为白方(0)
+    if (piece < 0 || piece >= 2 * SIDE_OFFSET) {
+      return -1;
+    }
     return ChessRules.sideOf(piece);
   }
 
@@ -543,11 +547,12 @@ export class ChessRules implements GameRules<BaseGameState> {
     if (piece === CHESS_EMPTY || ChessRules.sideOf(piece) !== s.sideToMove) {
       return false;
     }
-    // 必须在伪合法集合内（按 from/to/promotion 匹配）
+    // 必须在伪合法集合内（按 from/to/promotion/flags 匹配；避免伪造 EN_PASSANT/CASTLE 标志篡改棋盘）
     const pseudo: GameMove[] = this.generateMoves(s, move.from);
     let found: boolean = false;
     for (let i: number = 0; i < pseudo.length; i++) {
-      if (pseudo[i].to === move.to && pseudo[i].promotion === move.promotion) {
+      if (pseudo[i].to === move.to && pseudo[i].promotion === move.promotion
+        && pseudo[i].flags === move.flags) {
         found = true;
         break;
       }

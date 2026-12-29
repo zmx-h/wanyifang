@@ -67,10 +67,19 @@ export interface MoveRecord {
 }
 
 export function createDefaultConfig(gameType: GameType): GameConfig {
+  // 按棋种给合法默认棋盘尺寸：围棋仅支持 9/13/19 路，默认 15 会导致开局校验失败
+  let boardSize: number = 15;
+  if (gameType === GameType.GO) {
+    boardSize = 19;
+  } else if (gameType === GameType.XIANGQI) {
+    boardSize = 10;
+  } else if (gameType === GameType.CHESS) {
+    boardSize = 8;
+  }
   const config: GameConfig = {
     gameType: gameType,
     firstPlayer: 0,
-    boardSize: 15,
+    boardSize: boardSize,
     komi: 7.5,
     forbiddenEnabled: false,
     repetitionRule: 'basic',

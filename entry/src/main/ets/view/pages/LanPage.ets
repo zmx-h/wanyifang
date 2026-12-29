@@ -10,6 +10,7 @@ import { GameSessionVM } from '../../viewmodel/GameSessionVM';
 import { SessionCarrier } from '../../viewmodel/SessionCarrier';
 import { createDefaultConfig, GameType } from '../../core/model/GameTypes';
 import { SettingsStore, type AppSettings } from '../../data/SettingsStore';
+import { ArchiveService } from '../../data/ArchiveService';
 import { LanDiscovery } from '../../data/LanTransport';
 import type { LanRoomInfo } from '../../core/net/LanProtocol';
 import { promptAction } from '@kit.ArkUI';
@@ -275,6 +276,7 @@ export struct LanPage {
     this.busy = true;
     const config = createDefaultConfig(this.gameType);
     const settings = SettingsStore.getInstance().get();
+    ArchiveService.getInstance().clearCurrentGame();
     const vm: GameSessionVM = new GameSessionVM();
     await vm.startRemoteHost(config, settings.undoLimit,
       this.nickInput.trim().length > 0 ? this.nickInput.trim() : '主机');
@@ -297,6 +299,7 @@ export struct LanPage {
     promptAction.showToast({ message: `正在加入 ${room.roomName}…` });
     const config = createDefaultConfig(room.gameType as GameType);
     const settings = SettingsStore.getInstance().get();
+    ArchiveService.getInstance().clearCurrentGame();
     const vm: GameSessionVM = new GameSessionVM();
     await vm.joinRemote(room.hostAddress, config, settings.undoLimit,
       this.nickInput.trim().length > 0 ? this.nickInput.trim() : '客机');

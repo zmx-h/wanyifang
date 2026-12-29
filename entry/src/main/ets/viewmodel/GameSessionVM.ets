@@ -16,7 +16,7 @@ import { ReplayEngine } from '../core/replay/ReplayEngine';
 import { GameRules } from '../core/rules/IGameRules';
 import { RuleRegistry } from '../core/rules/RuleRegistry';
 import { IBoardTopology } from '../core/topology/IBoardTopology';
-import { LanTcpTransport, LanDiscovery } from '../data/LanTransport';
+import { LanTcpTransport, LanDiscovery, LAN_TCP_PORT } from '../data/LanTransport';
 import { LanMatchHost, LanMatchClient, LanMatchEvents } from '../core/net/LanMatch';
 import { connection } from '@kit.NetworkKit';
 
@@ -85,8 +85,8 @@ export class GameSessionVM {
   public remoteConnected: boolean = false;
   /** 联机提示（对方走子/悔棋/拒绝原因等） */
   public remoteNotices: string[] = [];
-  /** 联机本地固定端口 */
-  static readonly LAN_PORT: number = 45679;
+  /** 联机本地固定端口（与 LanTransport 集中定义保持一致） */
+  static readonly LAN_PORT: number = LAN_TCP_PORT;
   private hostSession: LanMatchHost | null = null;
   private clientSession: LanMatchClient | null = null;
   private discovery: LanDiscovery | null = null;
@@ -545,6 +545,10 @@ export class GameSessionVM {
     if (!this.canUndo() || this.state === null || this.undoManager === null || this.recorder === null) {
       return false;
     }
+    // 四栈一致性：stateStack 与 moves 长度应严格同步，先校验再 pop，避免半途失败造成两栈错位
+    if (this.stateStack.length !== this.moves.length) {
+      return false;
+    }
     // UndoManager 共享 vm.moves 数组：内部完成 pop + 重做栈入栈 + 配额扣减
     const undone: MoveRecord | null = this.undoManager.undo();
     if (undone === null) {
@@ -709,8 +713,8 @@ export class GameSessionVM {
 
   /** 从存档恢复整局：重放走法重建状态栈，保留原始记谱与用时 */
   public loadFromRecord(record: GameRecord): boolean {
-    const rules: GameRules<BaseGameState> = RuleRegistry.get(record.config.gameType);
     RuleRegistry.init();
+    const rules: GameRules<BaseGameState> = RuleRegistry.get(record.config.gameType);
     this.rules = rules;
     this.config = record.config;
     this.undoLimit = record.undoLimit;
@@ -761,8 +765,8 @@ export class GameSessionVM {
     this.state = st;
     this.recordId = record.id;
     this.startedAt = record.createdAt;
-    const n: number = record.moves.length;
-    this.lastMoveNode = n > 0 ? record.moves[n - 1].to : -1;
+    const n: number = this.moves.length;
+    this.lastMoveNode = n > 0 ? this.moves[n - 1].to : -1;
     this.lastMoveTime = this.recorder.getLastMoveWall();
     this.selectedNode = -1;
     this.legalTargets = [];

@@ -74,6 +74,16 @@ export class RecordRepo {
 
   // ---- 索引 ----
 
+  /** 显式类型断言 + 字段校验：坏档返回 null，避免列表/复盘访问 undefined 崩溃 */
+  private isValidRecord(rec: GameRecord | null): boolean {
+    if (rec === null || typeof rec !== 'object' || typeof rec.id !== 'string'
+      || rec.id.length === 0 || rec.config === null || typeof rec.config !== 'object'
+      || typeof rec.config.gameType !== 'string' || !Array.isArray(rec.moves)) {
+      return false;
+    }
+    return true;
+  }
+
   private loadIndex(): RecordIndex {
     const raw: string = this.readText(this.indexPath());
     if (raw.length === 0) {
@@ -81,8 +91,8 @@ export class RecordRepo {
       return empty;
     }
     try {
-      const parsed = JSON.parse(raw) as RecordIndex;
-      if (parsed === null || parsed.summaries === undefined) {
+      const parsed: RecordIndex = JSON.parse(raw) as RecordIndex;
+      if (!this.isValidIndex(parsed)) {
         const empty: RecordIndex = { summaries: [] };
         return empty;
       }
@@ -92,6 +102,10 @@ export class RecordRepo {
       const empty: RecordIndex = { summaries: [] };
       return empty;
     }
+  }
+
+  private isValidIndex(index: RecordIndex | null): boolean {
+    return index !== null && typeof index === 'object' && Array.isArray(index.summaries);
   }
 
   private saveIndex(index: RecordIndex): void {
@@ -132,7 +146,8 @@ export class RecordRepo {
       return null;
     }
     try {
-      return JSON.parse(raw) as GameRecord;
+      const parsed: GameRecord = JSON.parse(raw) as GameRecord;
+      return this.isValidRecord(parsed) ? parsed : null;
     } catch (e) {
       hilog.error(DOMAIN, TAG, `棋谱解析失败 ${id}: ${e}`);
       return null;
@@ -213,7 +228,8 @@ export class RecordRepo {
       return null;
     }
     try {
-      return JSON.parse(raw) as GameRecord;
+      const parsed: GameRecord = JSON.parse(raw) as GameRecord;
+      return this.isValidRecord(parsed) ? parsed : null;
     } catch (e) {
       return null;
     }

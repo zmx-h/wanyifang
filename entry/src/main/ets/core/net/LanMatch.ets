@@ -11,8 +11,9 @@
 
 import type { GameRules } from '../rules/IGameRules';
 import { RuleRegistry } from '../rules/RuleRegistry';
-import { GameStatus, GameType, winStatusOf } from '../model/GameTypes';
+import { GameStatus, GameType, MoveFlag, winStatusOf } from '../model/GameTypes';
 import type { GameConfig, GameResult } from '../model/GameTypes';
+import { ChessRules } from '../rules/chess/ChessRules';
 import type { BaseGameState } from '../model/GameState';
 import type { GameMove } from '../model/GameMove';
 import { LanMessageType, LanProtocol } from './LanProtocol';
@@ -36,6 +37,26 @@ export interface LanMatchEvents {
 /** 多人棋种（跳棋）状态中的完赛名次扩展 */
 interface MultiPlayerState extends BaseGameState {
   finishedOrder: number[];
+}
+
+/** 显式类型断言 + 字段校验的 JSON 载荷解析；坏包返回 null，避免联机消息导致闪退 */
+function parsePayload<T extends object>(raw: string, isValid: (p: T) => boolean): T | null {
+  try {
+    const parsed: T = JSON.parse(raw) as T;
+    if (parsed === null || !isValid(parsed)) {
+      return null;
+    }
+    return parsed;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** 权威状态 JSON 校验（board / status / positionHistory 必须具备） */
+function parseStatePayload(json: string): BaseGameState | null {
+  return parsePayload<BaseGameState>(json, (p: BaseGameState): boolean =>
+    typeof p === 'object' && Array.isArray(p.board) && typeof p.status === 'string'
+    && Array.isArray(p.positionHistory) && typeof p.sideToMove === 'number');
 }
 
 // ================= 主机 =================
@@ -91,8 +112,13 @@ export class LanMatchHost {
   private handleMessage(fromSeat: number, msg: LanMessage): void {
     switch (msg.type) {
       case LanMessageType.HELLO: {
-        const p: HelloPayload = JSON.parse(msg.payload) as HelloPayload;
-        if (p.nickname !== undefined && p.nickname.length > 0) {
+        const p: HelloPayload | null = parsePayload<HelloPayload>(msg.payload,
+          (v: HelloPayload): boolean => typeof v.nickname === 'string');
+        if (p === null) {
+          this.events.onNotice('收到无效的加入请求');
+          return;
+        }
+        if (p.nickname.length > 0) {
           this.guestNickname = p.nickname;
         }
         const seat: number = this.allocateSeat();
@@ -119,9 +145,27 @@ export class LanMatchHost {
           this.rejectMove(fromSeat, '还没轮到你的回合');
           return;
         }
-        const p: MovePayload = JSON.parse(msg.payload) as MovePayload;
+        const p: MovePayload | null = parsePayload<MovePayload>(msg.payload,
+          (v: MovePayload): boolean => typeof v.from === 'number' && typeof v.to === 'number');
+        if (p === null) {
+          this.rejectMove(fromSeat, '走法格式无效');
+          return;
+        }
+        const path: number[] = Array.isArray(p.path) ? p.path : [];
+        const promotion: number = typeof p.promotion === 'number' ? p.promotion : 0;
+        const flags: number = typeof p.flags === 'number' ? p.flags : 0;
+        const captured: number[] = Array.isArray(p.captured) ? p.captured : [];
+        // 吃过路兵的被吃兵位置由 from/to 唯一确定，不信任客机上报的 captured
+        if (this.config.gameType === GameType.CHESS && (flags & MoveFlag.EN_PASSANT) !== 0) {
+          captured.length = 0;
+          const pawnNode: number = ChessRules.toNode(ChessRules.rowOf(p.from), ChessRules.colOf(p.to));
+          if (pawnNode >= 0) {
+            captured.push(pawnNode);
+          }
+        }
         const move: GameMove = {
-          from: p.from, to: p.to, path: p.path ?? [], promotion: p.promotion ?? 0, captured: [], flags: 0
+          from: p.from, to: p.to, path: path, promotion: promotion,
+          captured: captured, flags: flags
         };
         if (!this.rules.isLegal(this.state, move)) {
           this.rejectMove(fromSeat, '非法走法');
@@ -283,7 +327,7 @@ export class LanMatchHost {
 
   private sendSync(seat: number): void {
     const p: SyncPayload = {
-      moveCount: 0,
+      moveCount: this.stateStack.length,
       stateJson: JSON.stringify(this.state)
     };
     this.sendTo(seat, LanMessageType.SYNC, JSON.stringify(p));
@@ -340,7 +384,8 @@ export class LanMatchClient {
     this.seq++;
     this.transport.send(0, LanProtocol.create(LanMessageType.MOVE,
       this.mySeat, this.seq, JSON.stringify({
-        from: move.from, to: move.to, path: move.path, promotion: move.promotion
+        from: move.from, to: move.to, path: move.path,
+        promotion: move.promotion, flags: move.flags, captured: move.captured
       })));
   }
 
@@ -376,48 +421,72 @@ export class LanMatchClient {
   private handleMessage(msg: LanMessage): void {
     switch (msg.type) {
       case LanMessageType.WELCOME: {
-        const p: WelcomePayload = JSON.parse(msg.payload) as WelcomePayload;
+        const p: WelcomePayload | null = parsePayload<WelcomePayload>(msg.payload,
+          (v: WelcomePayload): boolean => typeof v.seat === 'number'
+            && typeof v.gameType === 'string' && typeof v.boardSize === 'number');
+        if (p === null) {
+          this.events.onNotice('加入响应格式无效');
+          return;
+        }
         this.mySeat = p.seat;
-        this.gameType = p.gameType;
+        this.gameType = p.gameType as GameType;
         this.boardSize = p.boardSize;
         this.setupRules();
         this.events.onStatus(`已加入对局，你是座位 ${p.seat}`);
         break;
       }
       case LanMessageType.MOVE_ACK: {
-        const p: MoveAckPayload = JSON.parse(msg.payload) as MoveAckPayload;
-        this.applyStateJson(p.stateJson);
+        const p: MoveAckPayload | null = parsePayload<MoveAckPayload>(msg.payload,
+          (v: MoveAckPayload): boolean => v.move !== undefined && typeof v.move.to === 'number'
+            && typeof v.stateJson === 'string');
+        if (p === null || !this.applyStateJson(p.stateJson)) {
+          return;
+        }
         this.events.onStateUpdated(this.state as BaseGameState, p.move.to);
         break;
       }
       case LanMessageType.MOVE_REJECT: {
-        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;
-        this.events.onNotice(`走法被拒：${p.reason}`);
+        const p: RejectPayload | null = parsePayload<RejectPayload>(msg.payload,
+          (v: RejectPayload): boolean => typeof v.reason === 'string');
+        if (p !== null) {
+          this.events.onNotice(`走法被拒：${p.reason}`);
+        }
         break;
       }
       case LanMessageType.JOIN_REJECT: {
-        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;
-        this.events.onNotice(`加入被拒：${p.reason}`);
+        const p: RejectPayload | null = parsePayload<RejectPayload>(msg.payload,
+          (v: RejectPayload): boolean => typeof v.reason === 'string');
+        if (p !== null) {
+          this.events.onNotice(`加入被拒：${p.reason}`);
+        }
         break;
       }
       case LanMessageType.UNDO_ACK: {
-        const p: UndoPayload = JSON.parse(msg.payload) as UndoPayload;
-        if (typeof p.stateJson === 'string' && p.stateJson.length > 0) {
-          this.applyStateJson(p.stateJson);
+        const p: UndoPayload | null = parsePayload<UndoPayload>(msg.payload,
+          (v: UndoPayload): boolean => typeof v.stateJson === 'string');
+        if (p !== null && p.stateJson.length > 0 && this.applyStateJson(p.stateJson)) {
           this.events.onStateUpdated(this.state as BaseGameState, -1);
         }
         this.events.onNotice('对方接受悔棋，请重走');
         break;
       }
       case LanMessageType.UNDO_REJECT: {
-        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;
-        this.events.onNotice(`悔棋被拒：${p.reason}`);
+        const p: RejectPayload | null = parsePayload<RejectPayload>(msg.payload,
+          (v: RejectPayload): boolean => typeof v.reason === 'string');
+        if (p !== null) {
+          this.events.onNotice(`悔棋被拒：${p.reason}`);
+        }
         break;
       }
       case LanMessageType.GAME_OVER: {
+        const p: GameOverPayload | null = parsePayload<GameOverPayload>(msg.payload,
+          (v: GameOverPayload): boolean => typeof v.winner === 'number'
+            && typeof v.reason === 'string' && typeof v.detail === 'string'
+            && typeof v.stateJson === 'string');
+        if (p === null || !this.applyStateJson(p.stateJson)) {
+          return;
+        }
         this.finished = true;
-        const p: GameOverPayload = JSON.parse(msg.payload) as GameOverPayload;
-        this.applyStateJson(p.stateJson);
         const status: GameStatus = p.status !== undefined
           ? p.status : winStatusOf(this.gameType, p.winner);
         const result: GameResult = {
@@ -427,14 +496,19 @@ export class LanMatchClient {
         break;
       }
       case LanMessageType.SYNC: {
-        const p: SyncPayload = JSON.parse(msg.payload) as SyncPayload;
-        this.applyStateJson(p.stateJson);
-        this.events.onStateUpdated(this.state as BaseGameState, -1);
+        const p: SyncPayload | null = parsePayload<SyncPayload>(msg.payload,
+          (v: SyncPayload): boolean => typeof v.stateJson === 'string');
+        if (p !== null && this.applyStateJson(p.stateJson)) {
+          this.events.onStateUpdated(this.state as BaseGameState, -1);
+        }
         break;
       }
       case LanMessageType.CHAT: {
-        const p: ChatPayload = JSON.parse(msg.payload) as ChatPayload;
-        this.events.onNotice(`聊天：${p.text}`);
+        const p: ChatPayload | null = parsePayload<ChatPayload>(msg.payload,
+          (v: ChatPayload): boolean => typeof v.text === 'string');
+        if (p !== null) {
+          this.events.onNotice(`聊天：${p.text}`);
+        }
         break;
       }
       case LanMessageType.PONG:
@@ -453,9 +527,14 @@ export class LanMatchClient {
     }
   }
 
-  private applyStateJson(json: string): void {
-    const parsed: BaseGameState = JSON.parse(json) as BaseGameState;
+  private applyStateJson(json: string): boolean {
+    const parsed: BaseGameState | null = parseStatePayload(json);
+    if (parsed === null) {
+      this.events.onNotice('收到无效的权威状态');
+      return false;
+    }
     this.state = parsed;
+    return true;
   }
 
   getState(): BaseGameState | null {

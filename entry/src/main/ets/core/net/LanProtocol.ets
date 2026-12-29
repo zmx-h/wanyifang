@@ -54,6 +54,10 @@ export interface MovePayload {
   to: number;
   path: number[];
   promotion: number;
+  /** MoveFlag 位掩码（易位/吃过路兵/升变等必须随包传递，否则主机校验会拒绝） */
+  flags?: number;
+  /** 被吃子/被提子节点（吃过路兵等） */
+  captured?: number[];
 }
 
 export interface MoveAckPayload {
@@ -118,13 +122,40 @@ export class LanProtocol {
 
   static decode(raw: string): LanMessage | null {
     try {
-      const msg = JSON.parse(raw) as LanMessage;
-      if (msg === null || msg.type === undefined) {
+      const msg: LanMessage = JSON.parse(raw) as LanMessage;
+      if (msg === null || typeof msg !== 'object' || !LanProtocol.isKnownType(msg.type)
+        || typeof msg.seq !== 'number' || typeof msg.seat !== 'number'
+        || typeof msg.payload !== 'string') {
         return null;
       }
       return msg;
     } catch (e) {
       return null;
+    }
+  }
+
+  /** 显式枚举校验：避免未知 type 进入 switch 或被当作合法包 */
+  private static isKnownType(type: string): boolean {
+    switch (type) {
+      case LanMessageType.HELLO:
+      case LanMessageType.WELCOME:
+      case LanMessageType.JOIN_REJECT:
+      case LanMessageType.READY:
+      case LanMessageType.MOVE:
+      case LanMessageType.MOVE_ACK:
+      case LanMessageType.MOVE_REJECT:
+      case LanMessageType.UNDO_REQUEST:
+      case LanMessageType.UNDO_ACK:
+      case LanMessageType.UNDO_REJECT:
+      case LanMessageType.RESIGN:
+      case LanMessageType.GAME_OVER:
+      case LanMessageType.CHAT:
+      case LanMessageType.SYNC:
+      case LanMessageType.PING:
+      case LanMessageType.PONG:
+        return true;
+      default:
+        return false;
     }
   }
 

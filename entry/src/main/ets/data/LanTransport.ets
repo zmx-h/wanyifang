@@ -21,7 +21,10 @@ import {
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'LanTransport';
-const DISCOVERY_PORT: number = 45678; // UDP 房间发现端口
+/** UDP 房间发现端口（集中定义，避免多处硬编码漂移） */
+export const DISCOVERY_PORT: number = 45678;
+/** TCP 对局通道端口（GameSessionVM 复用此常量，避免与广播端配置脱节） */
+export const LAN_TCP_PORT: number = 45679;
 const PREFIX: string = 'BGM_LAN';     // UDP 报文头
 
 /** 按官方 FAQ「限制 UDPSocket 通过特定网络发送广播」绑定到 WLAN；失败时降级不崩溃 */
@@ -108,7 +111,10 @@ export class LanDiscovery {
       }
       try {
         const room: LanRoomInfo = JSON.parse(text.slice(PREFIX.length + 1)) as LanRoomInfo;
-        onRoom(room);
+        if (room !== null && typeof room === 'object' && typeof room.hostAddress === 'string'
+          && typeof room.port === 'number' && typeof room.gameType === 'string') {
+          onRoom(room);
+        }
       } catch (e) {
         // 忽略坏包
       }

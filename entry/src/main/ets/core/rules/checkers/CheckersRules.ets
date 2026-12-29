@@ -263,6 +263,9 @@ export class CheckersRules implements GameRules<BaseGameState> {
 
   /** 把 finishedOrder 拼成含获胜玩家与名次的结果说明 */
   static rankingDetail(s: CheckersState): string {
+    if (s.finishedOrder.length === 0) {
+      return '对局结束';
+    }
     const parts: string[] = [];
     for (let i: number = 0; i < s.finishedOrder.length; i++) {
       parts.push(`玩家${s.finishedOrder[i] + 1}（第${i + 1}名）`);

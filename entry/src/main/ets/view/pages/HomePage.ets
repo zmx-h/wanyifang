@@ -10,6 +10,7 @@ import { SessionCarrier } from '../../viewmodel/SessionCarrier';
 import { createDefaultConfig, GameType } from '../../core/model/GameTypes';
 import { RuleRegistry } from '../../core/rules/RuleRegistry';
 import { SettingsStore, type AppSettings } from '../../data/SettingsStore';
+import { ArchiveService } from '../../data/ArchiveService';
 
 interface GameEntry {
   gameType: GameType;
@@ -187,6 +188,7 @@ export struct HomePage {
       return null;
     }
     const settings = SettingsStore.getInstance().get();
+    ArchiveService.getInstance().clearCurrentGame();
     const vm: GameSessionVM = new GameSessionVM();
     vm.startNewGame(config, settings.undoLimit);
     this.applySettings(vm, settings);
@@ -215,6 +217,7 @@ export struct HomePage {
       return;
     }
     const settings = SettingsStore.getInstance().get();
+    ArchiveService.getInstance().clearCurrentGame();
     const vm: GameSessionVM = new GameSessionVM();
     vm.startNewGame(config, settings.undoLimit);
     this.applySettings(vm, settings);

@@ -10,6 +10,7 @@ import { RECORD_SCHEMA_VERSION } from '../core/model/GameRecord';
 import { GameSessionVM } from '../viewmodel/GameSessionVM';
 import { SessionCarrier } from '../viewmodel/SessionCarrier';
 import { GameResult, GameStatus } from '../core/model/GameTypes';
+import { RuleRegistry } from '../core/rules/RuleRegistry';
 import { SettingsStore } from './SettingsStore';
 
 export class ArchiveService {
@@ -62,13 +63,27 @@ export class ArchiveService {
     }
     let result: GameResult | null = null;
     if (vm.state.status !== GameStatus.PLAYING) {
-      const r: GameResult = {
-        status: vm.state.status,
-        winner: -1,
-        reason: '',
-        detail: vm.resultText.length > 0 ? vm.resultText : '对局结束'
-      };
-      result = r;
+      // 由规则引擎补齐 winner/reason/detail，避免历史棋谱结果元数据缺失
+      RuleRegistry.init();
+      const r: GameResult | null = RuleRegistry.get(vm.config.gameType).getResult(vm.state);
+      if (r !== null) {
+        if (vm.resultText.includes('认输')) {
+          // 手动认输由 VM 直接改写终局状态，规则引擎无法区分，需按认输还原 reason/detail
+          r.reason = 'resign';
+          r.detail = vm.resultText;
+        } else if (r.detail.length === 0) {
+          r.detail = vm.resultText.length > 0 ? vm.resultText : '对局结束';
+        }
+        result = r;
+      } else {
+        const fallback: GameResult = {
+          status: vm.state.status,
+          winner: -1,
+          reason: 'game_end',
+          detail: vm.resultText.length > 0 ? vm.resultText : '对局结束'
+        };
+        result = fallback;
+      }
     }
     const startedAt: number = vm.startedAt > 0 ? vm.startedAt : Date.now();
     const record: GameRecord = {
@@ -176,6 +191,17 @@ export class ArchiveService {
   public removeRecord(id: string): boolean {
     const repo = this.repo;
     return repo === null ? false : repo.remove(id);
+  }
+
+  /** 开新局前清理断点指针：取消未落盘自动保存并删除 current.json，但不删除已归档历史 */
+  public clearCurrentGame(): void {
+    const auto: AutoSaveService | null = this.auto;
+    if (auto !== null) {
+      auto.cancel();
+    }
+    if (this.repo !== null) {
+      this.repo.clearCurrent();
+    }
   }
 
   /** 放弃当前局（退出时选择“不保存”）：取消未落盘的自动保存并删除该局存档 */

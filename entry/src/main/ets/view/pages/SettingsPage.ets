@@ -52,7 +52,7 @@ export struct SettingsPage {
             Button('恢复默认设置')
               .fontSize(14)
               .backgroundColor($r('app.color.danger'))
-              .fontColor($r('app.color.danger'))
+              .fontColor('#FFFFFF')
               .onClick(() => {
                 this.save({
                   undoLimit: DEFAULT_SETTINGS.undoLimit,

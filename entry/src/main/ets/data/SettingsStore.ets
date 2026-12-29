@@ -69,12 +69,52 @@ export class SettingsStore {
       this.prefs = await preferences.getPreferences(context, PREF_NAME);
       const raw: string = await this.prefs.get('settings', '') as string;
       if (raw.length > 0) {
-        const parsed: SettingsPatch = JSON.parse(raw) as SettingsPatch;
-        this.cache = this.merge(parsed);
+        this.cache = this.merge(this.parsePatch(raw));
       }
     } catch (e) {
       this.cache = DEFAULT_SETTINGS;
     }
+  }
+
+  /** JSON.parse 后逐字段类型校验，防止坏档/手工篡改的 Preferences 写入非法类型 */
+  private parsePatch(raw: string): SettingsPatch {
+    const patch: SettingsPatch = {};
+    try {
+      const parsed: SettingsPatch = JSON.parse(raw) as SettingsPatch;
+      if (parsed === null || typeof parsed !== 'object') {
+        return patch;
+      }
+      if (typeof parsed.undoLimit === 'number' && Number.isFinite(parsed.undoLimit)) {
+        patch.undoLimit = parsed.undoLimit;
+      }
+      if (typeof parsed.moveConfirm === 'boolean') {
+        patch.moveConfirm = parsed.moveConfirm;
+      }
+      if (typeof parsed.soundEnabled === 'boolean') {
+        patch.soundEnabled = parsed.soundEnabled;
+      }
+      if (typeof parsed.vibrationEnabled === 'boolean') {
+        patch.vibrationEnabled = parsed.vibrationEnabled;
+      }
+      if (typeof parsed.boardTheme === 'string') {
+        patch.boardTheme = parsed.boardTheme;
+      }
+      if (typeof parsed.showCoordinates === 'boolean') {
+        patch.showCoordinates = parsed.showCoordinates;
+      }
+      if (typeof parsed.autoSave === 'boolean') {
+        patch.autoSave = parsed.autoSave;
+      }
+      if (typeof parsed.replaySpeedMs === 'number' && Number.isFinite(parsed.replaySpeedMs)) {
+        patch.replaySpeedMs = parsed.replaySpeedMs;
+      }
+      if (typeof parsed.minimapDefault === 'boolean') {
+        patch.minimapDefault = parsed.minimapDefault;
+      }
+    } catch (e) {
+      return patch;
+    }
+    return patch;
   }
 
   /** 读取当前设置（同步，读缓存） */

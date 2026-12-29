@@ -270,7 +270,8 @@ export class GoRules implements GameRules<BaseGameState> {
         boardSize: s.boardSize
       };
       if (passes >= 2) {
-        this.finishByScoring(next);
+        const scores: number[] = this.scoreOf(next);
+        next.status = this.statusOfScores(scores[0], scores[1]);
       }
       return next;
     }
@@ -343,9 +344,8 @@ export class GoRules implements GameRules<BaseGameState> {
 
   // ================= 数子终局 =================
 
-  /** 中国规则数子：黑 = 黑子 + 黑空；白 = 白子 + 白空 + 贴目 */
-  private finishByScoring(state: GoState): void {
-    const size: number = this.sizeOf(state);
+  /** 中国规则数子（纯函数）：黑 = 黑子 + 黑空；白 = 白子 + 白空 + 贴目；返回 [黑, 白] */
+  private scoreOf(state: GoState): number[] {
     let blackStones: number = 0;
     let whiteStones: number = 0;
     for (let i: number = 0; i < state.board.length; i++) {
@@ -397,34 +397,23 @@ export class GoRules implements GameRules<BaseGameState> {
     }
     const blackScore: number = blackStones + blackTerritory;
     const whiteScore: number = whiteStones + whiteTerritory + state.komi;
-    if (blackScore > whiteScore) {
-      state.status = GameStatus.BLACK_WIN;
-    } else if (whiteScore > blackScore) {
-      state.status = GameStatus.WHITE_WIN;
-    } else {
-      state.status = GameStatus.DRAW;
-    }
-    // 记录分数到 halfMoveClock 之外无处存放，用 result 计算时重算
-    this.lastBlackScore = blackScore;
-    this.lastWhiteScore = whiteScore;
+    return [blackScore, whiteScore];
   }
 
-  /** 最近一次数子结果（getResult 使用） */
-  public lastBlackScore: number = 0;
-  public lastWhiteScore: number = 0;
+  /** 分数 -> 终局状态（纯函数，不改动规则实例或入参） */
+  private statusOfScores(blackScore: number, whiteScore: number): GameStatus {
+    if (blackScore > whiteScore) {
+      return GameStatus.BLACK_WIN;
+    }
+    if (whiteScore > blackScore) {
+      return GameStatus.WHITE_WIN;
+    }
+    return GameStatus.DRAW;
+  }
 
-  /** 对外：计算当前局面数子结果（不改变状态） */
+  /** 对外：计算当前局面数子结果（纯函数，不改变状态或规则实例） */
   computeScore(state: BaseGameState): number[] {
-    const s: GoState = state as GoState;
-    const snapshot: GoState = {
-      gameType: s.gameType, board: s.board.slice(), sideToMove: s.sideToMove,
-      halfMoveClock: s.halfMoveClock, fullMoveNumber: s.fullMoveNumber,
-      status: s.status, positionHistory: [], koPoint: s.koPoint,
-      consecutivePasses: s.consecutivePasses, capturedByBlack: s.capturedByBlack,
-      capturedByWhite: s.capturedByWhite, komi: s.komi, boardSize: s.boardSize
-    };
-    this.finishByScoring(snapshot);
-    return [this.lastBlackScore, this.lastWhiteScore];
+    return this.scoreOf(state as GoState);
   }
 
   // ================= 状态与结果 =================

@@ -596,6 +596,8 @@ struct GameContent {
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
         .enabled(!this.vm.isRemote())
         .onClick(() => {
+          // 先清掉旧局的 current.json 断点与未落盘自动保存，避免新局未落子即退出时冷启动恢复上一局
+          ArchiveService.getInstance().clearCurrentGame();
           if (this.vm.config !== null) {
             this.vm.startNewGame(this.vm.config, this.vm.undoLimit);
           }

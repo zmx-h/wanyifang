@@ -8,8 +8,8 @@
 | 指标 | 数值 |
 | --- | --- |
 | 业务源码文件 | 36 |
-| 源码总行数 | 9885 |
-| 提取符号数 | 623 |
+| 源码总行数 | 10101 |
+| 提取符号数 | 632 |
 | 分层数 | 12 |
 
 五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；
@@ -144,10 +144,10 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `data/ArchiveService.ets` | 221 | 存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 | `ArchiveService`, `getInstance`, `init`, `capture`, `saveCurrent`, `scheduleAuto` |
+| `data/ArchiveService.ets` | 247 | 存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 | `ArchiveService`, `getInstance`, `init`, `capture`, `saveCurrent`, `scheduleAuto` |
 | `data/AutoSaveService.ets` | 79 | 自动保存服务：300ms 防抖节流、flush 落盘、cancel 放弃、finish 归档 | `DOMAIN`, `TAG`, `DEBOUNCE_MS`, `constructor`, `setEnabled`, `schedule`, `flush`, `cancel` |
-| `data/RecordRepo.ets` | 246 | 棋谱文件仓库：index.json 摘要索引 + records/{id}.json 每局独立文件 | `DOMAIN`, `TAG`, `RECORDS_DIR`, `constructor`, `ensureDir`, `indexPath`, `recordPath`, `readText` |
-| `data/SettingsStore.ets` | 120 | 应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化 | `AppSettings`, `SettingsPatch`, `DEFAULT_SETTINGS`, `getInstance`, `load`, `get`, `update`, `merge` |
+| `data/RecordRepo.ets` | 262 | 棋谱文件仓库：index.json 摘要索引 + records/{id}.json 每局独立文件 | `DOMAIN`, `TAG`, `RECORDS_DIR`, `constructor`, `ensureDir`, `indexPath`, `recordPath`, `readText` |
+| `data/SettingsStore.ets` | 160 | 应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化 | `AppSettings`, `SettingsPatch`, `DEFAULT_SETTINGS`, `getInstance`, `load`, `parsePatch`, `get`, `update` |
 
 ### 核心模型（4）
 
@@ -156,7 +156,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | `core/model/GameMove.ets` | 43 | 走法结构与工厂函数 createPlaceMove / createStepMove | `GameMove`, `createPlaceMove`, `createStepMove` |
 | `core/model/GameRecord.ets` | 88 | 可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary | `MoveSnapshot`, `GameRecord`, `RECORD_SCHEMA_VERSION` |
 | `core/model/GameState.ets` | 59 | 局面状态模型：BaseGameState + 五个棋种的扩展状态接口 | `BaseGameState`, `GomokuState`, `XiangqiState` |
-| `core/model/GameTypes.ets` | 104 | 全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf | `GameType`, `GameStatus`, `MoveFlag` |
+| `core/model/GameTypes.ets` | 113 | 全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf | `GameType`, `GameStatus`, `MoveFlag` |
 
 ### 棋盘拓扑（3）
 
@@ -172,29 +172,29 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `view/board/BoardView.ets` | 817 | Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画 | `COLOR_LAST_MOVE`, `COLOR_LEGAL_HINT`, `COLOR_SELECT`, `aboutToAppear`, `aboutToDisappear`, `theme`, `onVmChanged`, `build` |
 | `view/board/MinimapView.ets` | 302 | 小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动 | `GRIP_W`, `MINIMAP_W`, `MINIMAP_H`, `onVmChanged`, `onBoundsChange`, `clampPos`, `build`, `locate` |
-| `view/pages/GamePage.ets` | 721 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `GameContent`, `build`, `aboutToAppear`, `aboutToDisappear`, `isWide`, `panelWidth` |
+| `view/pages/GamePage.ets` | 723 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `GameContent`, `build`, `aboutToAppear`, `aboutToDisappear`, `isWide`, `panelWidth` |
 | `view/pages/HistoryPage.ets` | 712 | 历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除 | `FilterChip`, `FILTER_CHIPS`, `HistoryPage`, `aboutToAppear`, `reload`, `statusText`, `fmtTime`, `pad` |
-| `view/pages/HomePage.ets` | 288 | 首页：五棋种卡片列表 + 模式选择弹窗（本地双人 / 局域网） | `GameEntry`, `HomePage`, `build`, `buildVm`, `gotoGame`, `startGame`, `doStart` |
-| `view/pages/LanPage.ets` | 338 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `startScan`, `stopScan`, `prune`, `syncRooms` |
+| `view/pages/HomePage.ets` | 291 | 首页：五棋种卡片列表 + 模式选择弹窗（本地双人 / 局域网） | `GameEntry`, `HomePage`, `build`, `buildVm`, `gotoGame`, `startGame`, `doStart` |
+| `view/pages/LanPage.ets` | 341 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `startScan`, `stopScan`, `prune`, `syncRooms` |
 | `view/pages/SettingsPage.ets` | 192 | 设置页：落子确认、撤销上限、自动保存、主题、音效振动、复盘速度 | `SettingsPage`, `ThemeOption`, `aboutToAppear`, `save`, `build`, `SectionTitle` |
 
 ### 联机会话（1）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `core/net/LanMatch.ets` | 533 | 权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport | `LanMatchEvents`, `MultiPlayerState`, `LanMatchHost`, `localMove`, `localUndo`, `handleMessage`, `allocateSeat`, `sendTo` |
+| `core/net/LanMatch.ets` | 612 | 权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport | `LanMatchEvents`, `MultiPlayerState`, `parsePayload`, `localMove`, `localUndo`, `handleMessage`, `allocateSeat`, `sendTo` |
 
 ### 联机传输（1）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `data/LanTransport.ets` | 299 | 真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道） | `DOMAIN`, `TAG`, `DISCOVERY_PORT`, `startHostAdvertising`, `stopListen`, `bufferToString`, `stopHostAdvertising`, `push` |
+| `data/LanTransport.ets` | 305 | 真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道） | `DOMAIN`, `TAG`, `DISCOVERY_PORT`, `startHostAdvertising`, `stopListen`, `bufferToString`, `stopHostAdvertising`, `push` |
 
 ### 联机协议（1）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `core/net/LanProtocol.ets` | 150 | 局域网协议枚举、消息/载荷类型、JSON 编解码与 ILanTransport 接口 | `LanMessageType`, `LanMessage`, `HelloPayload`, `encode`, `decode`, `create` |
+| `core/net/LanProtocol.ets` | 181 | 局域网协议枚举、消息/载荷类型、JSON 编解码与 ILanTransport 接口 | `LanMessageType`, `LanMessage`, `HelloPayload`, `encode`, `decode`, `isKnownType`, `create` |
 
 ### 规则引擎（7）
 
@@ -202,9 +202,9 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `core/rules/IGameRules.ets` | 38 | 棋种规则插件统一契约（泛型 GameRules<S>） | `GameRules` |
 | `core/rules/RuleRegistry.ets` | 44 | 棋种注册表：init / register / get / has / list | `RuleRegistry`, `init`, `register`, `get`, `has`, `list` |
-| `core/rules/checkers/CheckersRules.ets` | 353 | 中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜 | `CK_EMPTY`, `SIDE_OFFSET`, `CheckersRules`, `pieceOf`, `sideOf`, `getPieceSide`, `validateConfig`, `createTopology` |
-| `core/rules/chess/ChessRules.ets` | 828 | 国际象棋规则：8×8、王车易位、吃过路兵、四选一升变、将杀/逼和/子力不足 | `ChessPieceType`, `CHESS_ROWS`, `CHESS_COLS`, `pieceOf`, `sideOf`, `typeOf`, `getPieceSide`, `toNode` |
-| `core/rules/go/GoRules.ets` | 493 | 围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/pass 终局 | `GO_EMPTY`, `GO_BLACK`, `GO_WHITE`, `stoneOf`, `sideOf`, `validateConfig`, `createTopology`, `createInitialState` |
+| `core/rules/checkers/CheckersRules.ets` | 356 | 中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜 | `CK_EMPTY`, `SIDE_OFFSET`, `CheckersRules`, `pieceOf`, `sideOf`, `getPieceSide`, `validateConfig`, `createTopology` |
+| `core/rules/chess/ChessRules.ets` | 833 | 国际象棋规则：8×8、王车易位、吃过路兵、四选一升变、将杀/逼和/子力不足 | `ChessPieceType`, `CHESS_ROWS`, `CHESS_COLS`, `pieceOf`, `sideOf`, `typeOf`, `getPieceSide`, `toNode` |
+| `core/rules/go/GoRules.ets` | 482 | 围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/pass 终局 | `GO_EMPTY`, `GO_BLACK`, `GO_WHITE`, `stoneOf`, `sideOf`, `validateConfig`, `createTopology`, `createInitialState` |
 | `core/rules/gomoku/GomokuRules.ets` | 205 | 五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手 | `GomokuRules`, `validateConfig`, `createTopology`, `createInitialState`, `generateMoves`, `generateAllMoves` |
 | `core/rules/xiangqi/XiangqiRules.ets` | 789 | 中国象棋规则：9×10、七类棋子、蹩马腿/塞象眼/飞将、将杀/困毙/长将/重复局面 | `XqPieceType`, `XQ_ROWS`, `XQ_COLS`, `pieceOf`, `sideOf`, `typeOf`, `toNode`, `rowOf` |
 
@@ -212,7 +212,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `viewmodel/GameSessionVM.ets` | 889 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排 | `GameSessionVM`, `isRemote`, `remoteResign`, `closeRemote`, `getLocalIp`, `pushNotice` |
+| `viewmodel/GameSessionVM.ets` | 893 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排 | `GameSessionVM`, `isRemote`, `remoteResign`, `closeRemote`, `getLocalIp`, `pushNotice` |
 | `viewmodel/SessionCarrier.ets` | 14 | 跨页面静态传递 GameSessionVM 的兜底载体 | `SessionCarrier`, `set`, `get` |
 
 ## 6. 已知技术债 / 剩余风险
