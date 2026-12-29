@@ -242,16 +242,32 @@ export class CheckersRules implements GameRules<BaseGameState> {
       }
     }
     if (next.finishedOrder.length > 0) {
-      const winner: number = next.finishedOrder[0];
-      if (winner === 0) {
-        next.status = GameStatus.BLACK_WIN;
-      } else if (winner === 1) {
-        next.status = GameStatus.WHITE_WIN;
-      } else {
-        next.status = GameStatus.DRAW; // 3 人以上暂记和棋（后续做排名）
-      }
+      next.status = CheckersRules.statusOfOrder(next.finishedOrder[0]);
     }
     return next;
+  }
+
+  /** 名次首位 -> 胜方状态（0/1/2 映射三种胜方，>=3 保留 DRAW 并在 detail 写明名次） */
+  static statusOfOrder(winner: number): GameStatus {
+    if (winner === 0) {
+      return GameStatus.BLACK_WIN;
+    }
+    if (winner === 1) {
+      return GameStatus.WHITE_WIN;
+    }
+    if (winner === 2) {
+      return GameStatus.RED_WIN;
+    }
+    return GameStatus.DRAW;
+  }
+
+  /** 把 finishedOrder 拼成含获胜玩家与名次的结果说明 */
+  static rankingDetail(s: CheckersState): string {
+    const parts: string[] = [];
+    for (let i: number = 0; i < s.finishedOrder.length; i++) {
+      parts.push(`玩家${s.finishedOrder[i] + 1}（第${i + 1}名）`);
+    }
+    return `玩家${s.finishedOrder[0] + 1}获胜；名次：${parts.join('、')}`;
   }
 
   /** 轮转下一位玩家 */
@@ -286,12 +302,18 @@ export class CheckersRules implements GameRules<BaseGameState> {
     }
     let winner: number = -1;
     let detail: string = '';
-    if (s.status === GameStatus.BLACK_WIN) {
+    if (s.finishedOrder.length > 0) {
+      winner = s.finishedOrder[0];
+      detail = CheckersRules.rankingDetail(s);
+    } else if (s.status === GameStatus.BLACK_WIN) {
       winner = 0;
       detail = '先手方胜（全部到达对面角）';
     } else if (s.status === GameStatus.WHITE_WIN) {
       winner = 1;
       detail = '后手方胜（全部到达对面角）';
+    } else if (s.status === GameStatus.RED_WIN) {
+      winner = 2;
+      detail = '玩家3胜（全部到达对面角）';
     } else {
       detail = '对局结束';
     }

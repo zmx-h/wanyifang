@@ -10,17 +10,40 @@ import { LanPage } from '../view/pages/LanPage';
 import { RuleRegistry } from '../core/rules/RuleRegistry';
 import { SettingsStore } from '../data/SettingsStore';
 import { ArchiveService } from '../data/ArchiveService';
+import { GameSessionVM } from '../viewmodel/GameSessionVM';
+import { SessionCarrier } from '../viewmodel/SessionCarrier';
+import { parseContinueRecord } from '../core/model/GameRecord';
 
 @Entry
 @Component
 struct Index {
   @Provide('pathStack') pathStack: NavPathStack = new NavPathStack();
 
-  aboutToAppear(): void {
+  async aboutToAppear(): Promise<void> {
     RuleRegistry.init();
     const ctx: Context = this.getUIContext().getHostContext() as Context;
-    SettingsStore.getInstance().load(ctx);
+    await SettingsStore.getInstance().load(ctx);
     ArchiveService.getInstance().init(ctx);
+    this.consumeContinueRecord();
+  }
+
+  /** 消费一次性跨设备接续记录：还原对局并手动跳转到 GamePage */
+  private consumeContinueRecord(): void {
+    const raw: string | undefined = AppStorage.get<string>('continueRecord');
+    if (raw === undefined || raw.length === 0) {
+      return;
+    }
+    AppStorage.delete('continueRecord');
+    const record = parseContinueRecord(raw);
+    if (record === null) {
+      return;
+    }
+    const vm: GameSessionVM | null = ArchiveService.getInstance().restore(record);
+    if (vm === null) {
+      return;
+    }
+    SessionCarrier.set(vm);
+    this.pathStack.pushPathByName('GamePage', vm);
   }
 
   @Builder

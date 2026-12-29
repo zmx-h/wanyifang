@@ -1,0 +1,316 @@
+{
+  "total": 47,
+  "pass": 47,
+  "fail": 0,
+  "byGroup": {
+    "RectTopology": {
+      "total": 6,
+      "pass": 6,
+      "fail": 0,
+      "failures": []
+    },
+    "StarTopology": {
+      "total": 4,
+      "pass": 4,
+      "fail": 0,
+      "failures": []
+    },
+    "GomokuRules": {
+      "total": 4,
+      "pass": 4,
+      "fail": 0,
+      "failures": []
+    },
+    "XiangqiRules": {
+      "total": 8,
+      "pass": 8,
+      "fail": 0,
+      "failures": []
+    },
+    "ChessRules": {
+      "total": 7,
+      "pass": 7,
+      "fail": 0,
+      "failures": []
+    },
+    "GoRules": {
+      "total": 5,
+      "pass": 5,
+      "fail": 0,
+      "failures": []
+    },
+    "CheckersRules": {
+      "total": 4,
+      "pass": 4,
+      "fail": 0,
+      "failures": []
+    },
+    "MoveRecorder": {
+      "total": 1,
+      "pass": 1,
+      "fail": 0,
+      "failures": []
+    },
+    "UndoManager": {
+      "total": 2,
+      "pass": 2,
+      "fail": 0,
+      "failures": []
+    },
+    "ReplayEngine": {
+      "total": 3,
+      "pass": 3,
+      "fail": 0,
+      "failures": []
+    },
+    "LanProtocol": {
+      "total": 1,
+      "pass": 1,
+      "fail": 0,
+      "failures": []
+    },
+    "LanMatch E2E": {
+      "total": 2,
+      "pass": 2,
+      "fail": 0,
+      "failures": []
+    }
+  },
+  "results": [
+    {
+      "group": "RectTopology",
+      "name": "9x10 nodeCount / toNode / getRow / getCol",
+      "ok": true
+    },
+    {
+      "group": "RectTopology",
+      "name": "15x15 nodeCount / 坐标往返 / 越界",
+      "ok": true
+    },
+    {
+      "group": "RectTopology",
+      "name": "9x10 getLines 数量与合法性",
+      "ok": true
+    },
+    {
+      "group": "RectTopology",
+      "name": "15x15 getLines 数量与缓存一致性",
+      "ok": true
+    },
+    {
+      "group": "RectTopology",
+      "name": "getLayout 归一化与 getAllLayouts",
+      "ok": true
+    },
+    {
+      "group": "RectTopology",
+      "name": "getNeighbors 与 getJumpTarget/isInCorner 默认行为",
+      "ok": true
+    },
+    {
+      "group": "StarTopology",
+      "name": "121 节点与 6 角各 10 格",
+      "ok": true
+    },
+    {
+      "group": "StarTopology",
+      "name": "getNeighbors 六方向邻接对称",
+      "ok": true
+    },
+    {
+      "group": "StarTopology",
+      "name": "getJumpTarget 跳点为对称点且非法输入返回 -1",
+      "ok": true
+    },
+    {
+      "group": "StarTopology",
+      "name": "等比缩放布局（邻接距离一致且居中）",
+      "ok": true
+    },
+    {
+      "group": "GomokuRules",
+      "name": "初始局面与合法落子",
+      "ok": true
+    },
+    {
+      "group": "GomokuRules",
+      "name": "连五判胜与记谱",
+      "ok": true
+    },
+    {
+      "group": "GomokuRules",
+      "name": "黑棋长连禁手开/关",
+      "ok": true
+    },
+    {
+      "group": "GomokuRules",
+      "name": "棋盘填满和棋",
+      "ok": true
+    },
+    {
+      "group": "XiangqiRules",
+      "name": "90 节点初始摆子与开局合法走法数",
+      "ok": true
+    },
+    {
+      "group": "XiangqiRules",
+      "name": "车/炮/兵走法合法性",
+      "ok": true
+    },
+    {
+      "group": "XiangqiRules",
+      "name": "蹩马腿",
+      "ok": true
+    },
+    {
+      "group": "XiangqiRules",
+      "name": "飞将（将帅照面）非法",
+      "ok": true
+    },
+    {
+      "group": "XiangqiRules",
+      "name": "将杀判定",
+      "ok": true
+    },
+    {
+      "group": "XiangqiRules",
+      "name": "困毙判负（中国象棋）",
+      "ok": true
+    },
+    {
+      "group": "XiangqiRules",
+      "name": "长将判负",
+      "ok": true
+    },
+    {
+      "group": "XiangqiRules",
+      "name": "三次重复局面判和",
+      "ok": true
+    },
+    {
+      "group": "ChessRules",
+      "name": "64 节点初始摆子与 20 个开局走法",
+      "ok": true
+    },
+    {
+      "group": "ChessRules",
+      "name": "王车易位（短/长）与非法易位",
+      "ok": true
+    },
+    {
+      "group": "ChessRules",
+      "name": "吃过路兵",
+      "ok": true
+    },
+    {
+      "group": "ChessRules",
+      "name": "兵升变四选一",
+      "ok": true
+    },
+    {
+      "group": "ChessRules",
+      "name": "将杀（愚人杀）",
+      "ok": true
+    },
+    {
+      "group": "ChessRules",
+      "name": "逼和",
+      "ok": true
+    },
+    {
+      "group": "ChessRules",
+      "name": "子力不足判和",
+      "ok": true
+    },
+    {
+      "group": "GoRules",
+      "name": "初始局面与配置校验",
+      "ok": true
+    },
+    {
+      "group": "GoRules",
+      "name": "提子（单子与整块）",
+      "ok": true
+    },
+    {
+      "group": "GoRules",
+      "name": "自杀禁着",
+      "ok": true
+    },
+    {
+      "group": "GoRules",
+      "name": "简单打劫 koPoint",
+      "ok": true
+    },
+    {
+      "group": "GoRules",
+      "name": "连续两次 pass 数子终局与贴目计分",
+      "ok": true
+    },
+    {
+      "group": "CheckersRules",
+      "name": "2~6 人初始化",
+      "ok": true
+    },
+    {
+      "group": "CheckersRules",
+      "name": "单步走法",
+      "ok": true
+    },
+    {
+      "group": "CheckersRules",
+      "name": "DFS 连跳（多跳与路径）",
+      "ok": true
+    },
+    {
+      "group": "CheckersRules",
+      "name": "全部进入对面角获胜",
+      "ok": true
+    },
+    {
+      "group": "MoveRecorder",
+      "name": "追加与截断",
+      "ok": true
+    },
+    {
+      "group": "UndoManager",
+      "name": "配额扣减与重做不返还配额",
+      "ok": true
+    },
+    {
+      "group": "UndoManager",
+      "name": "无限配额与边界",
+      "ok": true
+    },
+    {
+      "group": "ReplayEngine",
+      "name": "游标 seek / prev / next / first / last",
+      "ok": true
+    },
+    {
+      "group": "ReplayEngine",
+      "name": "fork 生成新记录且不修改原记录",
+      "ok": true
+    },
+    {
+      "group": "ReplayEngine",
+      "name": "非法棋谱 isValid=false",
+      "ok": true
+    },
+    {
+      "group": "LanProtocol",
+      "name": "encode / decode 与 create",
+      "ok": true
+    },
+    {
+      "group": "LanMatch E2E",
+      "name": "MemoryTransport 主机-客机加入并各走一步 + 拒绝非法走法",
+      "ok": true
+    },
+    {
+      "group": "LanMatch E2E",
+      "name": "主机拒绝非回合客机 MOVE",
+      "ok": true
+    }
+  ]
+}

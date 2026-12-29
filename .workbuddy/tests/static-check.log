@@ -1,0 +1,296 @@
+PASS [index-file] backup/BackupExtension.ets
+PASS [index-file] core/model/GameMove.ets
+PASS [index-import] core/model/GameMove.ets -> core/model/GameTypes.ets
+PASS [index-file] core/model/GameRecord.ets
+PASS [index-import] core/model/GameRecord.ets -> core/model/GameTypes.ets
+PASS [index-file] core/model/GameState.ets
+PASS [index-import] core/model/GameState.ets -> core/model/GameTypes.ets
+PASS [index-file] core/model/GameTypes.ets
+PASS [index-file] core/net/LanMatch.ets
+PASS [index-import] core/net/LanMatch.ets -> core/model/GameMove.ets
+PASS [index-import] core/net/LanMatch.ets -> core/model/GameState.ets
+PASS [index-import] core/net/LanMatch.ets -> core/model/GameTypes.ets
+PASS [index-import] core/net/LanMatch.ets -> core/net/LanProtocol.ets
+PASS [index-import] core/net/LanMatch.ets -> core/rules/IGameRules.ets
+PASS [index-import] core/net/LanMatch.ets -> core/rules/RuleRegistry.ets
+PASS [index-file] core/net/LanProtocol.ets
+PASS [index-import] core/net/LanProtocol.ets -> core/model/GameTypes.ets
+PASS [index-file] core/record/MoveRecorder.ets
+PASS [index-import] core/record/MoveRecorder.ets -> core/model/GameMove.ets
+PASS [index-import] core/record/MoveRecorder.ets -> core/model/GameTypes.ets
+PASS [index-file] core/record/UndoManager.ets
+PASS [index-import] core/record/UndoManager.ets -> core/model/GameTypes.ets
+PASS [index-file] core/replay/ReplayEngine.ets
+PASS [index-import] core/replay/ReplayEngine.ets -> core/model/GameMove.ets
+PASS [index-import] core/replay/ReplayEngine.ets -> core/model/GameRecord.ets
+PASS [index-import] core/replay/ReplayEngine.ets -> core/model/GameState.ets
+PASS [index-import] core/replay/ReplayEngine.ets -> core/model/GameTypes.ets
+PASS [index-import] core/replay/ReplayEngine.ets -> core/rules/RuleRegistry.ets
+PASS [index-file] core/rules/IGameRules.ets
+PASS [index-import] core/rules/IGameRules.ets -> core/model/GameMove.ets
+PASS [index-import] core/rules/IGameRules.ets -> core/model/GameState.ets
+PASS [index-import] core/rules/IGameRules.ets -> core/model/GameTypes.ets
+PASS [index-import] core/rules/IGameRules.ets -> core/topology/IBoardTopology.ets
+PASS [index-file] core/rules/RuleRegistry.ets
+PASS [index-import] core/rules/RuleRegistry.ets -> core/model/GameState.ets
+PASS [index-import] core/rules/RuleRegistry.ets -> core/model/GameTypes.ets
+PASS [index-import] core/rules/RuleRegistry.ets -> core/rules/IGameRules.ets
+PASS [index-import] core/rules/RuleRegistry.ets -> core/rules/checkers/CheckersRules.ets
+PASS [index-import] core/rules/RuleRegistry.ets -> core/rules/chess/ChessRules.ets
+PASS [index-import] core/rules/RuleRegistry.ets -> core/rules/go/GoRules.ets
+PASS [index-import] core/rules/RuleRegistry.ets -> core/rules/gomoku/GomokuRules.ets
+PASS [index-import] core/rules/RuleRegistry.ets -> core/rules/xiangqi/XiangqiRules.ets
+PASS [index-file] core/rules/checkers/CheckersRules.ets
+PASS [index-import] core/rules/checkers/CheckersRules.ets -> core/model/GameMove.ets
+PASS [index-import] core/rules/checkers/CheckersRules.ets -> core/model/GameState.ets
+PASS [index-import] core/rules/checkers/CheckersRules.ets -> core/model/GameTypes.ets
+PASS [index-import] core/rules/checkers/CheckersRules.ets -> core/rules/IGameRules.ets
+PASS [index-import] core/rules/checkers/CheckersRules.ets -> core/topology/IBoardTopology.ets
+PASS [index-import] core/rules/checkers/CheckersRules.ets -> core/topology/StarTopology.ets
+PASS [index-file] core/rules/chess/ChessRules.ets
+PASS [index-import] core/rules/chess/ChessRules.ets -> core/model/GameMove.ets
+PASS [index-import] core/rules/chess/ChessRules.ets -> core/model/GameState.ets
+PASS [index-import] core/rules/chess/ChessRules.ets -> core/model/GameTypes.ets
+PASS [index-import] core/rules/chess/ChessRules.ets -> core/rules/IGameRules.ets
+PASS [index-import] core/rules/chess/ChessRules.ets -> core/topology/IBoardTopology.ets
+PASS [index-import] core/rules/chess/ChessRules.ets -> core/topology/RectTopology.ets
+PASS [index-file] core/rules/go/GoRules.ets
+PASS [index-import] core/rules/go/GoRules.ets -> core/model/GameMove.ets
+PASS [index-import] core/rules/go/GoRules.ets -> core/model/GameState.ets
+PASS [index-import] core/rules/go/GoRules.ets -> core/model/GameTypes.ets
+PASS [index-import] core/rules/go/GoRules.ets -> core/rules/IGameRules.ets
+PASS [index-import] core/rules/go/GoRules.ets -> core/topology/IBoardTopology.ets
+PASS [index-import] core/rules/go/GoRules.ets -> core/topology/RectTopology.ets
+PASS [index-file] core/rules/gomoku/GomokuRules.ets
+PASS [index-import] core/rules/gomoku/GomokuRules.ets -> core/model/GameMove.ets
+PASS [index-import] core/rules/gomoku/GomokuRules.ets -> core/model/GameState.ets
+PASS [index-import] core/rules/gomoku/GomokuRules.ets -> core/model/GameTypes.ets
+PASS [index-import] core/rules/gomoku/GomokuRules.ets -> core/rules/IGameRules.ets
+PASS [index-import] core/rules/gomoku/GomokuRules.ets -> core/topology/IBoardTopology.ets
+PASS [index-import] core/rules/gomoku/GomokuRules.ets -> core/topology/RectTopology.ets
+PASS [index-file] core/rules/xiangqi/XiangqiRules.ets
+PASS [index-import] core/rules/xiangqi/XiangqiRules.ets -> core/model/GameMove.ets
+PASS [index-import] core/rules/xiangqi/XiangqiRules.ets -> core/model/GameState.ets
+PASS [index-import] core/rules/xiangqi/XiangqiRules.ets -> core/model/GameTypes.ets
+PASS [index-import] core/rules/xiangqi/XiangqiRules.ets -> core/rules/IGameRules.ets
+PASS [index-import] core/rules/xiangqi/XiangqiRules.ets -> core/topology/IBoardTopology.ets
+PASS [index-import] core/rules/xiangqi/XiangqiRules.ets -> core/topology/RectTopology.ets
+PASS [index-file] core/topology/IBoardTopology.ets
+PASS [index-file] core/topology/RectTopology.ets
+PASS [index-import] core/topology/RectTopology.ets -> core/topology/IBoardTopology.ets
+PASS [index-file] core/topology/StarTopology.ets
+PASS [index-import] core/topology/StarTopology.ets -> core/topology/IBoardTopology.ets
+PASS [index-file] data/ArchiveService.ets
+PASS [index-import] data/ArchiveService.ets -> core/model/GameRecord.ets
+PASS [index-import] data/ArchiveService.ets -> core/model/GameTypes.ets
+PASS [index-import] data/ArchiveService.ets -> data/AutoSaveService.ets
+PASS [index-import] data/ArchiveService.ets -> data/RecordRepo.ets
+PASS [index-import] data/ArchiveService.ets -> data/SettingsStore.ets
+PASS [index-import] data/ArchiveService.ets -> viewmodel/GameSessionVM.ets
+PASS [index-file] data/AutoSaveService.ets
+PASS [index-import] data/AutoSaveService.ets -> core/model/GameRecord.ets
+PASS [index-import] data/AutoSaveService.ets -> data/RecordRepo.ets
+PASS [index-file] data/LanTransport.ets
+PASS [index-import] data/LanTransport.ets -> core/net/LanProtocol.ets
+PASS [index-file] data/RecordRepo.ets
+PASS [index-import] data/RecordRepo.ets -> core/model/GameRecord.ets
+PASS [index-file] data/SettingsStore.ets
+PASS [index-file] entryability/EntryAbility.ets
+PASS [index-file] pages/Index.ets
+PASS [index-import] pages/Index.ets -> core/rules/RuleRegistry.ets
+PASS [index-import] pages/Index.ets -> data/ArchiveService.ets
+PASS [index-import] pages/Index.ets -> data/SettingsStore.ets
+PASS [index-import] pages/Index.ets -> view/pages/GamePage.ets
+PASS [index-import] pages/Index.ets -> view/pages/HistoryPage.ets
+PASS [index-import] pages/Index.ets -> view/pages/HomePage.ets
+PASS [index-import] pages/Index.ets -> view/pages/LanPage.ets
+PASS [index-import] pages/Index.ets -> view/pages/SettingsPage.ets
+PASS [index-file] view/board/BoardView.ets
+PASS [index-import] view/board/BoardView.ets -> core/model/GameTypes.ets
+PASS [index-import] view/board/BoardView.ets -> core/rules/gomoku/GomokuRules.ets
+PASS [index-import] view/board/BoardView.ets -> core/topology/IBoardTopology.ets
+PASS [index-import] view/board/BoardView.ets -> viewmodel/GameSessionVM.ets
+PASS [index-file] view/board/MinimapView.ets
+PASS [index-import] view/board/MinimapView.ets -> core/model/GameTypes.ets
+PASS [index-import] view/board/MinimapView.ets -> core/topology/IBoardTopology.ets
+PASS [index-import] view/board/MinimapView.ets -> viewmodel/GameSessionVM.ets
+PASS [index-file] view/pages/GamePage.ets
+PASS [index-import] view/pages/GamePage.ets -> core/model/GameTypes.ets
+PASS [index-import] view/pages/GamePage.ets -> data/ArchiveService.ets
+PASS [index-import] view/pages/GamePage.ets -> view/board/BoardView.ets
+PASS [index-import] view/pages/GamePage.ets -> view/board/MinimapView.ets
+PASS [index-import] view/pages/GamePage.ets -> viewmodel/GameSessionVM.ets
+PASS [index-import] view/pages/GamePage.ets -> viewmodel/SessionCarrier.ets
+PASS [index-file] view/pages/HistoryPage.ets
+PASS [index-import] view/pages/HistoryPage.ets -> core/model/GameRecord.ets
+PASS [index-import] view/pages/HistoryPage.ets -> core/model/GameTypes.ets
+PASS [index-import] view/pages/HistoryPage.ets -> data/ArchiveService.ets
+PASS [index-import] view/pages/HistoryPage.ets -> viewmodel/SessionCarrier.ets
+PASS [index-file] view/pages/HomePage.ets
+PASS [index-import] view/pages/HomePage.ets -> core/model/GameTypes.ets
+PASS [index-import] view/pages/HomePage.ets -> core/rules/RuleRegistry.ets
+PASS [index-import] view/pages/HomePage.ets -> data/SettingsStore.ets
+PASS [index-import] view/pages/HomePage.ets -> viewmodel/GameSessionVM.ets
+PASS [index-import] view/pages/HomePage.ets -> viewmodel/SessionCarrier.ets
+PASS [index-file] view/pages/LanPage.ets
+PASS [index-import] view/pages/LanPage.ets -> core/model/GameTypes.ets
+PASS [index-import] view/pages/LanPage.ets -> core/net/LanProtocol.ets
+PASS [index-import] view/pages/LanPage.ets -> data/LanTransport.ets
+PASS [index-import] view/pages/LanPage.ets -> data/SettingsStore.ets
+PASS [index-import] view/pages/LanPage.ets -> viewmodel/GameSessionVM.ets
+PASS [index-import] view/pages/LanPage.ets -> viewmodel/SessionCarrier.ets
+PASS [index-file] view/pages/SettingsPage.ets
+PASS [index-import] view/pages/SettingsPage.ets -> data/SettingsStore.ets
+PASS [index-file] viewmodel/GameSessionVM.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/model/GameMove.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/model/GameRecord.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/model/GameState.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/model/GameTypes.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/net/LanMatch.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/rules/IGameRules.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/rules/RuleRegistry.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/rules/gomoku/GomokuRules.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> core/topology/IBoardTopology.ets
+PASS [index-import] viewmodel/GameSessionVM.ets -> data/LanTransport.ets
+PASS [index-file] viewmodel/SessionCarrier.ets
+PASS [index-import] viewmodel/SessionCarrier.ets -> viewmodel/GameSessionVM.ets
+PASS [src-import] core/model/GameMove.ets:4 -> ./GameTypes
+PASS [src-import] core/model/GameRecord.ets:4 -> ./GameTypes
+PASS [src-import] core/model/GameState.ets:4 -> ./GameTypes
+PASS [src-import] core/net/LanMatch.ets:12 -> ../rules/IGameRules
+PASS [src-import] core/net/LanMatch.ets:13 -> ../rules/RuleRegistry
+PASS [src-import] core/net/LanMatch.ets:14 -> ../model/GameTypes
+PASS [src-import] core/net/LanMatch.ets:15 -> ../model/GameTypes
+PASS [src-import] core/net/LanMatch.ets:16 -> ../model/GameTypes
+PASS [src-import] core/net/LanMatch.ets:17 -> ../model/GameState
+PASS [src-import] core/net/LanMatch.ets:18 -> ../model/GameMove
+PASS [src-import] core/net/LanMatch.ets:19 -> ./LanProtocol
+PASS [src-import] core/net/LanProtocol.ets:10 -> ../model/GameTypes
+PASS [src-import] core/record/MoveRecorder.ets:6 -> ../model/GameMove
+PASS [src-import] core/record/MoveRecorder.ets:7 -> ../model/GameTypes
+PASS [src-import] core/record/UndoManager.ets:10 -> ../model/GameTypes
+PASS [src-import] core/replay/ReplayEngine.ets:8 -> ../model/GameState
+PASS [src-import] core/replay/ReplayEngine.ets:9 -> ../model/GameRecord
+PASS [src-import] core/replay/ReplayEngine.ets:10 -> ../model/GameMove
+PASS [src-import] core/replay/ReplayEngine.ets:11 -> ../model/GameTypes
+PASS [src-import] core/replay/ReplayEngine.ets:12 -> ../model/GameRecord
+PASS [src-import] core/replay/ReplayEngine.ets:13 -> ../rules/RuleRegistry
+PASS [src-import] core/rules/IGameRules.ets:4 -> ../model/GameState
+PASS [src-import] core/rules/IGameRules.ets:5 -> ../model/GameMove
+PASS [src-import] core/rules/IGameRules.ets:6 -> ../model/GameTypes
+PASS [src-import] core/rules/IGameRules.ets:7 -> ../model/GameTypes
+PASS [src-import] core/rules/IGameRules.ets:8 -> ../topology/IBoardTopology
+PASS [src-import] core/rules/RuleRegistry.ets:4 -> ../model/GameState
+PASS [src-import] core/rules/RuleRegistry.ets:5 -> ../model/GameTypes
+PASS [src-import] core/rules/RuleRegistry.ets:6 -> ./IGameRules
+PASS [src-import] core/rules/RuleRegistry.ets:7 -> ./gomoku/GomokuRules
+PASS [src-import] core/rules/RuleRegistry.ets:8 -> ./xiangqi/XiangqiRules
+PASS [src-import] core/rules/RuleRegistry.ets:9 -> ./chess/ChessRules
+PASS [src-import] core/rules/RuleRegistry.ets:10 -> ./go/GoRules
+PASS [src-import] core/rules/RuleRegistry.ets:11 -> ./checkers/CheckersRules
+PASS [src-import] core/rules/checkers/CheckersRules.ets:14 -> ../../model/GameState
+PASS [src-import] core/rules/checkers/CheckersRules.ets:15 -> ../../model/GameMove
+PASS [src-import] core/rules/checkers/CheckersRules.ets:16 -> ../../model/GameTypes
+PASS [src-import] core/rules/checkers/CheckersRules.ets:17 -> ../../model/GameTypes
+PASS [src-import] core/rules/checkers/CheckersRules.ets:18 -> ../IGameRules
+PASS [src-import] core/rules/checkers/CheckersRules.ets:19 -> ../../topology/IBoardTopology
+PASS [src-import] core/rules/checkers/CheckersRules.ets:20 -> ../../topology/StarTopology
+PASS [src-import] core/rules/chess/ChessRules.ets:19 -> ../../model/GameState
+PASS [src-import] core/rules/chess/ChessRules.ets:20 -> ../../model/GameMove
+PASS [src-import] core/rules/chess/ChessRules.ets:21 -> ../../model/GameTypes
+PASS [src-import] core/rules/chess/ChessRules.ets:22 -> ../../model/GameTypes
+PASS [src-import] core/rules/chess/ChessRules.ets:23 -> ../IGameRules
+PASS [src-import] core/rules/chess/ChessRules.ets:24 -> ../../topology/IBoardTopology
+PASS [src-import] core/rules/chess/ChessRules.ets:25 -> ../../topology/RectTopology
+PASS [src-import] core/rules/go/GoRules.ets:15 -> ../../model/GameState
+PASS [src-import] core/rules/go/GoRules.ets:16 -> ../../model/GameMove
+PASS [src-import] core/rules/go/GoRules.ets:17 -> ../../model/GameTypes
+PASS [src-import] core/rules/go/GoRules.ets:18 -> ../../model/GameTypes
+PASS [src-import] core/rules/go/GoRules.ets:19 -> ../IGameRules
+PASS [src-import] core/rules/go/GoRules.ets:20 -> ../../topology/IBoardTopology
+PASS [src-import] core/rules/go/GoRules.ets:21 -> ../../topology/RectTopology
+PASS [src-import] core/rules/gomoku/GomokuRules.ets:6 -> ../../model/GameState
+PASS [src-import] core/rules/gomoku/GomokuRules.ets:7 -> ../../model/GameMove
+PASS [src-import] core/rules/gomoku/GomokuRules.ets:8 -> ../../model/GameMove
+PASS [src-import] core/rules/gomoku/GomokuRules.ets:9 -> ../../model/GameTypes
+PASS [src-import] core/rules/gomoku/GomokuRules.ets:10 -> ../../model/GameTypes
+PASS [src-import] core/rules/gomoku/GomokuRules.ets:11 -> ../IGameRules
+PASS [src-import] core/rules/gomoku/GomokuRules.ets:12 -> ../../topology/IBoardTopology
+PASS [src-import] core/rules/gomoku/GomokuRules.ets:13 -> ../../topology/RectTopology
+PASS [src-import] core/rules/xiangqi/XiangqiRules.ets:20 -> ../../model/GameState
+PASS [src-import] core/rules/xiangqi/XiangqiRules.ets:21 -> ../../model/GameMove
+PASS [src-import] core/rules/xiangqi/XiangqiRules.ets:22 -> ../../model/GameTypes
+PASS [src-import] core/rules/xiangqi/XiangqiRules.ets:23 -> ../../model/GameTypes
+PASS [src-import] core/rules/xiangqi/XiangqiRules.ets:24 -> ../IGameRules
+PASS [src-import] core/rules/xiangqi/XiangqiRules.ets:25 -> ../../topology/IBoardTopology
+PASS [src-import] core/rules/xiangqi/XiangqiRules.ets:26 -> ../../topology/RectTopology
+PASS [src-import] core/topology/RectTopology.ets:4 -> ./IBoardTopology
+PASS [src-import] core/topology/StarTopology.ets:15 -> ./IBoardTopology
+PASS [src-import] data/ArchiveService.ets:6 -> ./RecordRepo
+PASS [src-import] data/ArchiveService.ets:7 -> ./AutoSaveService
+PASS [src-import] data/ArchiveService.ets:8 -> ../core/model/GameRecord
+PASS [src-import] data/ArchiveService.ets:9 -> ../core/model/GameRecord
+PASS [src-import] data/ArchiveService.ets:10 -> ../viewmodel/GameSessionVM
+PASS [src-import] data/ArchiveService.ets:11 -> ../core/model/GameTypes
+PASS [src-import] data/ArchiveService.ets:12 -> ./SettingsStore
+PASS [src-import] data/AutoSaveService.ets:4 -> ../core/model/GameRecord
+PASS [src-import] data/AutoSaveService.ets:5 -> ./RecordRepo
+PASS [src-import] data/RecordRepo.ets:11 -> ../core/model/GameRecord
+PASS [src-import] pages/Index.ets:5 -> ../view/pages/HomePage
+PASS [src-import] pages/Index.ets:6 -> ../view/pages/GamePage
+PASS [src-import] pages/Index.ets:7 -> ../view/pages/HistoryPage
+PASS [src-import] pages/Index.ets:8 -> ../view/pages/SettingsPage
+PASS [src-import] pages/Index.ets:9 -> ../view/pages/LanPage
+PASS [src-import] pages/Index.ets:10 -> ../core/rules/RuleRegistry
+PASS [src-import] pages/Index.ets:11 -> ../data/SettingsStore
+PASS [src-import] pages/Index.ets:12 -> ../data/ArchiveService
+PASS [src-import] view/board/BoardView.ets:14 -> ../../viewmodel/GameSessionVM
+PASS [src-import] view/board/BoardView.ets:15 -> ../../core/rules/gomoku/GomokuRules
+PASS [src-import] view/board/BoardView.ets:16 -> ../../core/topology/IBoardTopology
+PASS [src-import] view/board/BoardView.ets:17 -> ../../core/model/GameTypes
+PASS [src-import] view/board/MinimapView.ets:14 -> ../../viewmodel/GameSessionVM
+PASS [src-import] view/board/MinimapView.ets:15 -> ../../core/topology/IBoardTopology
+PASS [src-import] view/board/MinimapView.ets:16 -> ../../core/model/GameTypes
+PASS [src-import] view/pages/GamePage.ets:6 -> ../../viewmodel/GameSessionVM
+PASS [src-import] view/pages/GamePage.ets:7 -> ../../viewmodel/SessionCarrier
+PASS [src-import] view/pages/GamePage.ets:8 -> ../board/BoardView
+PASS [src-import] view/pages/GamePage.ets:9 -> ../board/MinimapView
+PASS [src-import] view/pages/GamePage.ets:10 -> ../../core/model/GameTypes
+PASS [src-import] view/pages/GamePage.ets:11 -> ../../data/ArchiveService
+PASS [src-import] view/pages/HistoryPage.ets:6 -> ../../core/model/GameRecord
+PASS [src-import] view/pages/HistoryPage.ets:7 -> ../../core/model/GameTypes
+PASS [src-import] view/pages/HistoryPage.ets:8 -> ../../data/ArchiveService
+PASS [src-import] view/pages/HistoryPage.ets:9 -> ../../viewmodel/SessionCarrier
+PASS [src-import] view/pages/HomePage.ets:8 -> ../../viewmodel/GameSessionVM
+PASS [src-import] view/pages/HomePage.ets:9 -> ../../viewmodel/SessionCarrier
+PASS [src-import] view/pages/HomePage.ets:10 -> ../../core/model/GameTypes
+PASS [src-import] view/pages/HomePage.ets:11 -> ../../core/rules/RuleRegistry
+PASS [src-import] view/pages/HomePage.ets:12 -> ../../data/SettingsStore
+PASS [src-import] view/pages/LanPage.ets:9 -> ../../viewmodel/GameSessionVM
+PASS [src-import] view/pages/LanPage.ets:10 -> ../../viewmodel/SessionCarrier
+PASS [src-import] view/pages/LanPage.ets:11 -> ../../core/model/GameTypes
+PASS [src-import] view/pages/LanPage.ets:12 -> ../../data/SettingsStore
+PASS [src-import] view/pages/LanPage.ets:13 -> ../../data/LanTransport
+PASS [src-import] view/pages/LanPage.ets:14 -> ../../core/net/LanProtocol
+PASS [src-import] view/pages/SettingsPage.ets:5 -> ../../data/SettingsStore
+PASS [src-import] viewmodel/GameSessionVM.ets:6 -> ../core/model/GameState
+PASS [src-import] viewmodel/GameSessionVM.ets:7 -> ../core/model/GameState
+PASS [src-import] viewmodel/GameSessionVM.ets:8 -> ../core/model/GameMove
+PASS [src-import] viewmodel/GameSessionVM.ets:9 -> ../core/model/GameTypes
+PASS [src-import] viewmodel/GameSessionVM.ets:10 -> ../core/model/GameRecord
+PASS [src-import] viewmodel/GameSessionVM.ets:11 -> ../core/rules/IGameRules
+PASS [src-import] viewmodel/GameSessionVM.ets:12 -> ../core/rules/RuleRegistry
+PASS [src-import] viewmodel/GameSessionVM.ets:13 -> ../core/rules/gomoku/GomokuRules
+PASS [src-import] viewmodel/GameSessionVM.ets:14 -> ../core/topology/IBoardTopology
+PASS [src-import] viewmodel/GameSessionVM.ets:15 -> ../data/LanTransport
+PASS [src-import] viewmodel/GameSessionVM.ets:16 -> ../core/net/LanMatch
+PASS [src-import] viewmodel/SessionCarrier.ets:1 -> ./GameSessionVM
+PASS [config] AppScope/app.json5 :: keys=app
+PASS [config] entry/src/main/module.json5 :: keys=module
+PASS [config] entry/src/main/resources/base/profile/main_pages.json :: keys=src
+PASS [config] oh-package.json5 :: keys=modelVersion,description,dependencies,devDependencies
+PASS [config] entry/oh-package.json5 :: keys=name,version,description,main,author,license,dependencies
+PASS [config] build-profile.json5 :: keys=app,modules
+PASS [config] code-linter.json5 :: keys=files,ignore,ruleSet,rules
+
+STATIC SUMMARY: total=294 pass=294 fail=0 (index imports=120, src imports=131, configs=7)

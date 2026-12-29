@@ -8,12 +8,34 @@ import type { MoveRecord } from '../model/GameTypes';
 
 export class MoveRecorder {
   private readonly startedAt: number;
-  private readonly records: MoveRecord[] = [];
+  private records: MoveRecord[] = [];
   private lastMoveWall: number = 0;
 
   constructor(startedAt: number) {
     this.startedAt = startedAt;
     this.lastMoveWall = startedAt;
+  }
+
+  /** 绑定外部（@Observed VM）的 moves 数组，避免双份棋谱副本 */
+  bindRecords(records: MoveRecord[]): void {
+    this.records = records;
+    this.lastMoveWall = this.startedAt;
+  }
+
+  /** 重放存档时追加一条已固化的记录（保留原时间戳与耗时） */
+  pushExisting(record: MoveRecord): void {
+    this.records.push(record);
+    this.lastMoveWall = record.timestamp;
+  }
+
+  /** 撤销后同步计时基线 */
+  syncTimer(): void {
+    const n: number = this.records.length;
+    this.lastMoveWall = n > 0 ? this.records[n - 1].timestamp : this.startedAt;
+  }
+
+  getLastMoveWall(): number {
+    return this.lastMoveWall;
   }
 
   /** 追加一步（side=执子方，notation=记谱文本）。返回新记录并缓存 */

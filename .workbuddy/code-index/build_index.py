@@ -24,18 +24,18 @@ OUT = os.path.dirname(os.path.abspath(__file__))
 ROLES = {
     'entryability/EntryAbility.ets': {
         'layer': '入口', 'role': 'UIAbility 生命周期入口；加载 pages/Index，处理跨设备接续参数',
-        'tags': ['Ability', '启动', '跨设备接续', 'AppStorage', 'loadContent'],
-        'note': 'onContinue 读 lastAutosaveRecord、onCreate/onNewWant 写 continueRecord；两个键目前均未闭环。'
+        'tags': ['Ability', '启动', '跨设备接续', 'AppStorage', 'loadContent', 'onWindowStageRestore'],
+        'note': '已闭环：onContinue 从 ArchiveService.captureActiveJson 序列化当前 GameRecord 并关闭系统页面栈恢复；onCreate/onNewWant 仅 CONTINUATION 写 continueRecord；实现 onWindowStageRestore。'
     },
     'pages/Index.ets': {
-        'layer': '入口', 'role': '@Entry 页面容器：Navigation 路由表 + 启动初始化',
-        'tags': ['路由', 'NavPathStack', 'Navigation', '初始化', 'RuleRegistry'],
-        'note': 'aboutToAppear 中依次调用 RuleRegistry.init / SettingsStore.load / ArchiveService.init；pagesMap 注册 4 个 NavDestination。'
+        'layer': '入口', 'role': '@Entry 页面容器：Navigation 路由表 + 启动初始化 + 接续消费',
+        'tags': ['路由', 'NavPathStack', 'Navigation', '初始化', 'RuleRegistry', 'continueRecord'],
+        'note': 'aboutToAppear 改 async 并 await SettingsStore.load(ctx)，随后消费一次性 continueRecord 恢复 VM 并手动 pushPathByName(GamePage)。'
     },
     'backup/BackupExtension.ets': {
-        'layer': '入口', 'role': '系统云备份扩展：备份/恢复 preferences 与 files/records',
-        'tags': ['云备份', 'BackupExtensionAbility', '恢复', '沙箱'],
-        'note': 'onBackup 按 0_/1_ 前缀扁平化复制到 cacheDir/backup；onRestore 按前缀还原。'
+        'layer': '入口', 'role': '系统云备份扩展：由 backup_config.json 声明范围，框架零拷贝备份/恢复',
+        'tags': ['云备份', 'BackupExtensionAbility', 'BundleVersion', 'backup_config'],
+        'note': '已按官方 Kit 导入改为零拷贝空实现；范围由 resources/base/profile/backup_config.json 声明，不再手工拷贝 cacheDir/backup。'
     },
     'viewmodel/SessionCarrier.ets': {
         'layer': '视图模型', 'role': '跨页面静态传递 GameSessionVM 的兜底载体',
@@ -45,17 +45,17 @@ ROLES = {
     'viewmodel/GameSessionVM.ets': {
         'layer': '视图模型', 'role': '对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排',
         'tags': ['核心VM', 'onTapNode', 'commitMove', 'stateStack', 'undo', 'redo', 'replay', '视口', '联机'],
-        'note': '规则契约的唯一 UI 调用方；自行维护 stateStack/moves/redoStack/replayStates，未复用 core/record 与 core/replay 工具类。'
+        'note': '规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。'
     },
     'core/model/GameTypes.ets': {
-        'layer': '核心模型', 'role': '全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / MoveRecord',
-        'tags': ['枚举', 'MoveFlag', 'GameConfig', 'createDefaultConfig', '类型'],
-        'note': 'createDefaultConfig 默认 15 路、贴目 7.5、先手 0、两人。'
+        'layer': '核心模型', 'role': '全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf',
+        'tags': ['枚举', 'MoveFlag', 'GameConfig', 'createDefaultConfig', 'winStatusOf', '类型'],
+        'note': 'createDefaultConfig 默认 15 路、贴目 7.5、先手 0、两人；winStatusOf 供 VM 与联机双方共用棋种化胜方映射。'
     },
     'core/model/GameState.ets': {
         'layer': '核心模型', 'role': '局面状态模型：BaseGameState + 五个棋种的扩展状态接口',
-        'tags': ['BaseGameState', 'positionHistory', 'GomokuState', 'XiangqiState', 'ChessState', 'GoState', 'CheckersState'],
-        'note': 'board 为长度 = topology.nodeCount 的一维数组，-1 表示空；要求纯函数式 applyMove 返回新状态。'
+        'tags': ['BaseGameState', 'positionHistory', 'GomokuState', 'forbiddenEnabled', 'XiangqiState', 'ChessState', 'GoState', 'CheckersState'],
+        'note': 'board 为长度 = topology.nodeCount 的一维数组，-1 表示空；GomokuState.forbiddenEnabled 随配置进入局面，保证 applyMove 纯函数性。'
     },
     'core/model/GameMove.ets': {
         'layer': '核心模型', 'role': '走法结构与工厂函数 createPlaceMove / createStepMove',
@@ -65,7 +65,7 @@ ROLES = {
     'core/model/GameRecord.ets': {
         'layer': '核心模型', 'role': '可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary',
         'tags': ['棋谱', 'GameRecord', 'MoveSnapshot', 'RecordSummary', 'RECORD_SCHEMA_VERSION'],
-        'note': 'snapshot 字段预留但未写入；当前恢复靠重放 moves。'
+        'note': 'snapshot 字段预留但未写入；当前恢复靠重放 moves；提供 CONTINUE_KEY / serializeContinueRecord / parseContinueRecord 供跨设备接续。'
     },
     'core/topology/IBoardTopology.ets': {
         'layer': '棋盘拓扑', 'role': '棋盘坐标与几何契约：规则层与渲染层的唯一坐标接口',
@@ -94,8 +94,8 @@ ROLES = {
     },
     'core/rules/gomoku/GomokuRules.ets': {
         'layer': '规则引擎', 'role': '五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手',
-        'tags': ['五子棋', 'GomokuRules', 'maxRunLength', '禁手', 'forbiddenEnabledStatic'],
-        'note': '禁手通过进程级静态字段 forbiddenEnabledStatic 由 VM 注入，非完美纯函数。'
+        'tags': ['五子棋', 'GomokuRules', 'maxRunLength', '禁手', 'forbiddenEnabled'],
+        'note': '已移除 forbiddenEnabledStatic；createInitialState 从 config.forbiddenEnabled 初始化 state.forbiddenEnabled，applyMove/isOverlineForbidden 只读 state。'
     },
     'core/rules/xiangqi/XiangqiRules.ets': {
         'layer': '规则引擎', 'role': '中国象棋规则：9×10、七类棋子、蹩马腿/塞象眼/飞将、将杀/困毙/长将/重复局面',
@@ -115,32 +115,32 @@ ROLES = {
     'core/rules/checkers/CheckersRules.ets': {
         'layer': '规则引擎', 'role': '中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜',
         'tags': ['跳棋', 'CheckersRules', 'collectJumps', 'MULTI_JUMP', 'isPlayerFinished', '六人局'],
-        'note': '棋子编码 side*16+1；连跳每个落点均为可选终点；3 人以上 winner 暂记 DRAW。'
+        'note': '棋子编码 side*16+1；连跳每个落点均为可选终点；finishedOrder[0] 0/1/2 映射黑/白/红胜，>=3 保留 DRAW 且 detail 写明获胜玩家与名次。'
     },
     'core/record/MoveRecorder.ets': {
-        'layer': '对局记录', 'role': '走法记录生成器（纯逻辑，当前为独立工具类、VM 未调用）',
-        'tags': ['MoveRecorder', 'append', 'truncateTo', 'elapsedMs'],
-        'note': '记录 index/side/from/to/path/captured/notation/timestamp/elapsedMs。'
+        'layer': '对局记录', 'role': '走法记录生成器（已接入 VM 落子与重放主链路）',
+        'tags': ['MoveRecorder', 'append', 'bindRecords', 'pushExisting', 'truncateTo', 'elapsedMs'],
+        'note': 'bindRecords 绑定 @Observed VM.moves；append 生成 index/side/notation/timestamp/elapsedMs，重放存档用 pushExisting。'
     },
     'core/record/UndoManager.ets': {
-        'layer': '对局记录', 'role': '撤销/重做双栈与配额管理（纯逻辑，当前 VM 未调用）',
-        'tags': ['UndoManager', 'undoStack', 'redoStack', 'canUndo', '配额'],
-        'note': '规则：撤销扣配额，重做不返还；remaining=-1 表示无限。'
+        'layer': '对局记录', 'role': '撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路）',
+        'tags': ['UndoManager', 'bindUndoStack', 'undoStack', 'redoStack', 'canUndo', '配额'],
+        'note': '撤销扣配额，重做不返还；remaining=-1 表示无限；bindUndoStack 共享 vm.moves 消除重复栈。'
     },
     'core/replay/ReplayEngine.ets': {
         'layer': '复盘', 'role': '棋谱复盘引擎：一次性重放缓存全部中间状态，游标 O(1) 跳转与 fork 重下',
-        'tags': ['ReplayEngine', 'buildStates', 'seek', 'fork', '复盘'],
-        'note': '当前 GameSessionVM.enterReplay 使用自身 replayStates，未调用本引擎。'
+        'tags': ['ReplayEngine', 'buildStates', 'getStates', 'seek', 'fork', '复盘'],
+        'note': 'GameSessionVM.enterReplay 构造快照交给本引擎，getStates 供 getDisplayState/小地图使用，游标统一由引擎维护。'
     },
     'core/net/LanProtocol.ets': {
         'layer': '联机协议', 'role': '局域网协议枚举、消息/载荷类型、JSON 编解码与 ILanTransport 接口',
-        'tags': ['LanProtocol', 'LanMessageType', 'ILanTransport', 'HELLO', 'MOVE_ACK', 'SYNC'],
-        'note': '主机权威判定，客机发走法请求等 ACK；消息以 JSON 行（\\n 分隔）传输。'
+        'tags': ['LanProtocol', 'LanMessageType', 'JOIN_REJECT', 'UndoPayload', 'ILanTransport', 'HELLO', 'MOVE_ACK', 'SYNC'],
+        'note': '主机权威判定，客机发走法请求等 ACK；UndoPayload 带 stateJson、GameOverPayload 带棋种化 status；JSON 行（\\n 分隔）传输。'
     },
     'core/net/LanMatch.ets': {
         'layer': '联机会话', 'role': '权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport',
-        'tags': ['LanMatchHost', 'LanMatchClient', 'MemoryTransport', 'applyAndBroadcast', '权威状态', '悔棋', '认输'],
-        'note': '主机校验 isLegal 后 applyMove 并广播 MOVE_ACK；undoOneStep 为空实现，联机悔棋尚未闭环。'
+        'tags': ['LanMatchHost', 'LanMatchClient', 'MemoryTransport', 'applyAndBroadcast', 'stateStack', 'UNDO_ACK', 'JOIN_REJECT', 'winStatusOf'],
+        'note': '主机保留 stateStack 真正回滚并广播权威 stateJson；满员返回 -1 并发 JOIN_REJECT；认输/终局统一 winStatusOf 映射。'
     },
     'data/SettingsStore.ets': {
         'layer': '数据持久化', 'role': '应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化',
@@ -160,12 +160,12 @@ ROLES = {
     'data/ArchiveService.ets': {
         'layer': '数据持久化', 'role': '存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线',
         'tags': ['ArchiveService', 'capture', 'restore', 'saveCurrent', 'scheduleAuto', 'discardCurrent'],
-        'note': 'Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto。'
+        'note': 'Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化。'
     },
     'data/LanTransport.ets': {
         'layer': '联机传输', 'role': '真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道）',
-        'tags': ['LanDiscovery', 'LanTcpTransport', 'LineBuffer', 'UDP', 'TCP', '45678'],
-        'note': 'UDP 端口 45678、每 2s 广播；TCP 以 JSON + \\n 分帧；GameSessionVM.LAN_PORT=45679。'
+        'tags': ['LanDiscovery', 'LanTcpTransport', 'LineBuffer', 'UDP', 'TCP', 'bindSocket', '45678'],
+        'note': '监听先于 await 注册并补 error 日志；UDP 广播尝试 bindSocket 绑定 WLAN，失败降级；仅需 INTERNET + GET_NETWORK_INFO。'
     },
     'view/pages/HomePage.ets': {
         'layer': '界面', 'role': '首页：五棋种卡片列表 + 模式选择弹窗（本地双人 / 局域网）',
@@ -175,7 +175,7 @@ ROLES = {
     'view/pages/GamePage.ets': {
         'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认',
         'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'ExitDialog', 'moreMenuItems', '响应式'],
-        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 固定 1200ms 未读取设置。'
+        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs。'
     },
     'view/pages/HistoryPage.ets': {
         'layer': '界面', 'role': '历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除',
@@ -200,7 +200,7 @@ ROLES = {
     'view/board/MinimapView.ets': {
         'layer': '界面', 'role': '小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动',
         'tags': ['MinimapView', 'locate', 'mapDragStart', 'centerViewportOn', 'clampPos', '视口'],
-        'note': '子手势优先：地图内拖动改视口、地图外拖动移窗口；draw 读 vm.state 而非 getDisplayState。'
+        'note': '子手势优先：地图内拖动改视口、地图外拖动移窗口；draw 改读 vm.getDisplayState()，复盘跟随游标。'
     },
 }
 
@@ -213,8 +213,8 @@ CONCEPTS = [
      'files': ['core/rules/IGameRules.ets', 'core/rules/RuleRegistry.ets', 'core/model/GameTypes.ets']},
     {'name': '坐标与拓扑', 'desc': 'node 编号统一索引 board 数组，IBoardTopology 提供归一化布局、邻接、跳跃、成线与角成员',
      'files': ['core/topology/IBoardTopology.ets', 'core/topology/RectTopology.ets', 'core/topology/StarTopology.ets']},
-    {'name': '撤销/重做/复盘', 'desc': 'VM 内 stateStack/moves/redoStack/replayStates 四栈；撤销扣配额，重做不返还；复盘只读游标',
-     'files': ['viewmodel/GameSessionVM.ets', 'view/pages/GamePage.ets', 'core/record/UndoManager.ets', 'core/replay/ReplayEngine.ets']},
+    {'name': '撤销/重做/复盘', 'desc': 'VM 委托 MoveRecorder/UndoManager/ReplayEngine 维护 moves/配额/重做栈/复盘状态缓存，公开字段保持 @Observed 兼容；撤销扣配额，重做不返还',
+     'files': ['viewmodel/GameSessionVM.ets', 'view/pages/GamePage.ets', 'core/record/MoveRecorder.ets', 'core/record/UndoManager.ets', 'core/replay/ReplayEngine.ets']},
     {'name': '存档与自动保存', 'desc': 'VM.autoSaveHook → ArchiveService.scheduleAuto → AutoSaveService 300ms 防抖 → RecordRepo 写 index.json/records/{id}.json/current.json',
      'files': ['data/ArchiveService.ets', 'data/AutoSaveService.ets', 'data/RecordRepo.ets', 'backup/BackupExtension.ets']},
     {'name': '局域网联机', 'desc': 'LanPage UDP 发现房间 → VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK',
@@ -225,31 +225,45 @@ CONCEPTS = [
      'files': ['data/SettingsStore.ets', 'view/pages/SettingsPage.ets']},
 ]
 
+DEBTS_RESOLVED = [
+    {'title': '跨设备接续未闭环（已修复）', 'where': 'entryability/EntryAbility.ets, pages/Index.ets, data/ArchiveService.ets',
+     'detail': 'module.json5 开启 continuable/launchType=standard；onContinue 序列化当前 GameRecord 并关闭系统页面栈恢复，无对局 REJECT；onCreate/onNewWant 仅 CONTINUATION 写 continueRecord；Index async await 设置后消费并恢复路由；实现 onWindowStageRestore。'},
+    {'title': '核心工具类未被 VM 使用（已修复）', 'where': 'viewmodel/GameSessionVM.ets, core/record/*, core/replay/*',
+     'detail': 'VM 通过 bindRecords/bindUndoStack 与委托 canUndo/undo/redo/enterReplay/replay* 将三个工具类接入真实主链路，保留 moves/stateStack/replayCursor 兼容。'},
+    {'title': '五子棋禁手开关为进程级静态量（已修复）', 'where': 'core/rules/gomoku/GomokuRules.ets, core/model/GameState.ets',
+     'detail': '删除 forbiddenEnabledStatic；config.forbiddenEnabled 初始化 GomokuState.forbiddenEnabled 并随 applyMove 传递，规则层只读 state。'},
+    {'title': '复盘自动播放速度设置未生效（已修复）', 'where': 'view/pages/GamePage.ets',
+     'detail': 'startAutoPlay 读取 SettingsStore.getInstance().get().replaySpeedMs，Index.aboutToAppear 已 await load(ctx)。'},
+    {'title': '联机悔棋为空实现（已修复）', 'where': 'core/net/LanMatch.ets, core/net/LanProtocol.ets',
+     'detail': '主机保留 stateStack，undoOneStep 恢复前局面、清 finished、广播带权威 stateJson 的 UNDO_ACK；handleUndoRequest 仅成功时扣配额，客机解析 stateJson 并 onStateUpdated。'},
+    {'title': '联机座位满员判断失效（已修复）', 'where': 'core/net/LanMatch.ets',
+     'detail': 'allocateSeat 满员返回 -1；HELLO 收到负座位发送 JOIN_REJECT，客户端 onNotice 呈现「房间已满」。'},
+    {'title': '联机认输胜方状态枚举未棋种化（已修复）', 'where': 'core/model/GameTypes.ets, core/net/LanMatch.ets',
+     'detail': '抽公共 winStatusOf(gameType, winner) 供 VM/主机/客机共用；GameOverPayload 带 status，多人跳棋认输按 finishedOrder/未认输座位判定。'},
+    {'title': '小地图复盘不跟随游标（已修复）', 'where': 'view/board/MinimapView.ets',
+     'detail': 'draw() 读取 vm.getDisplayState()，与 BoardView 复盘游标同步。'},
+    {'title': '跳棋 3 人以上胜利用和棋占位（已修复）', 'where': 'core/rules/checkers/CheckersRules.ets',
+     'detail': 'finishedOrder[0] 0/1/2 映射 BLACK_WIN/WHITE_WIN/RED_WIN，>=3 保留 DRAW；getResult.detail 写明获胜玩家与完整名次。'},
+    {'title': '官方备份配置偏差（已修复）', 'where': 'entry/src/main/resources/base/profile/backup_config.json, module.json5, backup/BackupExtension.ets',
+     'detail': '新增 backup_config.json（el2 preferences/files，fullBackupOnly=false）；metadata 改为 $profile:backup_config；Kit 导入 + 零拷贝空实现。'},
+    {'title': 'LanTransport 网络稳健性（已修复）', 'where': 'data/LanTransport.ets',
+     'detail': 'on(message/connect) 先于 await 注册，补 on(error) 日志；UDP 广播尝试 bindSocket 绑定 WLAN 并降级；修正 DISTRIBUTED_DATASYNC 误导注释。'},
+]
+
 DEBTS = [
-    {'title': '跨设备接续未闭环', 'where': 'entryability/EntryAbility.ets:33,18',
-     'detail': 'onContinue 读取 AppStorage 键 lastAutosaveRecord，但全工程无写入点；continueRecord 写入后也无人消费，onContinue 恒返回 MISMATCH。'},
-    {'title': '核心工具类未被 VM 使用', 'where': 'core/record/MoveRecorder.ets, UndoManager.ets, core/replay/ReplayEngine.ets',
-     'detail': '三者均为独立纯逻辑实现；GameSessionVM 自行维护 stateStack/moves/redoStack/replayStates 与撤销配额，存在逻辑重复。'},
-    {'title': '五子棋禁手开关为进程级静态量', 'where': 'core/rules/gomoku/GomokuRules.ets:174-178',
-     'detail': 'forbiddenEnabledStatic 破坏了 applyMove 的纯函数性；同一进程内多局并存或复盘时可能串味。'},
-    {'title': '复盘自动播放速度设置未生效', 'where': 'view/pages/GamePage.ets:115-124',
-     'detail': 'startAutoPlay 硬编码 1200ms，未读取 SettingsStore.replaySpeedMs（设置页可配置 200~5000ms）。'},
-    {'title': '联机悔棋为空实现', 'where': 'core/net/LanMatch.ets:218-223',
-     'detail': 'LanMatchHost.undoOneStep() 直接 return false；handleUndoRequest 仍会递增 undoCount 并广播 UNDO_ACK，客机无法回滚。'},
-    {'title': '联机座位满员判断失效', 'where': 'core/net/LanMatch.ets:148-156',
-     'detail': 'allocateSeat 满员时返回 next（>= playerCount）而非注释约定的 -1，调用方未拦截。'},
-    {'title': '联机认输胜方状态枚举未棋种化', 'where': 'core/net/LanMatch.ets:240-244,374-377',
-     'detail': '固定映射为 BLACK_WIN/WHITE_WIN，中国象棋（RED_WIN）等棋种语义不准。'},
-    {'title': '小地图复盘不跟随游标', 'where': 'view/board/MinimapView.ets:222',
-     'detail': 'draw() 读取 this.vm.state 而非 vm.getDisplayState()，复盘时主棋盘变化但小地图仍显示终局局面。'},
-    {'title': '跳棋 3 人以上胜利用和棋占位', 'where': 'core/rules/checkers/CheckersRules.ets:244-253',
-     'detail': 'finishedOrder 记录名次，但 winner>=2 时状态置为 DRAW，未做多人排名展示。'},
+    {'title': '跨设备接续真机条件与体积上限（剩余风险）', 'where': 'entryability/EntryAbility.ets',
+     'detail': '需同华为账号、WLAN+蓝牙、开启接续；wantParam 超 100KB 返回 REJECT，后续大棋谱需改走 distributedDataObject 并动态申请 DISTRIBUTED_DATASYNC。'},
+    {'title': '多人联机传输与名次展示（剩余风险）', 'where': 'data/LanTransport.ets, view/board/BoardView.ets',
+     'detail': '当前 TCP 实现面向双人对局，3+ 人房间需扩展多连接路由；跳棋多人名次目前体现在结果文案，UI 未做独立排行榜。'},
+    {'title': '网络与复盘体验优化（剩余风险）', 'where': 'data/LanTransport.ets, view/pages/GamePage.ets',
+     'detail': 'UDP 周期广播与 socket 操作仍在 UI 线程，建议后续移入 Worker/taskpool；复盘自动播放中修改速度需重启定时器才生效。'},
 ]
 
 CONFIG_FILES = [
     ('AppScope/app.json5', '应用级配置：bundleName=com.ruoan.wanyifang，版本 1.0.0'),
     ('entry/src/main/module.json5', '模块配置：EntryAbility、BackupExtension、INTERNET/GET_NETWORK_INFO 权限、phone/tablet/2in1'),
     ('entry/src/main/resources/base/profile/main_pages.json', '页面路由表：仅 pages/Index（其余由 Navigation 管理）'),
+    ('entry/src/main/resources/base/profile/backup_config.json', '系统备份范围：el2/base/preferences 与 files，fullBackupOnly=false'),
     ('oh-package.json5', '工程依赖：@ohos/hypium 1.0.19、@ohos/hamock 1.0.0'),
     ('build-profile.json5', 'HarmonyOS 构建配置（API 23 / modelVersion 26.0.1）'),
 ]
@@ -374,6 +388,7 @@ def main():
         'files': files,
         'concepts': CONCEPTS,
         'debts': DEBTS,
+        'resolvedDebts': DEBTS_RESOLVED,
         'configFiles': [{'path': p, 'role': r} for p, r in CONFIG_FILES],
     }
 
@@ -471,9 +486,14 @@ def write_markdown(data):
             syms = ', '.join('`%s`' % s for s in (top[:3] + meth[:5]))
             add('| `%s` | %d | %s | %s |' % (e['path'], e['linesCount'], e['role'], syms))
         add('')
-    add('## 6. 已知技术债 / 待闭环点')
+    add('## 6. 已知技术债 / 剩余风险')
     add('')
     for i, d in enumerate(data['debts'], 1):
+        add('%d. **%s**（`%s`）— %s' % (i, d['title'], d['where'], d['detail']))
+    add('')
+    add('### 已闭环项（原 9 处待闭环点 + 官方配置修正）')
+    add('')
+    for i, d in enumerate(data['resolvedDebts'], 1):
         add('%d. **%s**（`%s`）— %s' % (i, d['title'], d['where'], d['detail']))
     add('')
     add('---')
@@ -731,8 +751,10 @@ function renderDetailByTab(){
       ? `<h1>业务链路与入口</h1><p class="role">按功能域快速定位入口文件与调用顺序</p>` +
         arr.map((c,i)=>`<div class="concept"><h3>${i+1}. ${esc(c.name)}</h3><p>${esc(c.desc)}</p>
           <div>${c.files.map(f=>`<span class="dep" data-open="${esc(f)}">${esc(f)}</span>`).join('')}</div></div>`).join('')
-      : `<h1>已知技术债 / 待闭环点</h1><p class="role">阅读与维护时建议优先关注的缺口</p>` +
-        arr.map(d=>`<div class="debt"><b>${esc(d.title)}</b> <code>${esc(d.where)}</code><p>${esc(d.detail)}</p></div>`).join('');
+      : `<h1>已知技术债 / 剩余风险</h1><p class="role">阅读与维护时建议优先关注的缺口</p>` +
+        arr.map(d=>`<div class="debt"><b>${esc(d.title)}</b> <code>${esc(d.where)}</code><p>${esc(d.detail)}</p></div>`).join('') +
+        `<h2 style="margin-top:24px">已闭环项</h2>` +
+        DATA.resolvedDebts.map(d=>`<div class="debt"><b>${esc(d.title)}</b> <code>${esc(d.where)}</code><p>${esc(d.detail)}</p></div>`).join('');
     return;
   }
   const f = DATA.files.find(x=>x.path===state.selected) || DATA.files[0];

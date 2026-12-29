@@ -8,6 +8,7 @@ import { AutoSaveService } from './AutoSaveService';
 import type { GameRecord, MoveSnapshot, RecordSummary } from '../core/model/GameRecord';
 import { RECORD_SCHEMA_VERSION } from '../core/model/GameRecord';
 import { GameSessionVM } from '../viewmodel/GameSessionVM';
+import { SessionCarrier } from '../viewmodel/SessionCarrier';
 import { GameResult, GameStatus } from '../core/model/GameTypes';
 import { SettingsStore } from './SettingsStore';
 
@@ -134,6 +135,20 @@ export class ArchiveService {
     if (auto !== null) {
       auto.flush();
     }
+  }
+
+  /** 跨设备接续：取当前活动对局的 GameRecord JSON；无活动对局返回空串 */
+  public captureActiveJson(): string {
+    this.flushAuto();
+    const vm: GameSessionVM | null = SessionCarrier.get();
+    let record: GameRecord | null = null;
+    if (vm !== null) {
+      record = this.capture(vm);
+    }
+    if (record === null && this.repo !== null) {
+      record = this.repo.loadCurrent();
+    }
+    return record === null ? '' : JSON.stringify(record);
   }
 
   /** 从存档恢复对局 VM */

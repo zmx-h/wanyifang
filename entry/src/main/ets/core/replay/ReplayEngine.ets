@@ -49,6 +49,11 @@ export class ReplayEngine {
     return this.valid;
   }
 
+  /** 供 VM 复盘显示状态缓存复用（与游标共用同一序列） */
+  getStates(): BaseGameState[] {
+    return this.states;
+  }
+
   getTotal(): number {
     return this.record.moves.length;
   }

@@ -7,12 +7,13 @@
 //        UDP 广播做房间发现（同一 Wi-Fi 下自动发现主机）。
 // 规则引擎零改动：主机侧走 GameRules.applyMove，客机只做 UI。
 
-import { GameType } from '../model/GameTypes';
+import { GameStatus, GameType } from '../model/GameTypes';
 
 
 export enum LanMessageType {
   HELLO = 'hello',          // 客机 -> 主机：加入请求（昵称、协议版本）
   WELCOME = 'welcome',      // 主机 -> 客机：分配座位、对局配置
+  JOIN_REJECT = 'join_reject', // 主机 -> 客机：满员等加入拒绝提示
   READY = 'ready',          // 双方准备
   MOVE = 'move',            // 走法请求（from/to/path/promotion）
   MOVE_ACK = 'move_ack',    // 主机确认 + 广播权威走法 + 最新状态
@@ -69,6 +70,8 @@ export interface RejectPayload {
 }
 
 export interface UndoPayload {
+  /** 悔棋回滚后的权威状态 JSON（BaseGameState 序列化） */
+  stateJson: string;
 }
 
 export interface ResignPayload {
@@ -80,6 +83,8 @@ export interface GameOverPayload {
   reason: string;
   detail: string;
   stateJson: string;
+  /** 按棋种映射的终局状态（缺省时客机按 winStatusOf 兜底） */
+  status?: GameStatus;
 }
 
 export interface ReadyPayload {

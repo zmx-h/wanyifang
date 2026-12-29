@@ -1,0 +1,61 @@
+PASS [RectTopology] 9x10 nodeCount / toNode / getRow / getCol
+PASS [RectTopology] 15x15 nodeCount / 坐标往返 / 越界
+PASS [RectTopology] 9x10 getLines 数量与合法性
+PASS [RectTopology] 15x15 getLines 数量与缓存一致性
+PASS [RectTopology] getLayout 归一化与 getAllLayouts
+PASS [RectTopology] getNeighbors 与 getJumpTarget/isInCorner 默认行为
+PASS [StarTopology] 121 节点与 6 角各 10 格
+PASS [StarTopology] getNeighbors 六方向邻接对称
+PASS [StarTopology] getJumpTarget 跳点为对称点且非法输入返回 -1
+PASS [StarTopology] 等比缩放布局（邻接距离一致且居中）
+PASS [GomokuRules] 初始局面与合法落子
+PASS [GomokuRules] 连五判胜与记谱
+PASS [GomokuRules] 黑棋长连禁手开/关
+PASS [GomokuRules] 棋盘填满和棋
+PASS [XiangqiRules] 90 节点初始摆子与开局合法走法数
+PASS [XiangqiRules] 车/炮/兵走法合法性
+PASS [XiangqiRules] 蹩马腿
+PASS [XiangqiRules] 飞将（将帅照面）非法
+PASS [XiangqiRules] 将杀判定
+PASS [XiangqiRules] 困毙判负（中国象棋）
+PASS [XiangqiRules] 长将判负
+PASS [XiangqiRules] 三次重复局面判和
+PASS [ChessRules] 64 节点初始摆子与 20 个开局走法
+PASS [ChessRules] 王车易位（短/长）与非法易位
+PASS [ChessRules] 吃过路兵
+PASS [ChessRules] 兵升变四选一
+PASS [ChessRules] 将杀（愚人杀）
+PASS [ChessRules] 逼和
+PASS [ChessRules] 子力不足判和
+PASS [GoRules] 初始局面与配置校验
+PASS [GoRules] 提子（单子与整块）
+PASS [GoRules] 自杀禁着
+PASS [GoRules] 简单打劫 koPoint
+PASS [GoRules] 连续两次 pass 数子终局与贴目计分
+PASS [CheckersRules] 2~6 人初始化
+PASS [CheckersRules] 单步走法
+PASS [CheckersRules] DFS 连跳（多跳与路径）
+PASS [CheckersRules] 全部进入对面角获胜
+PASS [MoveRecorder] 追加与截断
+PASS [UndoManager] 配额扣减与重做不返还配额
+PASS [UndoManager] 无限配额与边界
+PASS [ReplayEngine] 游标 seek / prev / next / first / last
+PASS [ReplayEngine] fork 生成新记录且不修改原记录
+PASS [ReplayEngine] 非法棋谱 isValid=false
+PASS [LanProtocol] encode / decode 与 create
+PASS [LanMatch E2E] MemoryTransport 主机-客机加入并各走一步 + 拒绝非法走法
+PASS [LanMatch E2E] 主机拒绝非回合客机 MOVE
+
+CORE SUMMARY: total=47 pass=47 fail=0
+  RectTopology: 6/6 (fail=0)
+  StarTopology: 4/4 (fail=0)
+  GomokuRules: 4/4 (fail=0)
+  XiangqiRules: 8/8 (fail=0)
+  ChessRules: 7/7 (fail=0)
+  GoRules: 5/5 (fail=0)
+  CheckersRules: 4/4 (fail=0)
+  MoveRecorder: 1/1 (fail=0)
+  UndoManager: 2/2 (fail=0)
+  ReplayEngine: 3/3 (fail=0)
+  LanProtocol: 1/1 (fail=0)
+  LanMatch E2E: 2/2 (fail=0)

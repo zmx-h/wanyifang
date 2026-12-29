@@ -4,8 +4,8 @@
   "root": "entry/src/main/ets",
   "stats": {
     "files": 36,
-    "lines": 9557,
-    "symbols": 598,
+    "lines": 9885,
+    "symbols": 623,
     "layers": 12
   },
   "layers": [
@@ -26,36 +26,46 @@
     {
       "path": "backup/BackupExtension.ets",
       "layer": "入口",
-      "role": "系统云备份扩展：备份/恢复 preferences 与 files/records",
+      "role": "系统云备份扩展：由 backup_config.json 声明范围，框架零拷贝备份/恢复",
       "tags": [
         "云备份",
         "BackupExtensionAbility",
-        "恢复",
-        "沙箱"
+        "BundleVersion",
+        "backup_config"
       ],
-      "note": "onBackup 按 0_/1_ 前缀扁平化复制到 cacheDir/backup；onRestore 按前缀还原。",
-      "linesCount": 65,
+      "note": "已按官方 Kit 导入改为零拷贝空实现；范围由 resources/base/profile/backup_config.json 声明，不再手工拷贝 cacheDir/backup。",
+      "linesCount": 34,
       "symbols": [
+        {
+          "name": "DOMAIN",
+          "kind": "const",
+          "line": 21
+        },
+        {
+          "name": "TAG",
+          "kind": "const",
+          "line": 22
+        },
         {
           "name": "BackupExtension",
           "kind": "class",
-          "line": 20
+          "line": 24
         },
         {
           "name": "onBackup",
           "kind": "method",
-          "line": 22
+          "line": 26
         },
         {
           "name": "onRestore",
           "kind": "method",
-          "line": 47
+          "line": 31
         }
       ],
       "imports": [],
       "usedBy": [],
       "lines": [
-        "// [API 23+] 云备份扩展（G3）：系统云空间自动备份/恢复设置与对局数据",
+        "// [API 23+] 系统备份扩展（G3）：由 backup_config.json 声明范围，框架自动零拷贝备份/恢复",
         "// 位置：entry/src/main/ets/backup/BackupExtension.ets",
         "// 注册：module.json5 中声明：",
         "//   \"extensionAbilities\": [{",
@@ -65,59 +75,28 @@
         "//     \"exported\": false,",
         "//     \"metadata\": [{",
         "//       \"name\": \"ohos.extension.backup\",",
-        "//       \"value\": \"backupRestore\"",
+        "//       \"resource\": \"$profile:backup_config\"",
         "//     }]",
         "//   }]",
-        "// 备份范围（module.json5 backupExtension 配置）：",
-        "//   preferences/（设置）+ files/records/（对局棋谱）",
+        "// 备份范围（resources/base/profile/backup_config.json）：",
+        "//   data/storage/el2/base/preferences/（设置）+ data/storage/el2/base/files/（含 records/ 棋谱）",
+        "// fullBackupOnly=false：恢复时直接覆盖沙箱原路径，无需在回调中手工拷贝。",
         "",
-        "import BackupExtensionAbility from '@ohos.application.BackupExtensionAbility';",
-        "import fileFs from '@ohos.file.fs';",
+        "import { BackupExtensionAbility, BundleVersion } from '@kit.CoreFileKit';",
+        "import { hilog } from '@kit.PerformanceAnalysisKit';",
+        "",
+        "const DOMAIN: number = 0x0001;",
+        "const TAG: string = 'BackupExtension';",
         "",
         "export default class BackupExtension extends BackupExtensionAbility {",
-        "  /** 系统备份：把应用沙箱内数据复制到备份目录 */",
+        "  /** 备份准备阶段：范围由 backup_config.json 声明，空实现由框架自动完成 */",
         "  async onBackup(): Promise<void> {",
-        "    const srcDirs: string[] = [",
-        "      this.context.preferencesDir,",
-        "      `${this.context.filesDir}/records`",
-        "    ];",
-        "    const backupDir: string = `${this.context.cacheDir}/backup`;",
-        "    if (!fileFs.accessSync(backupDir)) {",
-        "      fileFs.mkdirSync(backupDir, true);",
-        "    }",
-        "    for (let i: number = 0; i < srcDirs.length; i++) {",
-        "      const src: string = srcDirs[i];",
-        "      if (!fileFs.accessSync(src)) {",
-        "        continue;",
-        "      }",
-        "      const names: string[] = fileFs.listFileSync(src);",
-        "      for (let j: number = 0; j < names.length; j++) {",
-        "        const srcFile: string = `${src}/${names[j]}`;",
-        "        if (fileFs.statSync(srcFile).isFile()) {",
-        "          fileFs.copyFileSync(srcFile, `${backupDir}/${i}_${names[j]}`);",
-        "        }",
-        "      }",
-        "    }",
+        "    hilog.info(DOMAIN, TAG, 'onBackup: delegated to backup_config.json');",
         "  }",
         "",
-        "  /** 系统恢复：把备份目录数据写回应用沙箱 */",
-        "  async onRestore(): Promise<void> {",
-        "    const backupDir: string = `${this.context.cacheDir}/backup`;",
-        "    if (!fileFs.accessSync(backupDir)) {",
-        "      return;",
-        "    }",
-        "    const names: string[] = fileFs.listFileSync(backupDir);",
-        "    for (let j: number = 0; j < names.length; j++) {",
-        "      const name: string = names[j];",
-        "      const prefix: string = name.split('_')[0];",
-        "      const realName: string = name.slice(name.indexOf('_') + 1);",
-        "      const dstDir: string = prefix === '0' ? this.context.preferencesDir",
-        "        : `${this.context.filesDir}/records`;",
-        "      if (!fileFs.accessSync(dstDir)) {",
-        "        fileFs.mkdirSync(dstDir, true);",
-        "      }",
-        "      fileFs.copyFileSync(`${backupDir}/${name}`, `${dstDir}/${realName}`);",
-        "    }",
+        "  /** 恢复完成阶段：fullBackupOnly=false 已直接还原到沙箱，空实现 */",
+        "  async onRestore(bundleVersion: BundleVersion): Promise<void> {",
+        "    hilog.info(DOMAIN, TAG, 'onRestore: bundleVersion=%{public}s', bundleVersion.name);",
         "  }",
         "}"
       ]
@@ -224,8 +203,8 @@
         "RecordSummary",
         "RECORD_SCHEMA_VERSION"
       ],
-      "note": "snapshot 字段预留但未写入；当前恢复靠重放 moves。",
-      "linesCount": 52,
+      "note": "snapshot 字段预留但未写入；当前恢复靠重放 moves；提供 CONTINUE_KEY / serializeContinueRecord / parseContinueRecord 供跨设备接续。",
+      "linesCount": 88,
       "symbols": [
         {
           "name": "MoveSnapshot",
@@ -243,9 +222,29 @@
           "line": 37
         },
         {
+          "name": "CONTINUE_KEY",
+          "kind": "const",
+          "line": 39
+        },
+        {
+          "name": "CONTINUE_MAX_BYTES",
+          "kind": "const",
+          "line": 41
+        },
+        {
+          "name": "serializeContinueRecord",
+          "kind": "function",
+          "line": 44
+        },
+        {
+          "name": "parseContinueRecord",
+          "kind": "function",
+          "line": 50
+        },
+        {
           "name": "RecordSummary",
           "kind": "interface",
-          "line": 40
+          "line": 76
         }
       ],
       "imports": [
@@ -256,6 +255,8 @@
         "data/ArchiveService.ets",
         "data/AutoSaveService.ets",
         "data/RecordRepo.ets",
+        "entryability/EntryAbility.ets",
+        "pages/Index.ets",
         "view/pages/HistoryPage.ets",
         "viewmodel/GameSessionVM.ets"
       ],
@@ -297,6 +298,42 @@
         "}",
         "",
         "export const RECORD_SCHEMA_VERSION: number = 1;",
+        "/** 跨设备接续 wantParam 自定义键（避开 version/targetDevice/sessionId 等系统键） */",
+        "export const CONTINUE_KEY: string = 'boardgames_continue_record';",
+        "/** wantParam 建议上限 100KB；超限返回空串，需改走分布式数据对象 */",
+        "export const CONTINUE_MAX_BYTES: number = 100 * 1024;",
+        "",
+        "/** 序列化当前对局用于接续；超限返回空串 */",
+        "export function serializeContinueRecord(record: GameRecord): string {",
+        "  const json: string = JSON.stringify(record);",
+        "  return json.length < CONTINUE_MAX_BYTES ? json : '';",
+        "}",
+        "",
+        "/** 解析并校验对端传入的接续记录，坏包返回 null */",
+        "export function parseContinueRecord(json: string): GameRecord | null {",
+        "  if (json.length === 0 || json.length >= CONTINUE_MAX_BYTES) {",
+        "    return null;",
+        "  }",
+        "  try {",
+        "    const parsed: GameRecord = JSON.parse(json) as GameRecord;",
+        "    if (parsed === null || typeof parsed !== 'object') {",
+        "      return null;",
+        "    }",
+        "    if (parsed.schemaVersion !== RECORD_SCHEMA_VERSION || typeof parsed.status !== 'string') {",
+        "      return null;",
+        "    }",
+        "    if (parsed.config === null || typeof parsed.config !== 'object'",
+        "      || typeof parsed.config.gameType !== 'string' || parsed.config.gameType.length === 0) {",
+        "      return null;",
+        "    }",
+        "    if (!Array.isArray(parsed.moves)) {",
+        "      return null;",
+        "    }",
+        "    return parsed;",
+        "  } catch (e) {",
+        "    return null;",
+        "  }",
+        "}",
         "",
         "/** 从记录派生展示信息（列表用） */",
         "export interface RecordSummary {",
@@ -322,13 +359,14 @@
         "BaseGameState",
         "positionHistory",
         "GomokuState",
+        "forbiddenEnabled",
         "XiangqiState",
         "ChessState",
         "GoState",
         "CheckersState"
       ],
-      "note": "board 为长度 = topology.nodeCount 的一维数组，-1 表示空；要求纯函数式 applyMove 返回新状态。",
-      "linesCount": 57,
+      "note": "board 为长度 = topology.nodeCount 的一维数组，-1 表示空；GomokuState.forbiddenEnabled 随配置进入局面，保证 applyMove 纯函数性。",
+      "linesCount": 59,
       "symbols": [
         {
           "name": "BaseGameState",
@@ -343,22 +381,22 @@
         {
           "name": "XiangqiState",
           "kind": "interface",
-          "line": 26
+          "line": 28
         },
         {
           "name": "ChessState",
           "kind": "interface",
-          "line": 37
+          "line": 39
         },
         {
           "name": "GoState",
           "kind": "interface",
-          "line": 43
+          "line": 45
         },
         {
           "name": "CheckersState",
           "kind": "interface",
-          "line": 52
+          "line": 54
         }
       ],
       "imports": [
@@ -398,6 +436,8 @@
         "export interface GomokuState extends BaseGameState {",
         "  lastMoveNode: number;",
         "  stoneCount: number;",
+        "  /** basic 长连禁手开关（随开局配置进入局面，保证 applyMove 纯函数性） */",
+        "  forbiddenEnabled: boolean;",
         "}",
         "",
         "// ---- 以下棋种状态在 M3~M6 中使用，此处先占位定义 ----",
@@ -439,16 +479,17 @@
     {
       "path": "core/model/GameTypes.ets",
       "layer": "核心模型",
-      "role": "全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / MoveRecord",
+      "role": "全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf",
       "tags": [
         "枚举",
         "MoveFlag",
         "GameConfig",
         "createDefaultConfig",
+        "winStatusOf",
         "类型"
       ],
-      "note": "createDefaultConfig 默认 15 路、贴目 7.5、先手 0、两人。",
-      "linesCount": 80,
+      "note": "createDefaultConfig 默认 15 路、贴目 7.5、先手 0、两人；winStatusOf 供 VM 与联机双方共用棋种化胜方映射。",
+      "linesCount": 104,
       "symbols": [
         {
           "name": "GameType",
@@ -489,6 +530,11 @@
           "name": "createDefaultConfig",
           "kind": "function",
           "line": 69
+        },
+        {
+          "name": "winStatusOf",
+          "kind": "function",
+          "line": 83
         }
       ],
       "imports": [],
@@ -597,6 +643,30 @@
         "    playerCount: 2",
         "  };",
         "  return config;",
+        "}",
+        "",
+        "/** 胜方座位 -> GameStatus 统一映射（VM / 联机主机 / 联机客机共用） */",
+        "export function winStatusOf(gameType: GameType, winner: number): GameStatus {",
+        "  if (gameType === GameType.XIANGQI) {",
+        "    return winner === 0 ? GameStatus.RED_WIN : GameStatus.BLACK_WIN;",
+        "  }",
+        "  if (gameType === GameType.CHESS) {",
+        "    return winner === 0 ? GameStatus.WHITE_WIN : GameStatus.BLACK_WIN;",
+        "  }",
+        "  if (gameType === GameType.GOMOKU || gameType === GameType.GO) {",
+        "    return winner === 0 ? GameStatus.BLACK_WIN : GameStatus.WHITE_WIN;",
+        "  }",
+        "  // 跳棋多人：前三名分别对应黑/白/红胜，其余按和棋（detail 写明名次）",
+        "  if (winner === 0) {",
+        "    return GameStatus.BLACK_WIN;",
+        "  }",
+        "  if (winner === 1) {",
+        "    return GameStatus.WHITE_WIN;",
+        "  }",
+        "  if (winner === 2) {",
+        "    return GameStatus.RED_WIN;",
+        "  }",
+        "  return GameStatus.DRAW;",
         "}"
       ]
     },
@@ -609,202 +679,213 @@
         "LanMatchClient",
         "MemoryTransport",
         "applyAndBroadcast",
-        "权威状态",
-        "悔棋",
-        "认输"
+        "stateStack",
+        "UNDO_ACK",
+        "JOIN_REJECT",
+        "winStatusOf"
       ],
-      "note": "主机校验 isLegal 后 applyMove 并广播 MOVE_ACK；undoOneStep 为空实现，联机悔棋尚未闭环。",
-      "linesCount": 485,
+      "note": "主机保留 stateStack 真正回滚并广播权威 stateJson；满员返回 -1 并发 JOIN_REJECT；认输/终局统一 winStatusOf 映射。",
+      "linesCount": 533,
       "symbols": [
         {
           "name": "LanMatchEvents",
           "kind": "interface",
-          "line": 26
+          "line": 25
+        },
+        {
+          "name": "MultiPlayerState",
+          "kind": "interface",
+          "line": 37
         },
         {
           "name": "LanMatchHost",
           "kind": "class",
-          "line": 39
+          "line": 43
         },
         {
           "name": "localMove",
           "kind": "method",
-          "line": 69
+          "line": 75
         },
         {
           "name": "localUndo",
           "kind": "method",
-          "line": 81
+          "line": 87
         },
         {
           "name": "handleMessage",
           "kind": "method",
-          "line": 88
+          "line": 91
         },
         {
           "name": "allocateSeat",
           "kind": "method",
-          "line": 148
+          "line": 154
         },
         {
           "name": "sendTo",
           "kind": "method",
-          "line": 158
+          "line": 164
         },
         {
           "name": "broadcast",
           "kind": "method",
-          "line": 163
+          "line": 169
         },
         {
           "name": "rejectMove",
           "kind": "method",
-          "line": 168
+          "line": 174
         },
         {
           "name": "applyAndBroadcast",
           "kind": "method",
-          "line": 174
+          "line": 180
         },
         {
           "name": "handleUndoRequest",
           "kind": "method",
-          "line": 204
+          "line": 212
         },
         {
           "name": "undoOneStep",
           "kind": "method",
-          "line": 218
+          "line": 229
         },
         {
           "name": "undoReject",
           "kind": "method",
-          "line": 225
+          "line": 242
         },
         {
           "name": "handleResign",
           "kind": "method",
-          "line": 230
+          "line": 247
+        },
+        {
+          "name": "checkersWinnerAfterResign",
+          "kind": "method",
+          "line": 271
         },
         {
           "name": "sendSync",
           "kind": "method",
-          "line": 247
+          "line": 284
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 255
+          "line": 292
         },
         {
           "name": "LanMatchClient",
           "kind": "class",
-          "line": 262
+          "line": 299
         },
         {
           "name": "constructor",
           "kind": "method",
-          "line": 275
+          "line": 312
         },
         {
           "name": "join",
           "kind": "method",
-          "line": 286
+          "line": 323
         },
         {
           "name": "sendMove",
           "kind": "method",
-          "line": 295
+          "line": 332
         },
         {
           "name": "isMyTurn",
           "kind": "method",
-          "line": 311
+          "line": 348
         },
         {
           "name": "requestUndo",
           "kind": "method",
-          "line": 318
+          "line": 355
         },
         {
           "name": "resign",
           "kind": "method",
-          "line": 326
+          "line": 363
         },
         {
           "name": "syncNeeded",
           "kind": "method",
-          "line": 335
+          "line": 372
         },
         {
           "name": "handleMessage",
           "kind": "method",
-          "line": 339
+          "line": 376
         },
         {
           "name": "setupRules",
           "kind": "method",
-          "line": 399
+          "line": 447
         },
         {
           "name": "applyStateJson",
           "kind": "method",
-          "line": 408
+          "line": 456
         },
         {
           "name": "getState",
           "kind": "method",
-          "line": 413
+          "line": 461
         },
         {
           "name": "getMySeat",
           "kind": "method",
-          "line": 417
+          "line": 465
         },
         {
           "name": "generateMoves",
           "kind": "method",
-          "line": 422
+          "line": 470
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 436
+          "line": 484
         },
         {
           "name": "MemoryTransport",
           "kind": "class",
-          "line": 443
+          "line": 491
         },
         {
           "name": "pair",
           "kind": "method",
-          "line": 449
+          "line": 497
         },
         {
           "name": "startHost",
           "kind": "method",
-          "line": 458
+          "line": 506
         },
         {
           "name": "join",
           "kind": "method",
-          "line": 462
+          "line": 510
         },
         {
           "name": "send",
           "kind": "method",
-          "line": 466
+          "line": 514
         },
         {
           "name": "broadcast",
           "kind": "method",
-          "line": 473
+          "line": 521
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 481
+          "line": 529
         }
       ],
       "imports": [
@@ -832,15 +913,14 @@
         "",
         "import type { GameRules } from '../rules/IGameRules';",
         "import { RuleRegistry } from '../rules/RuleRegistry';",
-        "import { GameStatus } from '../model/GameTypes';",
-        "import { GameType } from '../model/GameTypes';",
+        "import { GameStatus, GameType, winStatusOf } from '../model/GameTypes';",
         "import type { GameConfig, GameResult } from '../model/GameTypes';",
         "import type { BaseGameState } from '../model/GameState';",
         "import type { GameMove } from '../model/GameMove';",
         "import { LanMessageType, LanProtocol } from './LanProtocol';",
         "import type {",
         "  LanMessage, ILanTransport, SyncPayload, HelloPayload, MoveAckPayload, MovePayload,",
-        "  WelcomePayload, RejectPayload, GameOverPayload, ChatPayload",
+        "  WelcomePayload, RejectPayload, UndoPayload, GameOverPayload, ChatPayload",
         "} from './LanProtocol';",
         "",
         "/** 会话事件回调 */",
@@ -855,6 +935,11 @@
         "  onNotice: (text: string) => void;",
         "}",
         "",
+        "/** 多人棋种（跳棋）状态中的完赛名次扩展 */",
+        "interface MultiPlayerState extends BaseGameState {",
+        "  finishedOrder: number[];",
+        "}",
+        "",
         "// ================= 主机 =================",
         "",
         "export class LanMatchHost {",
@@ -862,6 +947,8 @@
         "  private config: GameConfig;",
         "  private rules: GameRules<BaseGameState>;",
         "  private state: BaseGameState;",
+        "  private stateStack: BaseGameState[] = [];",
+        "  private resignedSeats: number[] = [];",
         "  private transport: ILanTransport;",
         "  private events: LanMatchEvents;",
         "  private seq: number = 0;",
@@ -898,11 +985,8 @@
         "    return this.applyAndBroadcast(0, move);",
         "  }",
         "",
-        "  /** 主机本地撤一步 */",
+        "  /** 主机本地撤一步（回滚权威状态并清除终局标志） */",
         "  localUndo(): boolean {",
-        "    if (this.finished) {",
-        "      return false;",
-        "    }",
         "    return this.undoOneStep();",
         "  }",
         "",
@@ -915,6 +999,9 @@
         "        }",
         "        const seat: number = this.allocateSeat();",
         "        if (seat < 0) {",
+        "          const reject: RejectPayload = { reason: '房间已满' };",
+        "          this.sendTo(fromSeat, LanMessageType.JOIN_REJECT, JSON.stringify(reject));",
+        "          this.events.onNotice('房间已满，拒绝加入');",
         "          return;",
         "        }",
         "        const welcome: WelcomePayload = {",
@@ -967,10 +1054,10 @@
         "  }",
         "",
         "  private allocateSeat(): number {",
-        "    // 双人：seat 1；多人（跳棋）按序递增",
+        "    // 双人：seat 1；多人（跳棋）按序递增；满员返回 -1",
         "    const next: number = this.guestSeats.length + 1;",
         "    if (next >= this.config.playerCount) {",
-        "      return next; // 满员则拒绝（seat >= playerCount 视为拒绝）",
+        "      return -1;",
         "    }",
         "    this.guestSeats.push(next);",
         "    return next;",
@@ -1000,6 +1087,7 @@
         "      this.rejectMove(moverSeat, '走法执行失败');",
         "      return false;",
         "    }",
+        "    this.stateStack.push(this.state); // 保存走法前局面，供悔棋真正回滚",
         "    this.state = next;",
         "    const ack: MoveAckPayload = {",
         "      move: { from: move.from, to: move.to, path: move.path, promotion: move.promotion },",
@@ -1014,7 +1102,8 @@
         "      this.finished = true;",
         "      const overMsg: GameOverPayload = {",
         "        winner: result.winner, reason: result.reason, detail: result.detail,",
-        "        stateJson: JSON.stringify(this.state)",
+        "        stateJson: JSON.stringify(this.state),",
+        "        status: winStatusOf(this.config.gameType, result.winner)",
         "      };",
         "      this.broadcast(LanMessageType.GAME_OVER, JSON.stringify(overMsg));",
         "      this.events.onGameOver(result);",
@@ -1031,16 +1120,25 @@
         "      this.undoReject('悔棋次数已达上限');",
         "      return;",
         "    }",
+        "    if (!this.undoOneStep()) {",
+        "      this.undoReject('没有可悔的棋');",
+        "      return;",
+        "    }",
         "    this.undoCount++;",
-        "    this.undoOneStep();",
-        "    this.broadcast(LanMessageType.UNDO_ACK, '{}');",
         "  }",
         "",
+        "  /** 真正回滚一步：恢复走法前局面、清除终局、广播权威 stateJson */",
         "  private undoOneStep(): boolean {",
-        "    if (this.state === null) {",
+        "    const prev: BaseGameState | undefined = this.stateStack.pop();",
+        "    if (prev === undefined) {",
         "      return false;",
         "    }",
-        "    return false;",
+        "    this.state = prev;",
+        "    this.finished = false;",
+        "    const ack: UndoPayload = { stateJson: JSON.stringify(this.state) };",
+        "    this.broadcast(LanMessageType.UNDO_ACK, JSON.stringify(ack));",
+        "    this.events.onStateUpdated(this.state, -1);",
+        "    return true;",
         "  }",
         "",
         "  private undoReject(reason: string): void {",
@@ -1053,16 +1151,36 @@
         "      return;",
         "    }",
         "    this.finished = true;",
-        "    const winner: number = 1 - seat;",
+        "    this.resignedSeats.push(seat);",
+        "    let winner: number = 1 - seat;",
+        "    if (this.config.gameType === GameType.CHINESE_CHECKERS && this.config.playerCount > 2) {",
+        "      winner = this.checkersWinnerAfterResign();",
+        "    }",
         "    const detail: string = `座位 ${seat} 认输`;",
-        "    this.broadcast(LanMessageType.GAME_OVER, JSON.stringify({",
-        "      winner: winner, reason: 'resign', detail: detail, stateJson: JSON.stringify(this.state)",
-        "    }));",
+        "    const status: GameStatus = winStatusOf(this.config.gameType, winner);",
+        "    const over: GameOverPayload = {",
+        "      winner: winner, reason: 'resign', detail: detail,",
+        "      stateJson: JSON.stringify(this.state), status: status",
+        "    };",
+        "    this.broadcast(LanMessageType.GAME_OVER, JSON.stringify(over));",
         "    const result: GameResult = {",
-        "      status: winner === 0 ? GameStatus.BLACK_WIN : GameStatus.WHITE_WIN,",
-        "      winner: winner, reason: 'resign', detail: detail",
+        "      status: status, winner: winner, reason: 'resign', detail: detail",
         "    };",
         "    this.events.onGameOver(result);",
+        "  }",
+        "",
+        "  /** 多人跳棋认输：先看已完赛名次，否则取最后未认输的座位 */",
+        "  private checkersWinnerAfterResign(): number {",
+        "    const multi: MultiPlayerState = this.state as MultiPlayerState;",
+        "    if (Array.isArray(multi.finishedOrder) && multi.finishedOrder.length > 0) {",
+        "      return multi.finishedOrder[0];",
+        "    }",
+        "    for (let s: number = 0; s < this.config.playerCount; s++) {",
+        "      if (!this.resignedSeats.includes(s)) {",
+        "        return s;",
+        "      }",
+        "    }",
+        "    return -1;",
         "  }",
         "",
         "  private sendSync(seat: number): void {",
@@ -1179,10 +1297,20 @@
         "        this.events.onNotice(`走法被拒：${p.reason}`);",
         "        break;",
         "      }",
-        "      case LanMessageType.UNDO_ACK:",
-        "        this.events.onNotice('对方接受悔棋，请重走');",
-        "        // 客机无法本地回滚（无状态栈），等待主机下条 MOVE_ACK/SYNC",
+        "      case LanMessageType.JOIN_REJECT: {",
+        "        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;",
+        "        this.events.onNotice(`加入被拒：${p.reason}`);",
         "        break;",
+        "      }",
+        "      case LanMessageType.UNDO_ACK: {",
+        "        const p: UndoPayload = JSON.parse(msg.payload) as UndoPayload;",
+        "        if (typeof p.stateJson === 'string' && p.stateJson.length > 0) {",
+        "          this.applyStateJson(p.stateJson);",
+        "          this.events.onStateUpdated(this.state as BaseGameState, -1);",
+        "        }",
+        "        this.events.onNotice('对方接受悔棋，请重走');",
+        "        break;",
+        "      }",
         "      case LanMessageType.UNDO_REJECT: {",
         "        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;",
         "        this.events.onNotice(`悔棋被拒：${p.reason}`);",
@@ -1192,9 +1320,10 @@
         "        this.finished = true;",
         "        const p: GameOverPayload = JSON.parse(msg.payload) as GameOverPayload;",
         "        this.applyStateJson(p.stateJson);",
+        "        const status: GameStatus = p.status !== undefined",
+        "          ? p.status : winStatusOf(this.gameType, p.winner);",
         "        const result: GameResult = {",
-        "          status: p.winner === 0 ? GameStatus.BLACK_WIN : (p.winner === 1 ? GameStatus.WHITE_WIN : GameStatus.DRAW),",
-        "          winner: p.winner, reason: p.reason, detail: p.detail",
+        "          status: status, winner: p.winner, reason: p.reason, detail: p.detail",
         "        };",
         "        this.events.onGameOver(result);",
         "        break;",
@@ -1313,13 +1442,15 @@
       "tags": [
         "LanProtocol",
         "LanMessageType",
+        "JOIN_REJECT",
+        "UndoPayload",
         "ILanTransport",
         "HELLO",
         "MOVE_ACK",
         "SYNC"
       ],
-      "note": "主机权威判定，客机发走法请求等 ACK；消息以 JSON 行（\\n 分隔）传输。",
-      "linesCount": 145,
+      "note": "主机权威判定，客机发走法请求等 ACK；UndoPayload 带 stateJson、GameOverPayload 带棋种化 status；JSON 行（\\n 分隔）传输。",
+      "linesCount": 150,
       "symbols": [
         {
           "name": "LanMessageType",
@@ -1329,92 +1460,92 @@
         {
           "name": "LanMessage",
           "kind": "interface",
-          "line": 31
+          "line": 32
         },
         {
           "name": "HelloPayload",
           "kind": "interface",
-          "line": 39
+          "line": 40
         },
         {
           "name": "WelcomePayload",
           "kind": "interface",
-          "line": 44
+          "line": 45
         },
         {
           "name": "MovePayload",
           "kind": "interface",
-          "line": 51
+          "line": 52
         },
         {
           "name": "MoveAckPayload",
           "kind": "interface",
-          "line": 58
+          "line": 59
         },
         {
           "name": "RejectPayload",
           "kind": "interface",
-          "line": 67
+          "line": 68
         },
         {
           "name": "UndoPayload",
           "kind": "interface",
-          "line": 71
+          "line": 72
         },
         {
           "name": "ResignPayload",
           "kind": "interface",
-          "line": 74
+          "line": 77
         },
         {
           "name": "GameOverPayload",
           "kind": "interface",
-          "line": 78
+          "line": 81
         },
         {
           "name": "ReadyPayload",
           "kind": "interface",
-          "line": 85
+          "line": 90
         },
         {
           "name": "ChatPayload",
           "kind": "interface",
-          "line": 88
+          "line": 93
         },
         {
           "name": "SyncPayload",
           "kind": "interface",
-          "line": 92
+          "line": 97
         },
         {
           "name": "LanRoomInfo",
           "kind": "interface",
-          "line": 98
+          "line": 103
         },
         {
           "name": "LanProtocol",
           "kind": "class",
-          "line": 107
+          "line": 112
         },
         {
           "name": "encode",
           "kind": "method",
-          "line": 110
+          "line": 115
         },
         {
           "name": "decode",
           "kind": "method",
-          "line": 114
+          "line": 119
         },
         {
           "name": "create",
           "kind": "method",
-          "line": 126
+          "line": 131
         },
         {
           "name": "ILanTransport",
           "kind": "interface",
-          "line": 138
+          "line": 143
         }
       ],
       "imports": [
@@ -1435,12 +1566,13 @@
         "//        UDP 广播做房间发现（同一 Wi-Fi 下自动发现主机）。",
         "// 规则引擎零改动：主机侧走 GameRules.applyMove，客机只做 UI。",
         "",
-        "import { GameType } from '../model/GameTypes';",
+        "import { GameStatus, GameType } from '../model/GameTypes';",
         "",
         "",
         "export enum LanMessageType {",
         "  HELLO = 'hello',          // 客机 -> 主机：加入请求（昵称、协议版本）",
         "  WELCOME = 'welcome',      // 主机 -> 客机：分配座位、对局配置",
+        "  JOIN_REJECT = 'join_reject', // 主机 -> 客机：满员等加入拒绝提示",
         "  READY = 'ready',          // 双方准备",
         "  MOVE = 'move',            // 走法请求（from/to/path/promotion）",
         "  MOVE_ACK = 'move_ack',    // 主机确认 + 广播权威走法 + 最新状态",
@@ -1497,6 +1629,8 @@
         "}",
         "",
         "export interface UndoPayload {",
+        "  /** 悔棋回滚后的权威状态 JSON（BaseGameState 序列化） */",
+        "  stateJson: string;",
         "}",
         "",
         "export interface ResignPayload {",
@@ -1508,6 +1642,8 @@
         "  reason: string;",
         "  detail: string;",
         "  stateJson: string;",
+        "  /** 按棋种映射的终局状态（缺省时客机按 winStatusOf 兜底） */",
+        "  status?: GameStatus;",
         "}",
         "",
         "export interface ReadyPayload {",
@@ -1576,15 +1712,17 @@
     {
       "path": "core/record/MoveRecorder.ets",
       "layer": "对局记录",
-      "role": "走法记录生成器（纯逻辑，当前为独立工具类、VM 未调用）",
+      "role": "走法记录生成器（已接入 VM 落子与重放主链路）",
       "tags": [
         "MoveRecorder",
         "append",
+        "bindRecords",
+        "pushExisting",
         "truncateTo",
         "elapsedMs"
       ],
-      "note": "记录 index/side/from/to/path/captured/notation/timestamp/elapsedMs。",
-      "linesCount": 74,
+      "note": "bindRecords 绑定 @Observed VM.moves；append 生成 index/side/notation/timestamp/elapsedMs，重放存档用 pushExisting。",
+      "linesCount": 96,
       "symbols": [
         {
           "name": "MoveRecorder",
@@ -1597,36 +1735,58 @@
           "line": 14
         },
         {
-          "name": "append",
+          "name": "bindRecords",
           "kind": "method",
           "line": 20
         },
         {
-          "name": "truncateTo",
+          "name": "pushExisting",
+          "kind": "method",
+          "line": 26
+        },
+        {
+          "name": "syncTimer",
+          "kind": "method",
+          "line": 32
+        },
+        {
+          "name": "getLastMoveWall",
+          "kind": "method",
+          "line": 37
+        },
+        {
+          "name": "append",
           "kind": "method",
           "line": 42
         },
         {
+          "name": "truncateTo",
+          "kind": "method",
+          "line": 64
+        },
+        {
           "name": "getRecords",
           "kind": "method",
-          "line": 58
+          "line": 80
         },
         {
           "name": "getCount",
           "kind": "method",
-          "line": 62
+          "line": 84
         },
         {
           "name": "getLast",
           "kind": "method",
-          "line": 67
+          "line": 89
         }
       ],
       "imports": [
         "core/model/GameMove.ets",
         "core/model/GameTypes.ets"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "viewmodel/GameSessionVM.ets"
+      ],
       "lines": [
         "// [API 23+] 步记录生成器：把一著棋固化为不可变的 MoveRecord",
         "// 位置：entry/src/main/ets/core/record/MoveRecorder.ets",
@@ -1638,12 +1798,34 @@
         "",
         "export class MoveRecorder {",
         "  private readonly startedAt: number;",
-        "  private readonly records: MoveRecord[] = [];",
+        "  private records: MoveRecord[] = [];",
         "  private lastMoveWall: number = 0;",
         "",
         "  constructor(startedAt: number) {",
         "    this.startedAt = startedAt;",
         "    this.lastMoveWall = startedAt;",
+        "  }",
+        "",
+        "  /** 绑定外部（@Observed VM）的 moves 数组，避免双份棋谱副本 */",
+        "  bindRecords(records: MoveRecord[]): void {",
+        "    this.records = records;",
+        "    this.lastMoveWall = this.startedAt;",
+        "  }",
+        "",
+        "  /** 重放存档时追加一条已固化的记录（保留原时间戳与耗时） */",
+        "  pushExisting(record: MoveRecord): void {",
+        "    this.records.push(record);",
+        "    this.lastMoveWall = record.timestamp;",
+        "  }",
+        "",
+        "  /** 撤销后同步计时基线 */",
+        "  syncTimer(): void {",
+        "    const n: number = this.records.length;",
+        "    this.lastMoveWall = n > 0 ? this.records[n - 1].timestamp : this.startedAt;",
+        "  }",
+        "",
+        "  getLastMoveWall(): number {",
+        "    return this.lastMoveWall;",
         "  }",
         "",
         "  /** 追加一步（side=执子方，notation=记谱文本）。返回新记录并缓存 */",
@@ -1707,16 +1889,17 @@
     {
       "path": "core/record/UndoManager.ets",
       "layer": "对局记录",
-      "role": "撤销/重做双栈与配额管理（纯逻辑，当前 VM 未调用）",
+      "role": "撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路）",
       "tags": [
         "UndoManager",
+        "bindUndoStack",
         "undoStack",
         "redoStack",
         "canUndo",
         "配额"
       ],
-      "note": "规则：撤销扣配额，重做不返还；remaining=-1 表示无限。",
-      "linesCount": 91,
+      "note": "撤销扣配额，重做不返还；remaining=-1 表示无限；bindUndoStack 共享 vm.moves 消除重复栈。",
+      "linesCount": 105,
       "symbols": [
         {
           "name": "UndoManager",
@@ -1729,60 +1912,77 @@
           "line": 17
         },
         {
-          "name": "getTotal",
+          "name": "bindUndoStack",
           "kind": "method",
           "line": 22
         },
         {
-          "name": "getLastActiveMove",
+          "name": "resetRemaining",
           "kind": "method",
           "line": 27
         },
         {
+          "name": "getRedoRecords",
+          "kind": "method",
+          "line": 31
+        },
+        {
+          "name": "getTotal",
+          "kind": "method",
+          "line": 36
+        },
+        {
+          "name": "getLastActiveMove",
+          "kind": "method",
+          "line": 41
+        },
+        {
           "name": "canUndo",
           "kind": "method",
-          "line": 35
+          "line": 49
         },
         {
           "name": "canRedo",
           "kind": "method",
-          "line": 40
+          "line": 54
         },
         {
           "name": "pushMove",
           "kind": "method",
-          "line": 45
+          "line": 59
         },
         {
           "name": "undo",
           "kind": "method",
-          "line": 51
+          "line": 65
         },
         {
           "name": "redo",
           "kind": "method",
-          "line": 67
+          "line": 81
         },
         {
           "name": "clearRedo",
           "kind": "method",
-          "line": 79
+          "line": 93
         },
         {
           "name": "getRemaining",
           "kind": "method",
-          "line": 83
+          "line": 97
         },
         {
           "name": "getCursor",
           "kind": "method",
-          "line": 88
+          "line": 102
         }
       ],
       "imports": [
         "core/model/GameTypes.ets"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "viewmodel/GameSessionVM.ets"
+      ],
       "lines": [
         "// [API 23+] 撤销/重做管理器：配额扣减 + 双栈",
         "// 位置：entry/src/main/ets/core/record/UndoManager.ets",
@@ -1802,6 +2002,20 @@
         "",
         "  constructor(undoLimit: number) {",
         "    this.remaining = undoLimit;",
+        "  }",
+        "",
+        "  /** 绑定外部（@Observed VM）的 moves 数组作为撤销栈，消除重复存储 */",
+        "  bindUndoStack(records: MoveRecord[]): void {",
+        "    this.undoStack = records;",
+        "  }",
+        "",
+        "  /** 从存档恢复剩余撤销配额 */",
+        "  resetRemaining(undoLimit: number, used: number): void {",
+        "    this.remaining = undoLimit < 0 ? -1 : Math.max(0, undoLimit - used);",
+        "  }",
+        "",
+        "  getRedoRecords(): MoveRecord[] {",
+        "    return this.redoStack;",
         "  }",
         "",
         "  /** 当前总步数（含已撤销的历史，不含重做区） */",
@@ -1884,12 +2098,13 @@
       "tags": [
         "ReplayEngine",
         "buildStates",
+        "getStates",
         "seek",
         "fork",
         "复盘"
       ],
-      "note": "当前 GameSessionVM.enterReplay 使用自身 replayStates，未调用本引擎。",
-      "linesCount": 132,
+      "note": "GameSessionVM.enterReplay 构造快照交给本引擎，getStates 供 getDisplayState/小地图使用，游标统一由引擎维护。",
+      "linesCount": 137,
       "symbols": [
         {
           "name": "ReplayEngine",
@@ -1912,59 +2127,64 @@
           "line": 48
         },
         {
+          "name": "getStates",
+          "kind": "method",
+          "line": 53
+        },
+        {
           "name": "getTotal",
           "kind": "method",
-          "line": 52
+          "line": 57
         },
         {
           "name": "getCursor",
           "kind": "method",
-          "line": 56
+          "line": 61
         },
         {
           "name": "getStateAt",
           "kind": "method",
-          "line": 60
+          "line": 65
         },
         {
           "name": "getCurrentState",
           "kind": "method",
-          "line": 67
+          "line": 72
         },
         {
           "name": "first",
           "kind": "method",
-          "line": 71
+          "line": 76
         },
         {
           "name": "last",
           "kind": "method",
-          "line": 72
+          "line": 77
         },
         {
           "name": "prev",
           "kind": "method",
-          "line": 74
+          "line": 79
         },
         {
           "name": "next",
           "kind": "method",
-          "line": 82
+          "line": 87
         },
         {
           "name": "seek",
           "kind": "method",
-          "line": 90
+          "line": 95
         },
         {
           "name": "getLastMoveNode",
           "kind": "method",
-          "line": 99
+          "line": 104
         },
         {
           "name": "fork",
           "kind": "method",
-          "line": 110
+          "line": 115
         }
       ],
       "imports": [
@@ -1974,7 +2194,9 @@
         "core/model/GameTypes.ets",
         "core/rules/RuleRegistry.ets"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "viewmodel/GameSessionVM.ets"
+      ],
       "lines": [
         "// [API 23+] 复盘引擎：游标浏览 + 从任意步 fork 重下",
         "// 位置：entry/src/main/ets/core/replay/ReplayEngine.ets",
@@ -2025,6 +2247,11 @@
         "",
         "  isValid(): boolean {",
         "    return this.valid;",
+        "  }",
+        "",
+        "  /** 供 VM 复盘显示状态缓存复用（与游标共用同一序列） */",
+        "  getStates(): BaseGameState[] {",
+        "    return this.states;",
         "  }",
         "",
         "  getTotal(): number {",
@@ -2309,8 +2536,8 @@
         "isPlayerFinished",
         "六人局"
       ],
-      "note": "棋子编码 side*16+1；连跳每个落点均为可选终点；3 人以上 winner 暂记 DRAW。",
-      "linesCount": 331,
+      "note": "棋子编码 side*16+1；连跳每个落点均为可选终点；finishedOrder[0] 0/1/2 映射黑/白/红胜，>=3 保留 DRAW 且 detail 写明获胜玩家与名次。",
+      "linesCount": 353,
       "symbols": [
         {
           "name": "CK_EMPTY",
@@ -2378,39 +2605,49 @@
           "line": 206
         },
         {
+          "name": "statusOfOrder",
+          "kind": "method",
+          "line": 251
+        },
+        {
+          "name": "rankingDetail",
+          "kind": "method",
+          "line": 265
+        },
+        {
           "name": "nextSide",
           "kind": "method",
-          "line": 258
+          "line": 274
         },
         {
           "name": "isPlayerFinished",
           "kind": "method",
-          "line": 263
+          "line": 279
         },
         {
           "name": "getStatus",
           "kind": "method",
-          "line": 278
+          "line": 294
         },
         {
           "name": "getResult",
           "kind": "method",
-          "line": 282
+          "line": 298
         },
         {
           "name": "toNotation",
           "kind": "method",
-          "line": 304
+          "line": 326
         },
         {
           "name": "getPositionKey",
           "kind": "method",
-          "line": 318
+          "line": 340
         },
         {
           "name": "positionKey",
           "kind": "method",
-          "line": 323
+          "line": 345
         }
       ],
       "imports": [
@@ -2669,16 +2906,32 @@
         "      }",
         "    }",
         "    if (next.finishedOrder.length > 0) {",
-        "      const winner: number = next.finishedOrder[0];",
-        "      if (winner === 0) {",
-        "        next.status = GameStatus.BLACK_WIN;",
-        "      } else if (winner === 1) {",
-        "        next.status = GameStatus.WHITE_WIN;",
-        "      } else {",
-        "        next.status = GameStatus.DRAW; // 3 人以上暂记和棋（后续做排名）",
-        "      }",
+        "      next.status = CheckersRules.statusOfOrder(next.finishedOrder[0]);",
         "    }",
         "    return next;",
+        "  }",
+        "",
+        "  /** 名次首位 -> 胜方状态（0/1/2 映射三种胜方，>=3 保留 DRAW 并在 detail 写明名次） */",
+        "  static statusOfOrder(winner: number): GameStatus {",
+        "    if (winner === 0) {",
+        "      return GameStatus.BLACK_WIN;",
+        "    }",
+        "    if (winner === 1) {",
+        "      return GameStatus.WHITE_WIN;",
+        "    }",
+        "    if (winner === 2) {",
+        "      return GameStatus.RED_WIN;",
+        "    }",
+        "    return GameStatus.DRAW;",
+        "  }",
+        "",
+        "  /** 把 finishedOrder 拼成含获胜玩家与名次的结果说明 */",
+        "  static rankingDetail(s: CheckersState): string {",
+        "    const parts: string[] = [];",
+        "    for (let i: number = 0; i < s.finishedOrder.length; i++) {",
+        "      parts.push(`玩家${s.finishedOrder[i] + 1}（第${i + 1}名）`);",
+        "    }",
+        "    return `玩家${s.finishedOrder[0] + 1}获胜；名次：${parts.join('、')}`;",
         "  }",
         "",
         "  /** 轮转下一位玩家 */",
@@ -2713,12 +2966,18 @@
         "    }",
         "    let winner: number = -1;",
         "    let detail: string = '';",
-        "    if (s.status === GameStatus.BLACK_WIN) {",
+        "    if (s.finishedOrder.length > 0) {",
+        "      winner = s.finishedOrder[0];",
+        "      detail = CheckersRules.rankingDetail(s);",
+        "    } else if (s.status === GameStatus.BLACK_WIN) {",
         "      winner = 0;",
         "      detail = '先手方胜（全部到达对面角）';",
         "    } else if (s.status === GameStatus.WHITE_WIN) {",
         "      winner = 1;",
         "      detail = '后手方胜（全部到达对面角）';",
+        "    } else if (s.status === GameStatus.RED_WIN) {",
+        "      winner = 2;",
+        "      detail = '玩家3胜（全部到达对面角）';",
         "    } else {",
         "      detail = '对局结束';",
         "    }",
@@ -4496,10 +4755,10 @@
         "GomokuRules",
         "maxRunLength",
         "禁手",
-        "forbiddenEnabledStatic"
+        "forbiddenEnabled"
       ],
-      "note": "禁手通过进程级静态字段 forbiddenEnabledStatic 由 VM 注入，非完美纯函数。",
-      "linesCount": 210,
+      "note": "已移除 forbiddenEnabledStatic；createInitialState 从 config.forbiddenEnabled 初始化 state.forbiddenEnabled，applyMove/isOverlineForbidden 只读 state。",
+      "linesCount": 205,
       "symbols": [
         {
           "name": "GomokuRules",
@@ -4524,62 +4783,62 @@
         {
           "name": "generateMoves",
           "kind": "method",
-          "line": 58
+          "line": 59
         },
         {
           "name": "generateAllMoves",
           "kind": "method",
-          "line": 62
+          "line": 63
         },
         {
           "name": "isLegal",
           "kind": "method",
-          "line": 75
+          "line": 76
         },
         {
           "name": "getPieceSide",
           "kind": "method",
-          "line": 85
+          "line": 86
         },
         {
           "name": "applyMove",
           "kind": "method",
-          "line": 95
+          "line": 96
         },
         {
           "name": "getStatus",
           "kind": "method",
-          "line": 130
+          "line": 132
         },
         {
           "name": "getResult",
           "kind": "method",
-          "line": 134
+          "line": 136
         },
         {
           "name": "toNotation",
           "kind": "method",
-          "line": 152
+          "line": 154
         },
         {
           "name": "getPositionKey",
           "kind": "method",
-          "line": 159
+          "line": 161
         },
         {
           "name": "stoneOf",
           "kind": "method",
-          "line": 164
+          "line": 166
         },
         {
           "name": "isOverlineForbidden",
           "kind": "method",
-          "line": 169
+          "line": 171
         },
         {
           "name": "maxRunLength",
           "kind": "method",
-          "line": 181
+          "line": 176
         }
       ],
       "imports": [
@@ -4592,8 +4851,7 @@
       ],
       "usedBy": [
         "core/rules/RuleRegistry.ets",
-        "view/board/BoardView.ets",
-        "viewmodel/GameSessionVM.ets"
+        "view/board/BoardView.ets"
       ],
       "lines": [
         "// [API 23+] 五子棋规则：完整对局 + 胜负判定 + 可选长连禁手（basic 级）",
@@ -4648,7 +4906,8 @@
         "      status: GameStatus.PLAYING,",
         "      positionHistory: [],",
         "      lastMoveNode: -1,",
-        "      stoneCount: 0",
+        "      stoneCount: 0,",
+        "      forbiddenEnabled: config.forbiddenEnabled",
         "    };",
         "    return state;",
         "  }",
@@ -4704,7 +4963,8 @@
         "      status: state.status,",
         "      positionHistory: state.positionHistory.slice(),",
         "      lastMoveNode: move.to,",
-        "      stoneCount: state.stoneCount + 1",
+        "      stoneCount: state.stoneCount + 1,",
+        "      forbiddenEnabled: state.forbiddenEnabled",
         "    };",
         "    next.board[move.to] = stone;",
         "    next.positionHistory.push(this.getPositionKey(next));",
@@ -4763,17 +5023,10 @@
         "    return side === 0 ? GomokuRules.BLACK : GomokuRules.WHITE;",
         "  }",
         "",
-        "  /** 是否启用 basic 长连禁手（由配置传入，M1 通过 config.forbiddenEnabled） */",
+        "  /** 是否启用 basic 长连禁手：只读 state.forbiddenEnabled，保持 applyMove 纯函数性 */",
         "  private isOverlineForbidden(state: GomokuState, runLen: number): boolean {",
-        "    // 通过 positionHistory 长度无法拿到 config，这里约定：",
-        "    // GameSessionVM 在创建 state 前已校验 config，禁手开关由 VM 侧",
-        "    // 通过 forbiddenEnabled 标记传入（见 GameSessionVM.forbiddenEnabled）。",
-        "    // 规则层保持纯函数：由调用方在 applyMove 前通过 setForbidden 开关注入。",
-        "    return runLen >= 6 && GomokuRules.forbiddenEnabledStatic;",
+        "    return runLen >= 6 && state.forbiddenEnabled;",
         "  }",
-        "",
-        "  /** 静态禁手开关（进程级，M2 将随 GameConfig 一起序列化到 state） */",
-        "  static forbiddenEnabledStatic: boolean = false;",
         "",
         "  /** 以落点为中心，四方向最大连续长度 */",
         "  maxRunLength(board: number[], node: number, stone: number): number {",
@@ -6534,88 +6787,93 @@
         "scheduleAuto",
         "discardCurrent"
       ],
-      "note": "Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto。",
-      "linesCount": 206,
+      "note": "Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化。",
+      "linesCount": 221,
       "symbols": [
         {
           "name": "ArchiveService",
           "kind": "class",
-          "line": 14
+          "line": 15
         },
         {
           "name": "getInstance",
           "kind": "method",
-          "line": 19
+          "line": 20
         },
         {
           "name": "init",
           "kind": "method",
-          "line": 27
+          "line": 28
         },
         {
           "name": "capture",
           "kind": "method",
-          "line": 35
+          "line": 36
         },
         {
           "name": "saveCurrent",
           "kind": "method",
-          "line": 92
+          "line": 93
         },
         {
           "name": "scheduleAuto",
           "kind": "method",
-          "line": 111
+          "line": 112
         },
         {
           "name": "flushAuto",
           "kind": "method",
-          "line": 132
+          "line": 133
+        },
+        {
+          "name": "captureActiveJson",
+          "kind": "method",
+          "line": 141
         },
         {
           "name": "restore",
           "kind": "method",
-          "line": 140
+          "line": 155
         },
         {
           "name": "listSummaries",
           "kind": "method",
-          "line": 149
+          "line": 164
         },
         {
           "name": "loadRecord",
           "kind": "method",
-          "line": 155
+          "line": 170
         },
         {
           "name": "removeRecord",
           "kind": "method",
-          "line": 161
+          "line": 176
         },
         {
           "name": "discardCurrent",
           "kind": "method",
-          "line": 167
+          "line": 182
         },
         {
           "name": "renameRecord",
           "kind": "method",
-          "line": 183
+          "line": 198
         },
         {
           "name": "genId",
           "kind": "method",
-          "line": 192
+          "line": 207
         },
         {
           "name": "fmtDate",
           "kind": "method",
-          "line": 196
+          "line": 211
         },
         {
           "name": "pad",
           "kind": "method",
-          "line": 203
+          "line": 218
         }
       ],
       "imports": [
@@ -6624,9 +6882,11 @@
         "data/AutoSaveService.ets",
         "data/RecordRepo.ets",
         "data/SettingsStore.ets",
-        "viewmodel/GameSessionVM.ets"
+        "viewmodel/GameSessionVM.ets",
+        "viewmodel/SessionCarrier.ets"
       ],
       "usedBy": [
+        "entryability/EntryAbility.ets",
         "pages/Index.ets",
         "view/pages/GamePage.ets",
         "view/pages/HistoryPage.ets"
@@ -6642,6 +6902,7 @@
         "import type { GameRecord, MoveSnapshot, RecordSummary } from '../core/model/GameRecord';",
         "import { RECORD_SCHEMA_VERSION } from '../core/model/GameRecord';",
         "import { GameSessionVM } from '../viewmodel/GameSessionVM';",
+        "import { SessionCarrier } from '../viewmodel/SessionCarrier';",
         "import { GameResult, GameStatus } from '../core/model/GameTypes';",
         "import { SettingsStore } from './SettingsStore';",
         "",
@@ -6768,6 +7029,20 @@
         "    if (auto !== null) {",
         "      auto.flush();",
         "    }",
+        "  }",
+        "",
+        "  /** 跨设备接续：取当前活动对局的 GameRecord JSON；无活动对局返回空串 */",
+        "  public captureActiveJson(): string {",
+        "    this.flushAuto();",
+        "    const vm: GameSessionVM | null = SessionCarrier.get();",
+        "    let record: GameRecord | null = null;",
+        "    if (vm !== null) {",
+        "      record = this.capture(vm);",
+        "    }",
+        "    if (record === null && this.repo !== null) {",
+        "      record = this.repo.loadCurrent();",
+        "    }",
+        "    return record === null ? '' : JSON.stringify(record);",
         "  }",
         "",
         "  /** 从存档恢复对局 VM */",
@@ -7010,100 +7285,116 @@
         "LineBuffer",
         "UDP",
         "TCP",
+        "bindSocket",
         "45678"
       ],
-      "note": "UDP 端口 45678、每 2s 广播；TCP 以 JSON + \\n 分帧；GameSessionVM.LAN_PORT=45679。",
-      "linesCount": 233,
+      "note": "监听先于 await 注册并补 error 日志；UDP 广播尝试 bindSocket 绑定 WLAN，失败降级；仅需 INTERNET + GET_NETWORK_INFO。",
+      "linesCount": 299,
       "symbols": [
+        {
+          "name": "DOMAIN",
+          "kind": "const",
+          "line": 22
+        },
+        {
+          "name": "TAG",
+          "kind": "const",
+          "line": 23
+        },
         {
           "name": "DISCOVERY_PORT",
           "kind": "const",
-          "line": 19
+          "line": 24
         },
         {
           "name": "PREFIX",
           "kind": "const",
-          "line": 20
+          "line": 25
+        },
+        {
+          "name": "bindWlanForBroadcast",
+          "kind": "function",
+          "line": 28
         },
         {
           "name": "LanDiscovery",
           "kind": "class",
-          "line": 24
+          "line": 60
         },
         {
           "name": "startHostAdvertising",
           "kind": "method",
-          "line": 30
+          "line": 66
         },
         {
           "name": "stopListen",
           "kind": "method",
-          "line": 77
+          "line": 123
         },
         {
           "name": "bufferToString",
           "kind": "method",
-          "line": 84
+          "line": 130
         },
         {
           "name": "stopHostAdvertising",
           "kind": "method",
-          "line": 94
+          "line": 140
         },
         {
           "name": "LineBuffer",
           "kind": "class",
-          "line": 108
+          "line": 154
         },
         {
           "name": "push",
           "kind": "method",
-          "line": 111
+          "line": 157
         },
         {
           "name": "LanTcpTransport",
           "kind": "class",
-          "line": 130
+          "line": 176
         },
         {
           "name": "startHost",
           "kind": "method",
-          "line": 140
+          "line": 186
         },
         {
           "name": "handleHostData",
           "kind": "method",
-          "line": 157
+          "line": 211
         },
         {
           "name": "join",
           "kind": "method",
-          "line": 171
+          "line": 225
         },
         {
           "name": "send",
           "kind": "method",
-          "line": 188
+          "line": 247
         },
         {
           "name": "sendToSeat",
           "kind": "method",
-          "line": 196
+          "line": 260
         },
         {
           "name": "broadcast",
           "kind": "method",
-          "line": 204
+          "line": 269
         },
         {
           "name": "framed",
           "kind": "method",
-          "line": 211
+          "line": 277
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 219
+          "line": 285
         }
       ],
       "imports": [
@@ -7116,24 +7407,60 @@
       "lines": [
         "// [API 23+] 局域网真机传输层：TCP 对局通道 + UDP 房间发现",
         "// 位置：entry/src/main/ets/data/LanTransport.ets",
-        "// 依赖 @ohos.net.socket；仅真机/模拟器运行，不被 Node 单测拷贝。",
+        "// 依赖 @ohos.net.socket / @ohos.net.connection；仅真机/模拟器运行，不被 Node 单测加载。",
         "//",
         "// 架构：",
-        "//   - LanDiscovery：主机 UDP 周期性广播房间信息；客机 UDP 组播扫描并回包。",
+        "//   - LanDiscovery：主机 UDP 周期性广播房间信息；客机 UDP 监听并回包。",
         "//   - LanTcpTransport：实现 ILanTransport。主机开 TCPSocketServer 监听，",
         "//     客机 connect 后建立权威通道；消息按 LanMessage JSON 行传输。",
         "//",
-        "// ⚠️ 真机需要权限：ohos.permission.INTERNET + ohos.permission.DISTRIBUTED_DATASYNC",
-        "//   （同账号分布式能力可选）。module.json5 需加 INTERNET 权限。",
+        "// 权限：仅需 ohos.permission.INTERNET（socket 全部接口）；",
+        "//   查询 WLAN 网络句柄与 bindSocket 另需 ohos.permission.GET_NETWORK_INFO（system_grant）。",
+        "//   纯 TCP/UDP 局域网发现不需要 DISTRIBUTED_DATASYNC。",
         "",
-        "import { socket } from '@kit.NetworkKit';",
+        "import { socket, connection } from '@kit.NetworkKit';",
         "import { util } from '@kit.ArkTS';",
+        "import { hilog } from '@kit.PerformanceAnalysisKit';",
+        "import type { BusinessError } from '@kit.BasicServicesKit';",
         "import {",
-        "  LanMessageType, LanProtocol, type LanMessage, type ILanTransport, type LanRoomInfo",
+        "  LanProtocol, type LanMessage, type ILanTransport, type LanRoomInfo",
         "} from '../core/net/LanProtocol';",
         "",
+        "const DOMAIN: number = 0x0001;",
+        "const TAG: string = 'LanTransport';",
         "const DISCOVERY_PORT: number = 45678; // UDP 房间发现端口",
         "const PREFIX: string = 'BGM_LAN';     // UDP 报文头",
+        "",
+        "/** 按官方 FAQ「限制 UDPSocket 通过特定网络发送广播」绑定到 WLAN；失败时降级不崩溃 */",
+        "async function bindWlanForBroadcast(udp: socket.UDPSocket): Promise<void> {",
+        "  try {",
+        "    const nets: Array<connection.NetHandle> = await connection.getAllNets();",
+        "    for (let i: number = 0; i < nets.length; i++) {",
+        "      const net: connection.NetHandle = nets[i];",
+        "      try {",
+        "        const caps: connection.NetCapabilities = connection.getNetCapabilitiesSync(net);",
+        "        if (caps.bearerTypes !== undefined && caps.bearerTypes.includes(connection.NetBearType.BEARER_WIFI)) {",
+        "          await new Promise<void>((resolve: (value: void) => void): void => {",
+        "            net.bindSocket(udp, (err: BusinessError, _data: void) => {",
+        "              if (err !== undefined && err !== null && err.code !== undefined) {",
+        "                hilog.warn(DOMAIN, TAG, 'bindSocket wlan failed: %{public}s', JSON.stringify(err));",
+        "              } else {",
+        "                hilog.info(DOMAIN, TAG, 'UDP broadcast bound to WLAN netId=%{public}d', net.netId);",
+        "              }",
+        "              resolve();",
+        "            });",
+        "          });",
+        "          return;",
+        "        }",
+        "      } catch (capErr) {",
+        "        hilog.warn(DOMAIN, TAG, 'getNetCapabilitiesSync failed: %{public}s', JSON.stringify(capErr));",
+        "      }",
+        "    }",
+        "    hilog.warn(DOMAIN, TAG, 'WLAN netHandle not found, fallback to default network');",
+        "  } catch (e) {",
+        "    hilog.warn(DOMAIN, TAG, 'bindWlanForBroadcast failed, fallback: %{public}s', JSON.stringify(e));",
+        "  }",
+        "}",
         "",
         "// ================= UDP 房间发现 =================",
         "",
@@ -7145,9 +7472,14 @@
         "  /** 主机：周期性广播房间信息（每 2s 一次），直到 stopHostAdvertising */",
         "  async startHostAdvertising(room: LanRoomInfo): Promise<void> {",
         "    if (this.udp === null) {",
-        "      this.udp = socket.constructUDPSocketInstance();",
-        "      await this.udp.bind({ address: '0.0.0.0', port: 0, family: 1 });",
-        "      await this.udp.setExtraOptions({ broadcast: true });",
+        "      const udp: socket.UDPSocket = socket.constructUDPSocketInstance();",
+        "      udp.on('error', (err: BusinessError) => {",
+        "        hilog.error(DOMAIN, TAG, 'host udp error: %{public}s', JSON.stringify(err));",
+        "      });",
+        "      await udp.bind({ address: '0.0.0.0', port: 0, family: 1 });",
+        "      await udp.setExtraOptions({ broadcast: true });",
+        "      await bindWlanForBroadcast(udp);",
+        "      this.udp = udp;",
         "    }",
         "    const payload: string = `${PREFIX}|${JSON.stringify(room)}`;",
         "    if (this.hostTimer >= 0) {",
@@ -7157,13 +7489,13 @@
         "    this.udp.send({",
         "      data: payload,",
         "      address: { address: '255.255.255.255', port: DISCOVERY_PORT, family: 1 }",
-        "    }).catch(() => { /* 忽略单次广播失败 */ });",
+        "    }).catch((err: BusinessError) => { hilog.warn(DOMAIN, TAG, 'broadcast failed: %{public}s', JSON.stringify(err)); });",
         "    this.hostTimer = setInterval(() => {",
         "      if (this.udp !== null) {",
         "        this.udp.send({",
         "          data: payload,",
         "          address: { address: '255.255.255.255', port: DISCOVERY_PORT, family: 1 }",
-        "        }).catch(() => { /* 忽略单次广播失败 */ });",
+        "        }).catch((err: BusinessError) => { hilog.warn(DOMAIN, TAG, 'broadcast failed: %{public}s', JSON.stringify(err)); });",
         "      }",
         "    }, 2000);",
         "  }",
@@ -7174,9 +7506,9 @@
         "    if (this.peerUdp !== null) {",
         "      return; // 已在监听",
         "    }",
-        "    this.peerUdp = socket.constructUDPSocketInstance();",
-        "    await this.peerUdp.bind({ address: '0.0.0.0', port: DISCOVERY_PORT, family: 1 });",
-        "    this.peerUdp.on('message', (value: socket.SocketMessageInfo) => {",
+        "    const udp: socket.UDPSocket = socket.constructUDPSocketInstance();",
+        "    // 监听在 await bind 之前注册，避免丢包窗口",
+        "    udp.on('message', (value: socket.SocketMessageInfo) => {",
         "      const text: string = this.bufferToString(value.message);",
         "      if (!text.startsWith(PREFIX)) {",
         "        return;",
@@ -7188,6 +7520,11 @@
         "        // 忽略坏包",
         "      }",
         "    });",
+        "    udp.on('error', (err: BusinessError) => {",
+        "      hilog.error(DOMAIN, TAG, 'peer udp error: %{public}s', JSON.stringify(err));",
+        "    });",
+        "    await udp.bind({ address: '0.0.0.0', port: DISCOVERY_PORT, family: 1 });",
+        "    this.peerUdp = udp;",
         "  }",
         "",
         "  stopListen(): void {",
@@ -7254,20 +7591,28 @@
         "  private myBuffer: LineBuffer = new LineBuffer();",
         "",
         "  async startHost(port: number): Promise<void> {",
-        "    this.server = socket.constructTCPSocketServerInstance();",
-        "    await this.server.listen({ address: '0.0.0.0', port: port, family: 1 });",
-        "    this.server.on('connect', (conn: socket.TCPSocketConnection) => {",
+        "    const server: socket.TCPSocketServer = socket.constructTCPSocketServerInstance();",
+        "    // connect / error 监听在 await listen 之前注册，避免漏掉瞬时接入",
+        "    server.on('connect', (conn: socket.TCPSocketConnection) => {",
         "      const seat: number = this.nextSeat++;",
         "      this.clientSockets.set(seat, conn);",
         "      this.hostBuffers.set(seat, new LineBuffer());",
         "      conn.on('message', (info: socket.SocketMessageInfo) => {",
         "        this.handleHostData(seat, info.message);",
         "      });",
+        "      conn.on('error', (err: BusinessError) => {",
+        "        hilog.error(DOMAIN, TAG, 'host conn error: %{public}s', JSON.stringify(err));",
+        "      });",
         "      conn.on('close', () => {",
         "        this.clientSockets.delete(seat);",
         "        this.hostBuffers.delete(seat);",
         "      });",
         "    });",
+        "    server.on('error', (err: BusinessError) => {",
+        "      hilog.error(DOMAIN, TAG, 'tcp server error: %{public}s', JSON.stringify(err));",
+        "    });",
+        "    await server.listen({ address: '0.0.0.0', port: port, family: 1 });",
+        "    this.server = server;",
         "  }",
         "",
         "  private handleHostData(seat: number, buf: ArrayBuffer): void {",
@@ -7285,12 +7630,9 @@
         "  }",
         "",
         "  async join(address: string, port: number): Promise<void> {",
-        "    this.clientSocket = socket.constructTCPSocketInstance();",
-        "    await this.clientSocket.connect({",
-        "      address: { address: address, port: port, family: 1 },",
-        "      timeout: 5000",
-        "    });",
-        "    this.clientSocket.on('message', (info: socket.SocketMessageInfo) => {",
+        "    const client: socket.TCPSocket = socket.constructTCPSocketInstance();",
+        "    // message / error 监听在 await connect 之前注册",
+        "    client.on('message', (info: socket.SocketMessageInfo) => {",
         "      const lines: string[] = this.myBuffer.push(info.message);",
         "      for (let i: number = 0; i < lines.length; i++) {",
         "        const msg: LanMessage | null = LanProtocol.decode(lines[i]);",
@@ -7299,12 +7641,25 @@
         "        }",
         "      }",
         "    });",
+        "    client.on('error', (err: BusinessError) => {",
+        "      hilog.error(DOMAIN, TAG, 'tcp client error: %{public}s', JSON.stringify(err));",
+        "    });",
+        "    await client.connect({",
+        "      address: { address: address, port: port, family: 1 },",
+        "      timeout: 5000",
+        "    });",
+        "    this.clientSocket = client;",
         "  }",
         "",
-        "  send(_seat: number, message: LanMessage): void {",
-        "    // 双人场景客机发往主机；主机回复用 sendToSeat",
+        "  send(seat: number, message: LanMessage): void {",
+        "    // 主机按 seat 定向发给客机；客机发往主机",
+        "    if (this.server !== null) {",
+        "      this.sendToSeat(seat, message);",
+        "      return;",
+        "    }",
         "    if (this.clientSocket !== null) {",
-        "      this.clientSocket.send({ data: this.framed(message) }).catch(() => { });",
+        "      this.clientSocket.send({ data: this.framed(message) })",
+        "        .catch((err: BusinessError) => { hilog.warn(DOMAIN, TAG, 'send failed: %{public}s', JSON.stringify(err)); });",
         "    }",
         "  }",
         "",
@@ -7312,7 +7667,8 @@
         "  sendToSeat(seat: number, message: LanMessage): void {",
         "    const conn: socket.TCPSocketConnection | undefined = this.clientSockets.get(seat);",
         "    if (conn !== undefined) {",
-        "      conn.send({ data: this.framed(message) }).catch(() => { });",
+        "      conn.send({ data: this.framed(message) })",
+        "        .catch((err: BusinessError) => { hilog.warn(DOMAIN, TAG, 'sendToSeat failed: %{public}s', JSON.stringify(err)); });",
         "    }",
         "  }",
         "",
@@ -7320,7 +7676,8 @@
         "  broadcast(message: LanMessage): void {",
         "    const payload: string = this.framed(message);",
         "    this.clientSockets.forEach((conn: socket.TCPSocketConnection) => {",
-        "      conn.send({ data: payload }).catch(() => { });",
+        "      conn.send({ data: payload })",
+        "        .catch((err: BusinessError) => { hilog.warn(DOMAIN, TAG, 'broadcast failed: %{public}s', JSON.stringify(err)); });",
         "    });",
         "  }",
         "",
@@ -7823,6 +8180,7 @@
       "usedBy": [
         "data/ArchiveService.ets",
         "pages/Index.ets",
+        "view/pages/GamePage.ets",
         "view/pages/HomePage.ets",
         "view/pages/LanPage.ets",
         "view/pages/SettingsPage.ets"
@@ -7959,74 +8317,81 @@
         "启动",
         "跨设备接续",
         "AppStorage",
-        "loadContent"
+        "loadContent",
+        "onWindowStageRestore"
       ],
-      "note": "onContinue 读 lastAutosaveRecord、onCreate/onNewWant 写 continueRecord；两个键目前均未闭环。",
-      "linesCount": 47,
+      "note": "已闭环：onContinue 从 ArchiveService.captureActiveJson 序列化当前 GameRecord 并关闭系统页面栈恢复；onCreate/onNewWant 仅 CONTINUATION 写 continueRecord；实现 onWindowStageRestore。",
+      "linesCount": 71,
       "symbols": [
         {
           "name": "DOMAIN",
           "kind": "const",
-          "line": 9
+          "line": 11
         },
         {
           "name": "TAG",
           "kind": "const",
-          "line": 10
-        },
-        {
-          "name": "CONTINUE_KEY",
-          "kind": "const",
-          "line": 11
+          "line": 12
         },
         {
           "name": "EntryAbility",
           "kind": "class",
-          "line": 13
+          "line": 14
         },
         {
           "name": "onCreate",
           "kind": "method",
-          "line": 14
+          "line": 15
         },
         {
           "name": "onWindowStageCreate",
           "kind": "method",
-          "line": 22
+          "line": 20
+        },
+        {
+          "name": "onWindowStageRestore",
+          "kind": "method",
+          "line": 30
         },
         {
           "name": "onContinue",
           "kind": "method",
-          "line": 32
+          "line": 40
         },
         {
           "name": "onNewWant",
           "kind": "method",
-          "line": 41
+          "line": 54
+        },
+        {
+          "name": "continueRestore",
+          "kind": "method",
+          "line": 59
         }
       ],
-      "imports": [],
+      "imports": [
+        "core/model/GameRecord.ets",
+        "data/ArchiveService.ets"
+      ],
       "usedBy": [],
       "lines": [
         "// [API 23+] UIAbility 入口：加载 pages/Index + 跨设备接续",
         "// 位置：entry/src/main/ets/entryability/EntryAbility.ets",
         "// 说明：新建 DevEco 空工程自带的 EntryAbility 可直接用本文件替换。",
         "",
-        "import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';",
+        "import { AbilityConstant, UIAbility, Want, wantConstant } from '@kit.AbilityKit';",
         "import { window } from '@kit.ArkUI';",
         "import { hilog } from '@kit.PerformanceAnalysisKit';",
+        "import { ArchiveService } from '../data/ArchiveService';",
+        "import { CONTINUE_KEY, CONTINUE_MAX_BYTES, parseContinueRecord } from '../core/model/GameRecord';",
         "",
         "const DOMAIN: number = 0x0001;",
         "const TAG: string = 'BoardGames';",
-        "const CONTINUE_KEY: string = 'boardgames_continue_record';",
         "",
         "export default class EntryAbility extends UIAbility {",
         "  onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {",
         "    hilog.info(DOMAIN, TAG, 'EntryAbility onCreate');",
-        "    const record: string | undefined = want.parameters?.[CONTINUE_KEY] as string | undefined;",
-        "    if (record !== undefined && record.length > 0) {",
-        "      AppStorage.setOrCreate('continueRecord', record);",
-        "    }",
+        "    this.continueRestore(want, launchParam);",
         "  }",
         "",
         "  onWindowStageCreate(windowStage: window.WindowStage): void {",
@@ -8038,20 +8403,46 @@
         "    });",
         "  }",
         "",
-        "  /** 跨设备接续：系统迁移时把当前对局序列化交给对端 */",
+        "  /** 迁移启动不触发 onWindowStageCreate，需重复加载首页 */",
+        "  onWindowStageRestore(windowStage: window.WindowStage): void {",
+        "    windowStage.loadContent('pages/Index', (err) => {",
+        "      if (err.code) {",
+        "        hilog.error(DOMAIN, TAG, 'loadContent on restore failed: %{public}s', JSON.stringify(err));",
+        "        return;",
+        "      }",
+        "    });",
+        "  }",
+        "",
+        "  /** 跨设备接续：序列化当前对局写 wantParam，无活动对局返回 REJECT */",
         "  onContinue(wantParam: Record<string, Object>): AbilityConstant.OnContinueResult {",
-        "    const record: string | undefined = AppStorage.get<string>('lastAutosaveRecord');",
-        "    if (record !== undefined && record.length > 0) {",
-        "      wantParam[CONTINUE_KEY] = record;",
-        "      return AbilityConstant.OnContinueResult.AGREE;",
+        "    // Navigation 页面栈不支持系统自动恢复，务必关闭后由 Index 手动路由",
+        "    wantParam[wantConstant.Params.SUPPORT_CONTINUE_PAGE_STACK_KEY] = false;",
+        "    const json: string = ArchiveService.getInstance().captureActiveJson();",
+        "    if (json.length === 0 || json.length >= CONTINUE_MAX_BYTES || parseContinueRecord(json) === null) {",
+        "      hilog.info(DOMAIN, TAG, 'onContinue: no active record, reject');",
+        "      return AbilityConstant.OnContinueResult.REJECT;",
         "    }",
-        "    return AbilityConstant.OnContinueResult.MISMATCH;",
+        "    wantParam[CONTINUE_KEY] = json;",
+        "    AppStorage.setOrCreate('lastAutosaveRecord', json);",
+        "    hilog.info(DOMAIN, TAG, 'onContinue: active record serialized, len=%{public}d', json.length);",
+        "    return AbilityConstant.OnContinueResult.AGREE;",
         "  }",
         "",
         "  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {",
-        "    const record: string | undefined = want.parameters?.[CONTINUE_KEY] as string | undefined;",
-        "    if (record !== undefined && record.length > 0) {",
-        "      AppStorage.setOrCreate('continueRecord', record);",
+        "    this.continueRestore(want, launchParam);",
+        "  }",
+        "",
+        "  /** 仅接续启动时把一次性接续记录交给页面层消费 */",
+        "  private continueRestore(want: Want, launchParam: AbilityConstant.LaunchParam): void {",
+        "    if (launchParam.launchReason !== AbilityConstant.LaunchReason.CONTINUATION) {",
+        "      return;",
+        "    }",
+        "    const raw: Object | undefined = want.parameters?.[CONTINUE_KEY];",
+        "    if (typeof raw !== 'string' || raw.length === 0) {",
+        "      return;",
+        "    }",
+        "    if (parseContinueRecord(raw) !== null) {",
+        "      AppStorage.setOrCreate('continueRecord', raw);",
         "    }",
         "  }",
         "}"
@@ -8060,39 +8451,46 @@
     {
       "path": "pages/Index.ets",
       "layer": "入口",
-      "role": "@Entry 页面容器：Navigation 路由表 + 启动初始化",
+      "role": "@Entry 页面容器：Navigation 路由表 + 启动初始化 + 接续消费",
       "tags": [
         "路由",
         "NavPathStack",
         "Navigation",
         "初始化",
-        "RuleRegistry"
+        "RuleRegistry",
+        "continueRecord"
       ],
-      "note": "aboutToAppear 中依次调用 RuleRegistry.init / SettingsStore.load / ArchiveService.init；pagesMap 注册 4 个 NavDestination。",
-      "linesCount": 49,
+      "note": "aboutToAppear 改 async 并 await SettingsStore.load(ctx)，随后消费一次性 continueRecord 恢复 VM 并手动 pushPathByName(GamePage)。",
+      "linesCount": 72,
       "symbols": [
         {
           "name": "Index",
           "kind": "struct",
-          "line": 16
+          "line": 19
         },
         {
           "name": "aboutToAppear",
           "kind": "method",
-          "line": 19
+          "line": 22
+        },
+        {
+          "name": "consumeContinueRecord",
+          "kind": "method",
+          "line": 31
         },
         {
           "name": "pagesMap",
           "kind": "builder",
-          "line": 27
+          "line": 50
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 39
+          "line": 62
         }
       ],
       "imports": [
+        "core/model/GameRecord.ets",
         "core/rules/RuleRegistry.ets",
         "data/ArchiveService.ets",
         "data/SettingsStore.ets",
@@ -8100,7 +8498,9 @@
         "view/pages/HistoryPage.ets",
         "view/pages/HomePage.ets",
         "view/pages/LanPage.ets",
-        "view/pages/SettingsPage.ets"
+        "view/pages/SettingsPage.ets",
+        "viewmodel/GameSessionVM.ets",
+        "viewmodel/SessionCarrier.ets"
       ],
       "usedBy": [],
       "lines": [
@@ -8116,17 +8516,40 @@
         "import { RuleRegistry } from '../core/rules/RuleRegistry';",
         "import { SettingsStore } from '../data/SettingsStore';",
         "import { ArchiveService } from '../data/ArchiveService';",
+        "import { GameSessionVM } from '../viewmodel/GameSessionVM';",
+        "import { SessionCarrier } from '../viewmodel/SessionCarrier';",
+        "import { parseContinueRecord } from '../core/model/GameRecord';",
         "",
         "@Entry",
         "@Component",
         "struct Index {",
         "  @Provide('pathStack') pathStack: NavPathStack = new NavPathStack();",
         "",
-        "  aboutToAppear(): void {",
+        "  async aboutToAppear(): Promise<void> {",
         "    RuleRegistry.init();",
         "    const ctx: Context = this.getUIContext().getHostContext() as Context;",
-        "    SettingsStore.getInstance().load(ctx);",
+        "    await SettingsStore.getInstance().load(ctx);",
         "    ArchiveService.getInstance().init(ctx);",
+        "    this.consumeContinueRecord();",
+        "  }",
+        "",
+        "  /** 消费一次性跨设备接续记录：还原对局并手动跳转到 GamePage */",
+        "  private consumeContinueRecord(): void {",
+        "    const raw: string | undefined = AppStorage.get<string>('continueRecord');",
+        "    if (raw === undefined || raw.length === 0) {",
+        "      return;",
+        "    }",
+        "    AppStorage.delete('continueRecord');",
+        "    const record = parseContinueRecord(raw);",
+        "    if (record === null) {",
+        "      return;",
+        "    }",
+        "    const vm: GameSessionVM | null = ArchiveService.getInstance().restore(record);",
+        "    if (vm === null) {",
+        "      return;",
+        "    }",
+        "    SessionCarrier.set(vm);",
+        "    this.pathStack.pushPathByName('GamePage', vm);",
         "  }",
         "",
         "  @Builder",
@@ -9256,7 +9679,7 @@
         "clampPos",
         "视口"
       ],
-      "note": "子手势优先：地图内拖动改视口、地图外拖动移窗口；draw 读 vm.state 而非 getDisplayState。",
+      "note": "子手势优先：地图内拖动改视口、地图外拖动移窗口；draw 改读 vm.getDisplayState()，复盘跟随游标。",
       "linesCount": 302,
       "symbols": [
         {
@@ -9560,7 +9983,7 @@
         "  private draw(): void {",
         "    const ctx = this.context2d;",
         "    const topology = this.vm.topology;",
-        "    const state = this.vm.state;",
+        "    const state = this.vm.getDisplayState();",
         "    if (topology === null || state === null) {",
         "      return;",
         "    }",
@@ -9656,138 +10079,139 @@
         "moreMenuItems",
         "响应式"
       ],
-      "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 固定 1200ms 未读取设置。",
-      "linesCount": 719,
+      "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs。",
+      "linesCount": 721,
       "symbols": [
         {
           "name": "WIDE_BREAKPOINT",
           "kind": "const",
-          "line": 14
+          "line": 15
         },
         {
           "name": "GamePage",
           "kind": "struct",
-          "line": 17
+          "line": 18
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 22
+          "line": 23
         },
         {
           "name": "GameContent",
           "kind": "struct",
-          "line": 72
+          "line": 73
         },
         {
           "name": "aboutToAppear",
           "kind": "method",
-          "line": 84
+          "line": 85
         },
         {
           "name": "aboutToDisappear",
           "kind": "method",
-          "line": 91
+          "line": 92
         },
         {
           "name": "isWide",
           "kind": "method",
-          "line": 99
+          "line": 100
         },
         {
           "name": "panelWidth",
           "kind": "method",
-          "line": 104
+          "line": 105
         },
         {
           "name": "narrowBoardSize",
           "kind": "method",
-          "line": 109
+          "line": 110
         },
         {
           "name": "startAutoPlay",
           "kind": "method",
-          "line": 115
+          "line": 116
         },
         {
           "name": "stopAutoPlay",
           "kind": "method",
-          "line": 126
+          "line": 128
         },
         {
           "name": "goHome",
           "kind": "method",
-          "line": 135
+          "line": 137
         },
         {
           "name": "saveNow",
           "kind": "method",
-          "line": 148
+          "line": 150
         },
         {
           "name": "openHistory",
           "kind": "method",
-          "line": 154
+          "line": 156
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 158
+          "line": 160
         },
         {
           "name": "StatusBar",
           "kind": "builder",
-          "line": 305
+          "line": 307
         },
         {
           "name": "moreMenuItems",
           "kind": "method",
-          "line": 363
+          "line": 365
         },
         {
           "name": "zoomToggle",
           "kind": "method",
-          "line": 392
+          "line": 394
         },
         {
           "name": "ExitDialog",
           "kind": "builder",
-          "line": 404
+          "line": 406
         },
         {
           "name": "RemoteBar",
           "kind": "builder",
-          "line": 463
+          "line": 465
         },
         {
           "name": "ConfirmBar",
           "kind": "builder",
-          "line": 485
+          "line": 487
         },
         {
           "name": "ReplayBar",
           "kind": "builder",
-          "line": 511
+          "line": 513
         },
         {
           "name": "ActionBar",
           "kind": "builder",
-          "line": 583
+          "line": 585
         },
         {
           "name": "MoveListPanel",
           "kind": "builder",
-          "line": 669
+          "line": 671
         },
         {
           "name": "RecordItem",
           "kind": "interface",
-          "line": 715
+          "line": 717
         }
       ],
       "imports": [
         "core/model/GameTypes.ets",
         "data/ArchiveService.ets",
+        "data/SettingsStore.ets",
         "view/board/BoardView.ets",
         "view/board/MinimapView.ets",
         "viewmodel/GameSessionVM.ets",
@@ -9808,6 +10232,7 @@
         "import { MinimapView, MINIMAP_W, MINIMAP_H } from '../board/MinimapView';",
         "import { GameStatus, GameType } from '../../core/model/GameTypes';",
         "import { ArchiveService } from '../../data/ArchiveService';",
+        "import { SettingsStore } from '../../data/SettingsStore';",
         "import { promptAction } from '@kit.ArkUI';",
         "",
         "const WIDE_BREAKPOINT: number = 600; // vp，折叠屏展开/平板阈值",
@@ -9913,13 +10338,14 @@
         "",
         "  private startAutoPlay(): void {",
         "    this.stopAutoPlay();",
+        "    const interval: number = SettingsStore.getInstance().get().replaySpeedMs;",
         "    this.vm.replayAutoPlay = true;",
         "    this.autoPlayTimer = setInterval(() => {",
         "      const ok: boolean = this.vm.replayNext();",
         "      if (!ok) {",
         "        this.stopAutoPlay();",
         "      }",
-        "    }, 1200);",
+        "    }, interval);",
         "  }",
         "",
         "  private stopAutoPlay(): void {",
@@ -12463,253 +12889,253 @@
         "视口",
         "联机"
       ],
-      "note": "规则契约的唯一 UI 调用方；自行维护 stateStack/moves/redoStack/replayStates，未复用 core/record 与 core/replay 工具类。",
-      "linesCount": 833,
+      "note": "规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。",
+      "linesCount": 889,
       "symbols": [
         {
           "name": "GameSessionVM",
           "kind": "class",
-          "line": 20
+          "line": 24
         },
         {
           "name": "isRemote",
           "kind": "method",
-          "line": 89
+          "line": 95
         },
         {
           "name": "remoteResign",
           "kind": "method",
-          "line": 159
+          "line": 165
         },
         {
           "name": "closeRemote",
           "kind": "method",
-          "line": 168
+          "line": 174
         },
         {
           "name": "getLocalIp",
           "kind": "method",
-          "line": 188
+          "line": 194
         },
         {
           "name": "pushNotice",
           "kind": "method",
-          "line": 210
+          "line": 216
         },
         {
           "name": "syncRemoteState",
           "kind": "method",
-          "line": 215
+          "line": 221
         },
         {
           "name": "submitRemoteMove",
           "kind": "method",
-          "line": 228
+          "line": 234
         },
         {
           "name": "startNewGame",
           "kind": "method",
-          "line": 247
+          "line": 253
         },
         {
           "name": "onTapNode",
           "kind": "method",
-          "line": 279
+          "line": 289
         },
         {
           "name": "clearPending",
           "kind": "method",
-          "line": 342
+          "line": 352
         },
         {
           "name": "clearPendingPublic",
           "kind": "method",
-          "line": 348
+          "line": 358
         },
         {
           "name": "isLegalPlacement",
           "kind": "method",
-          "line": 352
+          "line": 362
         },
         {
           "name": "enterReplay",
           "kind": "method",
-          "line": 365
+          "line": 375
+        },
+        {
+          "name": "buildReplayRecord",
+          "kind": "method",
+          "line": 410
         },
         {
           "name": "exitReplay",
           "kind": "method",
-          "line": 378
+          "line": 440
         },
         {
           "name": "replayFirst",
           "kind": "method",
-          "line": 384
+          "line": 448
         },
         {
           "name": "replayLast",
           "kind": "method",
-          "line": 390
+          "line": 455
         },
         {
           "name": "replayPrev",
           "kind": "method",
-          "line": 396
+          "line": 462
         },
         {
           "name": "replayNext",
           "kind": "method",
-          "line": 404
+          "line": 471
         },
         {
           "name": "replaySeek",
           "kind": "method",
-          "line": 413
+          "line": 484
         },
         {
           "name": "getReplayTotal",
           "kind": "method",
-          "line": 426
+          "line": 492
         },
         {
           "name": "getDisplayState",
           "kind": "method",
-          "line": 431
+          "line": 498
         },
         {
           "name": "getDisplayLastMove",
           "kind": "method",
-          "line": 442
+          "line": 509
         },
         {
           "name": "passTurn",
           "kind": "method",
-          "line": 454
+          "line": 524
         },
         {
           "name": "canUndo",
           "kind": "method",
-          "line": 467
+          "line": 537
         },
         {
           "name": "undo",
           "kind": "method",
-          "line": 480
+          "line": 544
         },
         {
           "name": "canRedo",
           "kind": "method",
-          "line": 509
+          "line": 575
         },
         {
           "name": "redo",
           "kind": "method",
-          "line": 514
+          "line": 581
         },
         {
           "name": "resign",
           "kind": "method",
-          "line": 526
-        },
-        {
-          "name": "winStatusOf",
-          "kind": "method",
-          "line": 538
+          "line": 597
         },
         {
           "name": "sideName",
           "kind": "method",
-          "line": 549
+          "line": 610
         },
         {
           "name": "getRemainingUndo",
           "kind": "method",
-          "line": 568
+          "line": 629
         },
         {
           "name": "rememberViewport",
           "kind": "method",
-          "line": 579
+          "line": 640
         },
         {
           "name": "restoreViewport",
           "kind": "method",
-          "line": 587
+          "line": 648
         },
         {
           "name": "setViewport",
           "kind": "method",
-          "line": 599
+          "line": 660
         },
         {
           "name": "centerViewportOn",
           "kind": "method",
-          "line": 615
+          "line": 676
         },
         {
           "name": "resetViewport",
           "kind": "method",
-          "line": 620
+          "line": 681
         },
         {
           "name": "toggleMinimap",
           "kind": "method",
-          "line": 627
+          "line": 688
         },
         {
           "name": "toggleFullscreen",
           "kind": "method",
-          "line": 631
+          "line": 692
         },
         {
           "name": "isZoomed",
           "kind": "method",
-          "line": 636
+          "line": 697
         },
         {
           "name": "notifyAutosave",
           "kind": "method",
-          "line": 643
+          "line": 704
         },
         {
           "name": "loadFromRecord",
           "kind": "method",
-          "line": 650
+          "line": 711
         },
         {
           "name": "isPlacementGame",
           "kind": "method",
-          "line": 713
+          "line": 779
         },
         {
           "name": "isOwnPiece",
           "kind": "method",
-          "line": 718
+          "line": 784
         },
         {
           "name": "tryPlace",
           "kind": "method",
-          "line": 725
+          "line": 791
         },
         {
           "name": "tryMove",
           "kind": "method",
-          "line": 743
+          "line": 809
         },
         {
           "name": "commitMove",
           "kind": "method",
-          "line": 761
+          "line": 827
         },
         {
           "name": "refreshStatusText",
           "kind": "method",
-          "line": 805
+          "line": 861
         },
         {
           "name": "currentlyInCheck",
           "kind": "method",
-          "line": 821
+          "line": 877
         }
       ],
       "imports": [
@@ -12718,14 +13144,17 @@
         "core/model/GameState.ets",
         "core/model/GameTypes.ets",
         "core/net/LanMatch.ets",
+        "core/record/MoveRecorder.ets",
+        "core/record/UndoManager.ets",
+        "core/replay/ReplayEngine.ets",
         "core/rules/IGameRules.ets",
         "core/rules/RuleRegistry.ets",
-        "core/rules/gomoku/GomokuRules.ets",
         "core/topology/IBoardTopology.ets",
         "data/LanTransport.ets"
       ],
       "usedBy": [
         "data/ArchiveService.ets",
+        "pages/Index.ets",
         "view/board/BoardView.ets",
         "view/board/MinimapView.ets",
         "view/pages/GamePage.ets",
@@ -12742,11 +13171,15 @@
         "import { BaseGameState } from '../core/model/GameState';",
         "import type { XiangqiState, ChessState } from '../core/model/GameState';",
         "import { GameMove } from '../core/model/GameMove';",
-        "import { GameConfig, GameStatus, GameType, MoveFlag, MoveRecord, GameResult } from '../core/model/GameTypes';",
+        "import { GameStatus, GameType, MoveFlag, winStatusOf } from '../core/model/GameTypes';",
+        "import type { GameConfig, GameResult, MoveRecord } from '../core/model/GameTypes';",
         "import type { GameRecord, MoveSnapshot } from '../core/model/GameRecord';",
+        "import { RECORD_SCHEMA_VERSION } from '../core/model/GameRecord';",
+        "import { MoveRecorder } from '../core/record/MoveRecorder';",
+        "import { UndoManager } from '../core/record/UndoManager';",
+        "import { ReplayEngine } from '../core/replay/ReplayEngine';",
         "import { GameRules } from '../core/rules/IGameRules';",
         "import { RuleRegistry } from '../core/rules/RuleRegistry';",
-        "import { GomokuRules } from '../core/rules/gomoku/GomokuRules';",
         "import { IBoardTopology } from '../core/topology/IBoardTopology';",
         "import { LanTcpTransport, LanDiscovery } from '../data/LanTransport';",
         "import { LanMatchHost, LanMatchClient, LanMatchEvents } from '../core/net/LanMatch';",
@@ -12780,8 +13213,10 @@
         "  /** 对局变更后的自动保存钩子（页面注入，避免 VM 直接依赖存储层） */",
         "  public autoSaveHook: ((vm: GameSessionVM) => void) | null = null;",
         "",
-        "  // ---- 重做（E5：撤销后可重做，不返还配额） ----",
-        "  private redoStack: GameMove[] = [];",
+        "  // ---- 落子记录 / 撤销配额 / 复盘委托给 core 纯逻辑工具类 ----",
+        "  private recorder: MoveRecorder | null = null;",
+        "  private undoManager: UndoManager | null = null;",
+        "  private replayEngine: ReplayEngine | null = null;",
         "",
         "  // ---- 落子确认（C3：两段式） ----",
         "  public moveConfirmEnabled: boolean = false;",
@@ -12981,33 +13416,37 @@
         "  private lastMoveTime: number = 0;",
         "",
         "  public startNewGame(config: GameConfig, undoLimit: number): void {",
+        "    RuleRegistry.init();",
         "    this.rules = RuleRegistry.get(config.gameType);",
         "    this.config = config;",
         "    this.undoLimit = undoLimit;",
         "    this.undoUsed = 0;",
-        "    this.redoStack = [];",
         "    this.pendingFrom = -1;",
         "    this.pendingTo = -1;",
         "    this.replayActive = false;",
         "    this.replayAutoPlay = false;",
+        "    this.replayEngine = null;",
+        "    this.replayStates = [];",
+        "    this.replayCursor = 0;",
         "    this.topology = this.rules.createTopology(config);",
         "    this.state = this.rules.createInitialState(config);",
         "    this.stateStack = [];",
         "    this.moves = [];",
+        "    const now: number = Date.now();",
+        "    this.recorder = new MoveRecorder(now);",
+        "    this.recorder.bindRecords(this.moves);",
+        "    this.undoManager = new UndoManager(undoLimit);",
+        "    this.undoManager.bindUndoStack(this.moves);",
         "    this.selectedNode = -1;",
         "    this.legalTargets = [];",
         "    this.lastMoveNode = -1;",
         "    this.resultText = '';",
-        "    this.lastMoveTime = Date.now();",
-        "    this.startedAt = this.lastMoveTime;",
+        "    this.lastMoveTime = now;",
+        "    this.startedAt = now;",
         "    this.recordId = '';",
         "    this.gameType = config.gameType;",
         "    this.displayName = this.rules.displayName;",
         "    this.restoreViewport(); // K7：恢复上次视口",
-        "    // 五子棋禁手开关注入（M2 起随 config 序列化进 state）",
-        "    if (config.gameType === GameType.GOMOKU) {",
-        "      GomokuRules.forbiddenEnabledStatic = config.forbiddenEnabled;",
-        "    }",
         "    this.refreshStatusText();",
         "  }",
         "",
@@ -13097,12 +13536,33 @@
         "",
         "  // ---- 复盘模式（只读游标） ----",
         "",
-        "  /** 进入复盘：快照全部中间状态，游标停在末尾 */",
+        "  /** 进入复盘：由 ReplayEngine 重放缓存全部中间状态，游标停在末尾 */",
         "  public enterReplay(): void {",
-        "    if (this.moves.length === 0 || this.state === null || this.isRemote()) {",
+        "    if (this.moves.length === 0 || this.state === null || this.config === null || this.isRemote()) {",
         "      return;",
         "    }",
-        "    this.replayStates = this.stateStack.concat([this.state]);",
+        "    const snapshot: GameRecord = this.buildReplayRecord();",
+        "    const engine: ReplayEngine = new ReplayEngine(snapshot);",
+        "    if (engine.isValid()) {",
+        "      this.replayEngine = engine;",
+        "      this.replayStates = engine.getStates();",
+        "      const lastIdx: number = this.replayStates.length - 1;",
+        "      // 手动认输等终局无法由 applyMove 复现，补齐末态状态枚举",
+        "      if (lastIdx >= 0 && this.replayStates[lastIdx].status !== this.state.status) {",
+        "        const base: BaseGameState = this.replayStates[lastIdx];",
+        "        const terminal: BaseGameState = {",
+        "          gameType: base.gameType, board: base.board.slice(), sideToMove: base.sideToMove,",
+        "          halfMoveClock: base.halfMoveClock, fullMoveNumber: base.fullMoveNumber,",
+        "          status: this.state.status, positionHistory: base.positionHistory.slice()",
+        "        };",
+        "        this.replayStates = this.replayStates.slice();",
+        "        this.replayStates[lastIdx] = terminal;",
+        "      }",
+        "      engine.last();",
+        "    } else {",
+        "      this.replayEngine = null;",
+        "      this.replayStates = this.stateStack.concat([this.state]);",
+        "    }",
         "    this.replayActive = true;",
         "    this.replayCursor = this.replayStates.length - 1;",
         "    this.replayAutoPlay = false;",
@@ -13111,56 +13571,92 @@
         "    this.legalTargets = [];",
         "  }",
         "",
+        "  /** 构造供 ReplayEngine 重放的当前棋谱快照 */",
+        "  private buildReplayRecord(): GameRecord {",
+        "    const snaps: MoveSnapshot[] = [];",
+        "    for (let i: number = 0; i < this.moves.length; i++) {",
+        "      const m: MoveRecord = this.moves[i];",
+        "      const snap: MoveSnapshot = {",
+        "        index: m.index, side: m.side, from: m.from, to: m.to, path: m.path,",
+        "        captured: m.captured, promotion: m.promotion, flags: m.flags,",
+        "        notation: m.notation, timestamp: m.timestamp, elapsedMs: m.elapsedMs",
+        "      };",
+        "      snaps.push(snap);",
+        "    }",
+        "    const now: number = Date.now();",
+        "    const record: GameRecord = {",
+        "      id: this.recordId,",
+        "      schemaVersion: RECORD_SCHEMA_VERSION,",
+        "      title: this.displayName,",
+        "      config: this.config as GameConfig,",
+        "      moves: snaps,",
+        "      result: null,",
+        "      status: this.state !== null ? this.state.status : GameStatus.PLAYING,",
+        "      createdAt: this.startedAt > 0 ? this.startedAt : now,",
+        "      updatedAt: now,",
+        "      totalElapsedMs: 0,",
+        "      undoLimit: this.undoLimit,",
+        "      undoUsed: this.undoUsed,",
+        "      snapshot: ''",
+        "    };",
+        "    return record;",
+        "  }",
+        "",
         "  public exitReplay(): void {",
         "    this.replayActive = false;",
         "    this.replayAutoPlay = false;",
+        "    this.replayEngine = null;",
+        "    this.replayStates = [];",
         "    this.refreshStatusText();",
         "  }",
         "",
         "  public replayFirst(): void {",
-        "    if (this.replayActive) {",
-        "      this.replayCursor = 0;",
+        "    if (this.replayActive && this.replayEngine !== null) {",
+        "      this.replayEngine.first();",
+        "      this.replayCursor = this.replayEngine.getCursor();",
         "    }",
         "  }",
         "",
         "  public replayLast(): void {",
-        "    if (this.replayActive) {",
-        "      this.replayCursor = this.replayStates.length - 1;",
+        "    if (this.replayActive && this.replayEngine !== null) {",
+        "      this.replayEngine.last();",
+        "      this.replayCursor = this.replayEngine.getCursor();",
         "    }",
         "  }",
         "",
         "  public replayPrev(): boolean {",
-        "    if (this.replayActive && this.replayCursor > 0) {",
-        "      this.replayCursor--;",
-        "      return true;",
+        "    if (!this.replayActive || this.replayEngine === null) {",
+        "      return false;",
         "    }",
-        "    return false;",
+        "    const ok: boolean = this.replayEngine.prev();",
+        "    this.replayCursor = this.replayEngine.getCursor();",
+        "    return ok;",
         "  }",
         "",
         "  public replayNext(): boolean {",
-        "    if (this.replayActive && this.replayCursor < this.replayStates.length - 1) {",
-        "      this.replayCursor++;",
-        "      return true;",
+        "    if (!this.replayActive || this.replayEngine === null) {",
+        "      this.replayAutoPlay = false;",
+        "      return false;",
         "    }",
-        "    this.replayAutoPlay = false;",
-        "    return false;",
+        "    const ok: boolean = this.replayEngine.next();",
+        "    this.replayCursor = this.replayEngine.getCursor();",
+        "    if (!ok) {",
+        "      this.replayAutoPlay = false;",
+        "    }",
+        "    return ok;",
         "  }",
         "",
         "  public replaySeek(index: number): void {",
-        "    if (!this.replayActive) {",
+        "    if (!this.replayActive || this.replayEngine === null) {",
         "      return;",
         "    }",
-        "    if (index < 0) {",
-        "      this.replayCursor = 0;",
-        "    } else if (index > this.replayStates.length - 1) {",
-        "      this.replayCursor = this.replayStates.length - 1;",
-        "    } else {",
-        "      this.replayCursor = index;",
-        "    }",
+        "    this.replayEngine.seek(index);",
+        "    this.replayCursor = this.replayEngine.getCursor();",
         "  }",
         "",
         "  public getReplayTotal(): number {",
-        "    return this.replayStates.length > 0 ? this.replayStates.length - 1 : 0;",
+        "    return this.replayEngine !== null ? this.replayEngine.getTotal()",
+        "      : (this.replayStates.length > 0 ? this.replayStates.length - 1 : 0);",
         "  }",
         "",
         "  /** 渲染层统一取显示状态：复盘时返回游标局面，否则当前局面 */",
@@ -13178,6 +13674,9 @@
         "  public getDisplayLastMove(): number {",
         "    if (!this.replayActive) {",
         "      return this.lastMoveNode;",
+        "    }",
+        "    if (this.replayEngine !== null) {",
+        "      return this.replayEngine.getLastMoveNode();",
         "    }",
         "    if (this.replayCursor <= 0) {",
         "      return -1;",
@@ -13201,37 +13700,33 @@
         "  }",
         "",
         "  public canUndo(): boolean {",
-        "    if (this.isRemote()) {",
+        "    if (this.isRemote() || this.undoManager === null) {",
         "      return false; // 联机撤销由主机悔棋流程处理",
         "    }",
-        "    if (this.state === null || this.moves.length === 0) {",
-        "      return false;",
-        "    }",
-        "    if (this.undoLimit < 0) {",
-        "      return true;",
-        "    }",
-        "    return this.undoUsed < this.undoLimit;",
+        "    return this.state !== null && this.moves.length > 0 && this.undoManager.canUndo();",
         "  }",
         "",
         "  public undo(): boolean {",
-        "    if (!this.canUndo() || this.state === null) {",
+        "    if (!this.canUndo() || this.state === null || this.undoManager === null || this.recorder === null) {",
         "      return false;",
         "    }",
-        "    const lastMove: MoveRecord | undefined = this.moves[this.moves.length - 1];",
-        "    this.moves.pop();",
+        "    // UndoManager 共享 vm.moves 数组：内部完成 pop + 重做栈入栈 + 配额扣减",
+        "    const undone: MoveRecord | null = this.undoManager.undo();",
+        "    if (undone === null) {",
+        "      return false;",
+        "    }",
         "    const prevState: BaseGameState | undefined = this.stateStack.pop();",
         "    if (prevState === undefined) {",
         "      return false;",
         "    }",
-        "    // 记录可重做走法（从被撤销记录还原 GameMove）",
-        "    if (lastMove !== undefined) {",
-        "      this.redoStack.push({",
-        "        from: lastMove.from, to: lastMove.to, path: lastMove.path,",
-        "        captured: lastMove.captured, promotion: lastMove.promotion, flags: lastMove.flags",
-        "      });",
+        "    this.recorder.syncTimer();",
+        "    this.lastMoveTime = this.recorder.getLastMoveWall();",
+        "    if (this.undoLimit < 0) {",
+        "      this.undoUsed++;",
+        "    } else {",
+        "      this.undoUsed = Math.max(0, this.undoLimit - this.undoManager.getRemaining());",
         "    }",
         "    this.state = prevState;",
-        "    this.undoUsed++;",
         "    this.selectedNode = -1;",
         "    this.legalTargets = [];",
         "    const lastIdx: number = this.moves.length - 1;",
@@ -13243,19 +13738,24 @@
         "",
         "  /** 重做：重新执行最近被撤销的走法（不返还撤销配额） */",
         "  public canRedo(): boolean {",
-        "    return !this.replayActive && !this.isRemote() && this.redoStack.length > 0",
-        "      && this.state !== null && this.state.status === GameStatus.PLAYING;",
+        "    return !this.replayActive && !this.isRemote() && this.undoManager !== null",
+        "      && this.undoManager.canRedo() && this.state !== null",
+        "      && this.state.status === GameStatus.PLAYING;",
         "  }",
         "",
         "  public redo(): boolean {",
-        "    if (!this.canRedo()) {",
+        "    if (!this.canRedo() || this.undoManager === null || this.recorder === null) {",
         "      return false;",
         "    }",
-        "    const move: GameMove | undefined = this.redoStack.pop();",
-        "    if (move === undefined) {",
+        "    const restored: MoveRecord | null = this.undoManager.redo();",
+        "    if (restored === null) {",
         "      return false;",
         "    }",
-        "    this.commitMove(move);",
+        "    const move: GameMove = {",
+        "      from: restored.from, to: restored.to, path: restored.path,",
+        "      captured: restored.captured, promotion: restored.promotion, flags: restored.flags",
+        "    };",
+        "    this.commitMove(move, restored);",
         "    return true;",
         "  }",
         "",
@@ -13264,21 +13764,11 @@
         "      return;",
         "    }",
         "    const winner: number = 1 - side;",
-        "    this.state.status = this.winStatusOf(winner);",
+        "    const gameType: GameType = this.config !== null ? this.config.gameType : GameType.GOMOKU;",
+        "    this.state.status = winStatusOf(gameType, winner);",
         "    this.resultText = `${this.sideName(side)}认输，${this.sideName(winner)}获胜`;",
         "    this.refreshStatusText();",
         "    this.notifyAutosave();",
-        "  }",
-        "",
-        "  /** 胜方 -> 状态枚举（象棋红/黑，国象白/黑，五子棋黑/白） */",
-        "  private winStatusOf(winner: number): GameStatus {",
-        "    if (this.gameType === GameType.XIANGQI) {",
-        "      return winner === 0 ? GameStatus.RED_WIN : GameStatus.BLACK_WIN;",
-        "    }",
-        "    if (this.gameType === GameType.CHESS) {",
-        "      return winner === 0 ? GameStatus.WHITE_WIN : GameStatus.BLACK_WIN;",
-        "    }",
-        "    return winner === 0 ? GameStatus.BLACK_WIN : GameStatus.WHITE_WIN;",
         "  }",
         "",
         "  /** 方名称 */",
@@ -13385,20 +13875,28 @@
         "  /** 从存档恢复整局：重放走法重建状态栈，保留原始记谱与用时 */",
         "  public loadFromRecord(record: GameRecord): boolean {",
         "    const rules: GameRules<BaseGameState> = RuleRegistry.get(record.config.gameType);",
+        "    RuleRegistry.init();",
         "    this.rules = rules;",
         "    this.config = record.config;",
         "    this.undoLimit = record.undoLimit;",
         "    this.undoUsed = record.undoUsed;",
-        "    this.redoStack = [];",
         "    this.pendingFrom = -1;",
         "    this.pendingTo = -1;",
         "    this.replayActive = false;",
         "    this.replayAutoPlay = false;",
+        "    this.replayEngine = null;",
         "    this.replayStates = [];",
+        "    this.replayCursor = 0;",
         "    this.topology = rules.createTopology(record.config);",
         "    let st: BaseGameState = rules.createInitialState(record.config);",
         "    this.stateStack = [];",
         "    this.moves = [];",
+        "    const startedAt: number = record.createdAt > 0 ? record.createdAt : Date.now();",
+        "    this.recorder = new MoveRecorder(startedAt);",
+        "    this.recorder.bindRecords(this.moves);",
+        "    this.undoManager = new UndoManager(record.undoLimit);",
+        "    this.undoManager.resetRemaining(record.undoLimit, record.undoUsed);",
+        "    this.undoManager.bindUndoStack(this.moves);",
         "    for (let i: number = 0; i < record.moves.length; i++) {",
         "      const snap: MoveSnapshot = record.moves[i];",
         "      const move: GameMove = {",
@@ -13419,7 +13917,7 @@
         "        flags: snap.flags, notation: snap.notation, timestamp: snap.timestamp,",
         "        elapsedMs: snap.elapsedMs",
         "      };",
-        "      this.moves.push(rec);",
+        "      this.recorder.pushExisting(rec);",
         "    }",
         "    // 认输等终局由存档状态补齐（applyMove 无法复现手动认输）",
         "    if (record.status !== GameStatus.PLAYING && st.status === GameStatus.PLAYING) {",
@@ -13430,16 +13928,13 @@
         "    this.startedAt = record.createdAt;",
         "    const n: number = record.moves.length;",
         "    this.lastMoveNode = n > 0 ? record.moves[n - 1].to : -1;",
-        "    this.lastMoveTime = n > 0 ? record.moves[n - 1].timestamp : record.createdAt;",
+        "    this.lastMoveTime = this.recorder.getLastMoveWall();",
         "    this.selectedNode = -1;",
         "    this.legalTargets = [];",
         "    this.resultText = record.result !== null ? record.result.detail : '';",
         "    this.gameType = record.config.gameType;",
         "    this.displayName = rules.displayName;",
         "    this.restoreViewport();",
-        "    if (record.config.gameType === GameType.GOMOKU) {",
-        "      GomokuRules.forbiddenEnabledStatic = record.config.forbiddenEnabled;",
-        "    }",
         "    this.refreshStatusText();",
         "    console.info(`WYF_DEBUG: loadFromRecord id=${record.id} type=${record.config.gameType}`",
         "      + ` moves=${record.moves.length} status=${this.state.status} inCheck=${this.currentlyInCheck()}`);",
@@ -13494,8 +13989,8 @@
         "    }",
         "  }",
         "",
-        "  private commitMove(move: GameMove): void {",
-        "    if (this.rules === null || this.state === null) {",
+        "  private commitMove(move: GameMove, restoredRecord?: MoveRecord): void {",
+        "    if (this.rules === null || this.state === null || this.recorder === null || this.undoManager === null) {",
         "      return;",
         "    }",
         "    // 联机：走法提交到会话（host 校验/广播；client 转发）",
@@ -13503,7 +13998,9 @@
         "      this.submitRemoteMove(move);",
         "      return;",
         "    }",
-        "    this.redoStack = []; // 新走法使重做分支失效",
+        "    if (restoredRecord === undefined) {",
+        "      this.undoManager.clearRedo(); // 新走法使重做分支失效",
+        "    }",
         "    this.clearPending();",
         "    const before: BaseGameState = this.state;",
         "    const after: BaseGameState = this.rules.applyMove(before, move);",
@@ -13513,22 +14010,10 @@
         "    this.selectedNode = -1;",
         "    this.legalTargets = [];",
         "",
-        "    const now: number = Date.now();",
-        "    const record: MoveRecord = {",
-        "      index: this.moves.length,",
-        "      side: before.sideToMove,",
-        "      from: move.from,",
-        "      to: move.to,",
-        "      path: move.path,",
-        "      captured: move.captured,",
-        "      promotion: move.promotion,",
-        "      flags: move.flags,",
-        "      notation: this.rules.toNotation(before, move),",
-        "      timestamp: now,",
-        "      elapsedMs: now - this.lastMoveTime",
-        "    };",
-        "    this.lastMoveTime = now;",
-        "    this.moves.push(record);",
+        "    const record: MoveRecord = restoredRecord !== undefined",
+        "      ? restoredRecord",
+        "      : this.recorder.append(before.sideToMove, move, this.rules.toNotation(before, move));",
+        "    this.lastMoveTime = this.recorder.getLastMoveWall();",
         "",
         "    const result = this.rules.getResult(after);",
         "    if (result !== null) {",
@@ -13601,6 +14086,8 @@
         "viewmodel/GameSessionVM.ets"
       ],
       "usedBy": [
+        "data/ArchiveService.ets",
+        "pages/Index.ets",
         "view/pages/GamePage.ets",
         "view/pages/HistoryPage.ets",
         "view/pages/HomePage.ets",
@@ -13663,10 +14150,11 @@
     },
     {
       "name": "撤销/重做/复盘",
-      "desc": "VM 内 stateStack/moves/redoStack/replayStates 四栈；撤销扣配额，重做不返还；复盘只读游标",
+      "desc": "VM 委托 MoveRecorder/UndoManager/ReplayEngine 维护 moves/配额/重做栈/复盘状态缓存，公开字段保持 @Observed 兼容；撤销扣配额，重做不返还",
       "files": [
         "viewmodel/GameSessionVM.ets",
         "view/pages/GamePage.ets",
+        "core/record/MoveRecorder.ets",
         "core/record/UndoManager.ets",
         "core/replay/ReplayEngine.ets"
       ]
@@ -13711,49 +14199,76 @@
   ],
   "debts": [
     {
-      "title": "跨设备接续未闭环",
-      "where": "entryability/EntryAbility.ets:33,18",
-      "detail": "onContinue 读取 AppStorage 键 lastAutosaveRecord，但全工程无写入点；continueRecord 写入后也无人消费，onContinue 恒返回 MISMATCH。"
+      "title": "跨设备接续真机条件与体积上限（剩余风险）",
+      "where": "entryability/EntryAbility.ets",
+      "detail": "需同华为账号、WLAN+蓝牙、开启接续；wantParam 超 100KB 返回 REJECT，后续大棋谱需改走 distributedDataObject 并动态申请 DISTRIBUTED_DATASYNC。"
     },
     {
-      "title": "核心工具类未被 VM 使用",
-      "where": "core/record/MoveRecorder.ets, UndoManager.ets, core/replay/ReplayEngine.ets",
-      "detail": "三者均为独立纯逻辑实现；GameSessionVM 自行维护 stateStack/moves/redoStack/replayStates 与撤销配额，存在逻辑重复。"
+      "title": "多人联机传输与名次展示（剩余风险）",
+      "where": "data/LanTransport.ets, view/board/BoardView.ets",
+      "detail": "当前 TCP 实现面向双人对局，3+ 人房间需扩展多连接路由；跳棋多人名次目前体现在结果文案，UI 未做独立排行榜。"
     },
     {
-      "title": "五子棋禁手开关为进程级静态量",
-      "where": "core/rules/gomoku/GomokuRules.ets:174-178",
-      "detail": "forbiddenEnabledStatic 破坏了 applyMove 的纯函数性；同一进程内多局并存或复盘时可能串味。"
+      "title": "网络与复盘体验优化（剩余风险）",
+      "where": "data/LanTransport.ets, view/pages/GamePage.ets",
+      "detail": "UDP 周期广播与 socket 操作仍在 UI 线程，建议后续移入 Worker/taskpool；复盘自动播放中修改速度需重启定时器才生效。"
+    }
+  ],
+  "resolvedDebts": [
+    {
+      "title": "跨设备接续未闭环（已修复）",
+      "where": "entryability/EntryAbility.ets, pages/Index.ets, data/ArchiveService.ets",
+      "detail": "module.json5 开启 continuable/launchType=standard；onContinue 序列化当前 GameRecord 并关闭系统页面栈恢复，无对局 REJECT；onCreate/onNewWant 仅 CONTINUATION 写 continueRecord；Index async await 设置后消费并恢复路由；实现 onWindowStageRestore。"
     },
     {
-      "title": "复盘自动播放速度设置未生效",
-      "where": "view/pages/GamePage.ets:115-124",
-      "detail": "startAutoPlay 硬编码 1200ms，未读取 SettingsStore.replaySpeedMs（设置页可配置 200~5000ms）。"
+      "title": "核心工具类未被 VM 使用（已修复）",
+      "where": "viewmodel/GameSessionVM.ets, core/record/*, core/replay/*",
+      "detail": "VM 通过 bindRecords/bindUndoStack 与委托 canUndo/undo/redo/enterReplay/replay* 将三个工具类接入真实主链路，保留 moves/stateStack/replayCursor 兼容。"
     },
     {
-      "title": "联机悔棋为空实现",
-      "where": "core/net/LanMatch.ets:218-223",
-      "detail": "LanMatchHost.undoOneStep() 直接 return false；handleUndoRequest 仍会递增 undoCount 并广播 UNDO_ACK，客机无法回滚。"
+      "title": "五子棋禁手开关为进程级静态量（已修复）",
+      "where": "core/rules/gomoku/GomokuRules.ets, core/model/GameState.ets",
+      "detail": "删除 forbiddenEnabledStatic；config.forbiddenEnabled 初始化 GomokuState.forbiddenEnabled 并随 applyMove 传递，规则层只读 state。"
     },
     {
-      "title": "联机座位满员判断失效",
-      "where": "core/net/LanMatch.ets:148-156",
-      "detail": "allocateSeat 满员时返回 next（>= playerCount）而非注释约定的 -1，调用方未拦截。"
+      "title": "复盘自动播放速度设置未生效（已修复）",
+      "where": "view/pages/GamePage.ets",
+      "detail": "startAutoPlay 读取 SettingsStore.getInstance().get().replaySpeedMs，Index.aboutToAppear 已 await load(ctx)。"
     },
     {
-      "title": "联机认输胜方状态枚举未棋种化",
-      "where": "core/net/LanMatch.ets:240-244,374-377",
-      "detail": "固定映射为 BLACK_WIN/WHITE_WIN，中国象棋（RED_WIN）等棋种语义不准。"
+      "title": "联机悔棋为空实现（已修复）",
+      "where": "core/net/LanMatch.ets, core/net/LanProtocol.ets",
+      "detail": "主机保留 stateStack，undoOneStep 恢复前局面、清 finished、广播带权威 stateJson 的 UNDO_ACK；handleUndoRequest 仅成功时扣配额，客机解析 stateJson 并 onStateUpdated。"
     },
     {
-      "title": "小地图复盘不跟随游标",
-      "where": "view/board/MinimapView.ets:222",
-      "detail": "draw() 读取 this.vm.state 而非 vm.getDisplayState()，复盘时主棋盘变化但小地图仍显示终局局面。"
+      "title": "联机座位满员判断失效（已修复）",
+      "where": "core/net/LanMatch.ets",
+      "detail": "allocateSeat 满员返回 -1；HELLO 收到负座位发送 JOIN_REJECT，客户端 onNotice 呈现「房间已满」。"
     },
     {
-      "title": "跳棋 3 人以上胜利用和棋占位",
-      "where": "core/rules/checkers/CheckersRules.ets:244-253",
-      "detail": "finishedOrder 记录名次，但 winner>=2 时状态置为 DRAW，未做多人排名展示。"
+      "title": "联机认输胜方状态枚举未棋种化（已修复）",
+      "where": "core/model/GameTypes.ets, core/net/LanMatch.ets",
+      "detail": "抽公共 winStatusOf(gameType, winner) 供 VM/主机/客机共用；GameOverPayload 带 status，多人跳棋认输按 finishedOrder/未认输座位判定。"
+    },
+    {
+      "title": "小地图复盘不跟随游标（已修复）",
+      "where": "view/board/MinimapView.ets",
+      "detail": "draw() 读取 vm.getDisplayState()，与 BoardView 复盘游标同步。"
+    },
+    {
+      "title": "跳棋 3 人以上胜利用和棋占位（已修复）",
+      "where": "core/rules/checkers/CheckersRules.ets",
+      "detail": "finishedOrder[0] 0/1/2 映射 BLACK_WIN/WHITE_WIN/RED_WIN，>=3 保留 DRAW；getResult.detail 写明获胜玩家与完整名次。"
+    },
+    {
+      "title": "官方备份配置偏差（已修复）",
+      "where": "entry/src/main/resources/base/profile/backup_config.json, module.json5, backup/BackupExtension.ets",
+      "detail": "新增 backup_config.json（el2 preferences/files，fullBackupOnly=false）；metadata 改为 $profile:backup_config；Kit 导入 + 零拷贝空实现。"
+    },
+    {
+      "title": "LanTransport 网络稳健性（已修复）",
+      "where": "data/LanTransport.ets",
+      "detail": "on(message/connect) 先于 await 注册，补 on(error) 日志；UDP 广播尝试 bindSocket 绑定 WLAN 并降级；修正 DISTRIBUTED_DATASYNC 误导注释。"
     }
   ],
   "configFiles": [
@@ -13768,6 +14283,10 @@
     {
       "path": "entry/src/main/resources/base/profile/main_pages.json",
       "role": "页面路由表：仅 pages/Index（其余由 Navigation 管理）"
+    },
+    {
+      "path": "entry/src/main/resources/base/profile/backup_config.json",
+      "role": "系统备份范围：el2/base/preferences 与 files，fullBackupOnly=false"
     },
     {
       "path": "oh-package.json5",

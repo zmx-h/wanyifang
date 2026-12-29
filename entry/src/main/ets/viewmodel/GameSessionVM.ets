@@ -6,11 +6,15 @@
 import { BaseGameState } from '../core/model/GameState';
 import type { XiangqiState, ChessState } from '../core/model/GameState';
 import { GameMove } from '../core/model/GameMove';
-import { GameConfig, GameStatus, GameType, MoveFlag, MoveRecord, GameResult } from '../core/model/GameTypes';
+import { GameStatus, GameType, MoveFlag, winStatusOf } from '../core/model/GameTypes';
+import type { GameConfig, GameResult, MoveRecord } from '../core/model/GameTypes';
 import type { GameRecord, MoveSnapshot } from '../core/model/GameRecord';
+import { RECORD_SCHEMA_VERSION } from '../core/model/GameRecord';
+import { MoveRecorder } from '../core/record/MoveRecorder';
+import { UndoManager } from '../core/record/UndoManager';
+import { ReplayEngine } from '../core/replay/ReplayEngine';
 import { GameRules } from '../core/rules/IGameRules';
 import { RuleRegistry } from '../core/rules/RuleRegistry';
-import { GomokuRules } from '../core/rules/gomoku/GomokuRules';
 import { IBoardTopology } from '../core/topology/IBoardTopology';
 import { LanTcpTransport, LanDiscovery } from '../data/LanTransport';
 import { LanMatchHost, LanMatchClient, LanMatchEvents } from '../core/net/LanMatch';
@@ -44,8 +48,10 @@ export class GameSessionVM {
   /** 对局变更后的自动保存钩子（页面注入，避免 VM 直接依赖存储层） */
   public autoSaveHook: ((vm: GameSessionVM) => void) | null = null;
 
-  // ---- 重做（E5：撤销后可重做，不返还配额） ----
-  private redoStack: GameMove[] = [];
+  // ---- 落子记录 / 撤销配额 / 复盘委托给 core 纯逻辑工具类 ----
+  private recorder: MoveRecorder | null = null;
+  private undoManager: UndoManager | null = null;
+  private replayEngine: ReplayEngine | null = null;
 
   // ---- 落子确认（C3：两段式） ----
   public moveConfirmEnabled: boolean = false;
@@ -245,33 +251,37 @@ export class GameSessionVM {
   private lastMoveTime: number = 0;
 
   public startNewGame(config: GameConfig, undoLimit: number): void {
+    RuleRegistry.init();
     this.rules = RuleRegistry.get(config.gameType);
     this.config = config;
     this.undoLimit = undoLimit;
     this.undoUsed = 0;
-    this.redoStack = [];
     this.pendingFrom = -1;
     this.pendingTo = -1;
     this.replayActive = false;
     this.replayAutoPlay = false;
+    this.replayEngine = null;
+    this.replayStates = [];
+    this.replayCursor = 0;
     this.topology = this.rules.createTopology(config);
     this.state = this.rules.createInitialState(config);
     this.stateStack = [];
     this.moves = [];
+    const now: number = Date.now();
+    this.recorder = new MoveRecorder(now);
+    this.recorder.bindRecords(this.moves);
+    this.undoManager = new UndoManager(undoLimit);
+    this.undoManager.bindUndoStack(this.moves);
     this.selectedNode = -1;
     this.legalTargets = [];
     this.lastMoveNode = -1;
     this.resultText = '';
-    this.lastMoveTime = Date.now();
-    this.startedAt = this.lastMoveTime;
+    this.lastMoveTime = now;
+    this.startedAt = now;
     this.recordId = '';
     this.gameType = config.gameType;
     this.displayName = this.rules.displayName;
     this.restoreViewport(); // K7：恢复上次视口
-    // 五子棋禁手开关注入（M2 起随 config 序列化进 state）
-    if (config.gameType === GameType.GOMOKU) {
-      GomokuRules.forbiddenEnabledStatic = config.forbiddenEnabled;
-    }
     this.refreshStatusText();
   }
 
@@ -361,12 +371,33 @@ export class GameSessionVM {
 
   // ---- 复盘模式（只读游标） ----
 
-  /** 进入复盘：快照全部中间状态，游标停在末尾 */
+  /** 进入复盘：由 ReplayEngine 重放缓存全部中间状态，游标停在末尾 */
   public enterReplay(): void {
-    if (this.moves.length === 0 || this.state === null || this.isRemote()) {
+    if (this.moves.length === 0 || this.state === null || this.config === null || this.isRemote()) {
       return;
     }
-    this.replayStates = this.stateStack.concat([this.state]);
+    const snapshot: GameRecord = this.buildReplayRecord();
+    const engine: ReplayEngine = new ReplayEngine(snapshot);
+    if (engine.isValid()) {
+      this.replayEngine = engine;
+      this.replayStates = engine.getStates();
+      const lastIdx: number = this.replayStates.length - 1;
+      // 手动认输等终局无法由 applyMove 复现，补齐末态状态枚举
+      if (lastIdx >= 0 && this.replayStates[lastIdx].status !== this.state.status) {
+        const base: BaseGameState = this.replayStates[lastIdx];
+        const terminal: BaseGameState = {
+          gameType: base.gameType, board: base.board.slice(), sideToMove: base.sideToMove,
+          halfMoveClock: base.halfMoveClock, fullMoveNumber: base.fullMoveNumber,
+          status: this.state.status, positionHistory: base.positionHistory.slice()
+        };
+        this.replayStates = this.replayStates.slice();
+        this.replayStates[lastIdx] = terminal;
+      }
+      engine.last();
+    } else {
+      this.replayEngine = null;
+      this.replayStates = this.stateStack.concat([this.state]);
+    }
     this.replayActive = true;
     this.replayCursor = this.replayStates.length - 1;
     this.replayAutoPlay = false;
@@ -375,56 +406,92 @@ export class GameSessionVM {
     this.legalTargets = [];
   }
 
+  /** 构造供 ReplayEngine 重放的当前棋谱快照 */
+  private buildReplayRecord(): GameRecord {
+    const snaps: MoveSnapshot[] = [];
+    for (let i: number = 0; i < this.moves.length; i++) {
+      const m: MoveRecord = this.moves[i];
+      const snap: MoveSnapshot = {
+        index: m.index, side: m.side, from: m.from, to: m.to, path: m.path,
+        captured: m.captured, promotion: m.promotion, flags: m.flags,
+        notation: m.notation, timestamp: m.timestamp, elapsedMs: m.elapsedMs
+      };
+      snaps.push(snap);
+    }
+    const now: number = Date.now();
+    const record: GameRecord = {
+      id: this.recordId,
+      schemaVersion: RECORD_SCHEMA_VERSION,
+      title: this.displayName,
+      config: this.config as GameConfig,
+      moves: snaps,
+      result: null,
+      status: this.state !== null ? this.state.status : GameStatus.PLAYING,
+      createdAt: this.startedAt > 0 ? this.startedAt : now,
+      updatedAt: now,
+      totalElapsedMs: 0,
+      undoLimit: this.undoLimit,
+      undoUsed: this.undoUsed,
+      snapshot: ''
+    };
+    return record;
+  }
+
   public exitReplay(): void {
     this.replayActive = false;
     this.replayAutoPlay = false;
+    this.replayEngine = null;
+    this.replayStates = [];
     this.refreshStatusText();
   }
 
   public replayFirst(): void {
-    if (this.replayActive) {
-      this.replayCursor = 0;
+    if (this.replayActive && this.replayEngine !== null) {
+      this.replayEngine.first();
+      this.replayCursor = this.replayEngine.getCursor();
     }
   }
 
   public replayLast(): void {
-    if (this.replayActive) {
-      this.replayCursor = this.replayStates.length - 1;
+    if (this.replayActive && this.replayEngine !== null) {
+      this.replayEngine.last();
+      this.replayCursor = this.replayEngine.getCursor();
     }
   }
 
   public replayPrev(): boolean {
-    if (this.replayActive && this.replayCursor > 0) {
-      this.replayCursor--;
-      return true;
+    if (!this.replayActive || this.replayEngine === null) {
+      return false;
     }
-    return false;
+    const ok: boolean = this.replayEngine.prev();
+    this.replayCursor = this.replayEngine.getCursor();
+    return ok;
   }
 
   public replayNext(): boolean {
-    if (this.replayActive && this.replayCursor < this.replayStates.length - 1) {
-      this.replayCursor++;
-      return true;
+    if (!this.replayActive || this.replayEngine === null) {
+      this.replayAutoPlay = false;
+      return false;
     }
-    this.replayAutoPlay = false;
-    return false;
+    const ok: boolean = this.replayEngine.next();
+    this.replayCursor = this.replayEngine.getCursor();
+    if (!ok) {
+      this.replayAutoPlay = false;
+    }
+    return ok;
   }
 
   public replaySeek(index: number): void {
-    if (!this.replayActive) {
+    if (!this.replayActive || this.replayEngine === null) {
       return;
     }
-    if (index < 0) {
-      this.replayCursor = 0;
-    } else if (index > this.replayStates.length - 1) {
-      this.replayCursor = this.replayStates.length - 1;
-    } else {
-      this.replayCursor = index;
-    }
+    this.replayEngine.seek(index);
+    this.replayCursor = this.replayEngine.getCursor();
   }
 
   public getReplayTotal(): number {
-    return this.replayStates.length > 0 ? this.replayStates.length - 1 : 0;
+    return this.replayEngine !== null ? this.replayEngine.getTotal()
+      : (this.replayStates.length > 0 ? this.replayStates.length - 1 : 0);
   }
 
   /** 渲染层统一取显示状态：复盘时返回游标局面，否则当前局面 */
@@ -442,6 +509,9 @@ export class GameSessionVM {
   public getDisplayLastMove(): number {
     if (!this.replayActive) {
       return this.lastMoveNode;
+    }
+    if (this.replayEngine !== null) {
+      return this.replayEngine.getLastMoveNode();
     }
     if (this.replayCursor <= 0) {
       return -1;
@@ -465,37 +535,33 @@ export class GameSessionVM {
   }
 
   public canUndo(): boolean {
-    if (this.isRemote()) {
+    if (this.isRemote() || this.undoManager === null) {
       return false; // 联机撤销由主机悔棋流程处理
     }
-    if (this.state === null || this.moves.length === 0) {
-      return false;
-    }
-    if (this.undoLimit < 0) {
-      return true;
-    }
-    return this.undoUsed < this.undoLimit;
+    return this.state !== null && this.moves.length > 0 && this.undoManager.canUndo();
   }
 
   public undo(): boolean {
-    if (!this.canUndo() || this.state === null) {
+    if (!this.canUndo() || this.state === null || this.undoManager === null || this.recorder === null) {
       return false;
     }
-    const lastMove: MoveRecord | undefined = this.moves[this.moves.length - 1];
-    this.moves.pop();
+    // UndoManager 共享 vm.moves 数组：内部完成 pop + 重做栈入栈 + 配额扣减
+    const undone: MoveRecord | null = this.undoManager.undo();
+    if (undone === null) {
+      return false;
+    }
     const prevState: BaseGameState | undefined = this.stateStack.pop();
     if (prevState === undefined) {
       return false;
     }
-    // 记录可重做走法（从被撤销记录还原 GameMove）
-    if (lastMove !== undefined) {
-      this.redoStack.push({
-        from: lastMove.from, to: lastMove.to, path: lastMove.path,
-        captured: lastMove.captured, promotion: lastMove.promotion, flags: lastMove.flags
-      });
+    this.recorder.syncTimer();
+    this.lastMoveTime = this.recorder.getLastMoveWall();
+    if (this.undoLimit < 0) {
+      this.undoUsed++;
+    } else {
+      this.undoUsed = Math.max(0, this.undoLimit - this.undoManager.getRemaining());
     }
     this.state = prevState;
-    this.undoUsed++;
     this.selectedNode = -1;
     this.legalTargets = [];
     const lastIdx: number = this.moves.length - 1;
@@ -507,19 +573,24 @@ export class GameSessionVM {
 
   /** 重做：重新执行最近被撤销的走法（不返还撤销配额） */
   public canRedo(): boolean {
-    return !this.replayActive && !this.isRemote() && this.redoStack.length > 0
-      && this.state !== null && this.state.status === GameStatus.PLAYING;
+    return !this.replayActive && !this.isRemote() && this.undoManager !== null
+      && this.undoManager.canRedo() && this.state !== null
+      && this.state.status === GameStatus.PLAYING;
   }
 
   public redo(): boolean {
-    if (!this.canRedo()) {
+    if (!this.canRedo() || this.undoManager === null || this.recorder === null) {
       return false;
     }
-    const move: GameMove | undefined = this.redoStack.pop();
-    if (move === undefined) {
+    const restored: MoveRecord | null = this.undoManager.redo();
+    if (restored === null) {
       return false;
     }
-    this.commitMove(move);
+    const move: GameMove = {
+      from: restored.from, to: restored.to, path: restored.path,
+      captured: restored.captured, promotion: restored.promotion, flags: restored.flags
+    };
+    this.commitMove(move, restored);
     return true;
   }
 
@@ -528,21 +599,11 @@ export class GameSessionVM {
       return;
     }
     const winner: number = 1 - side;
-    this.state.status = this.winStatusOf(winner);
+    const gameType: GameType = this.config !== null ? this.config.gameType : GameType.GOMOKU;
+    this.state.status = winStatusOf(gameType, winner);
     this.resultText = `${this.sideName(side)}认输，${this.sideName(winner)}获胜`;
     this.refreshStatusText();
     this.notifyAutosave();
-  }
-
-  /** 胜方 -> 状态枚举（象棋红/黑，国象白/黑，五子棋黑/白） */
-  private winStatusOf(winner: number): GameStatus {
-    if (this.gameType === GameType.XIANGQI) {
-      return winner === 0 ? GameStatus.RED_WIN : GameStatus.BLACK_WIN;
-    }
-    if (this.gameType === GameType.CHESS) {
-      return winner === 0 ? GameStatus.WHITE_WIN : GameStatus.BLACK_WIN;
-    }
-    return winner === 0 ? GameStatus.BLACK_WIN : GameStatus.WHITE_WIN;
   }
 
   /** 方名称 */
@@ -649,20 +710,28 @@ export class GameSessionVM {
   /** 从存档恢复整局：重放走法重建状态栈，保留原始记谱与用时 */
   public loadFromRecord(record: GameRecord): boolean {
     const rules: GameRules<BaseGameState> = RuleRegistry.get(record.config.gameType);
+    RuleRegistry.init();
     this.rules = rules;
     this.config = record.config;
     this.undoLimit = record.undoLimit;
     this.undoUsed = record.undoUsed;
-    this.redoStack = [];
     this.pendingFrom = -1;
     this.pendingTo = -1;
     this.replayActive = false;
     this.replayAutoPlay = false;
+    this.replayEngine = null;
     this.replayStates = [];
+    this.replayCursor = 0;
     this.topology = rules.createTopology(record.config);
     let st: BaseGameState = rules.createInitialState(record.config);
     this.stateStack = [];
     this.moves = [];
+    const startedAt: number = record.createdAt > 0 ? record.createdAt : Date.now();
+    this.recorder = new MoveRecorder(startedAt);
+    this.recorder.bindRecords(this.moves);
+    this.undoManager = new UndoManager(record.undoLimit);
+    this.undoManager.resetRemaining(record.undoLimit, record.undoUsed);
+    this.undoManager.bindUndoStack(this.moves);
     for (let i: number = 0; i < record.moves.length; i++) {
       const snap: MoveSnapshot = record.moves[i];
       const move: GameMove = {
@@ -683,7 +752,7 @@ export class GameSessionVM {
         flags: snap.flags, notation: snap.notation, timestamp: snap.timestamp,
         elapsedMs: snap.elapsedMs
       };
-      this.moves.push(rec);
+      this.recorder.pushExisting(rec);
     }
     // 认输等终局由存档状态补齐（applyMove 无法复现手动认输）
     if (record.status !== GameStatus.PLAYING && st.status === GameStatus.PLAYING) {
@@ -694,16 +763,13 @@ export class GameSessionVM {
     this.startedAt = record.createdAt;
     const n: number = record.moves.length;
     this.lastMoveNode = n > 0 ? record.moves[n - 1].to : -1;
-    this.lastMoveTime = n > 0 ? record.moves[n - 1].timestamp : record.createdAt;
+    this.lastMoveTime = this.recorder.getLastMoveWall();
     this.selectedNode = -1;
     this.legalTargets = [];
     this.resultText = record.result !== null ? record.result.detail : '';
     this.gameType = record.config.gameType;
     this.displayName = rules.displayName;
     this.restoreViewport();
-    if (record.config.gameType === GameType.GOMOKU) {
-      GomokuRules.forbiddenEnabledStatic = record.config.forbiddenEnabled;
-    }
     this.refreshStatusText();
     console.info(`WYF_DEBUG: loadFromRecord id=${record.id} type=${record.config.gameType}`
       + ` moves=${record.moves.length} status=${this.state.status} inCheck=${this.currentlyInCheck()}`);
@@ -758,8 +824,8 @@ export class GameSessionVM {
     }
   }
 
-  private commitMove(move: GameMove): void {
-    if (this.rules === null || this.state === null) {
+  private commitMove(move: GameMove, restoredRecord?: MoveRecord): void {
+    if (this.rules === null || this.state === null || this.recorder === null || this.undoManager === null) {
       return;
     }
     // 联机：走法提交到会话（host 校验/广播；client 转发）
@@ -767,7 +833,9 @@ export class GameSessionVM {
       this.submitRemoteMove(move);
       return;
     }
-    this.redoStack = []; // 新走法使重做分支失效
+    if (restoredRecord === undefined) {
+      this.undoManager.clearRedo(); // 新走法使重做分支失效
+    }
     this.clearPending();
     const before: BaseGameState = this.state;
     const after: BaseGameState = this.rules.applyMove(before, move);
@@ -777,22 +845,10 @@ export class GameSessionVM {
     this.selectedNode = -1;
     this.legalTargets = [];
 
-    const now: number = Date.now();
-    const record: MoveRecord = {
-      index: this.moves.length,
-      side: before.sideToMove,
-      from: move.from,
-      to: move.to,
-      path: move.path,
-      captured: move.captured,
-      promotion: move.promotion,
-      flags: move.flags,
-      notation: this.rules.toNotation(before, move),
-      timestamp: now,
-      elapsedMs: now - this.lastMoveTime
-    };
-    this.lastMoveTime = now;
-    this.moves.push(record);
+    const record: MoveRecord = restoredRecord !== undefined
+      ? restoredRecord
+      : this.recorder.append(before.sideToMove, move, this.rules.toNotation(before, move));
+    this.lastMoveTime = this.recorder.getLastMoveWall();
 
     const result = this.rules.getResult(after);
     if (result !== null) {

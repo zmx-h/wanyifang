@@ -78,3 +78,27 @@ export function createDefaultConfig(gameType: GameType): GameConfig {
   };
   return config;
 }
+
+/** 胜方座位 -> GameStatus 统一映射（VM / 联机主机 / 联机客机共用） */
+export function winStatusOf(gameType: GameType, winner: number): GameStatus {
+  if (gameType === GameType.XIANGQI) {
+    return winner === 0 ? GameStatus.RED_WIN : GameStatus.BLACK_WIN;
+  }
+  if (gameType === GameType.CHESS) {
+    return winner === 0 ? GameStatus.WHITE_WIN : GameStatus.BLACK_WIN;
+  }
+  if (gameType === GameType.GOMOKU || gameType === GameType.GO) {
+    return winner === 0 ? GameStatus.BLACK_WIN : GameStatus.WHITE_WIN;
+  }
+  // 跳棋多人：前三名分别对应黑/白/红胜，其余按和棋（detail 写明名次）
+  if (winner === 0) {
+    return GameStatus.BLACK_WIN;
+  }
+  if (winner === 1) {
+    return GameStatus.WHITE_WIN;
+  }
+  if (winner === 2) {
+    return GameStatus.RED_WIN;
+  }
+  return GameStatus.DRAW;
+}

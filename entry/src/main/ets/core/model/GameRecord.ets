@@ -35,6 +35,42 @@ export interface GameRecord {
 }
 
 export const RECORD_SCHEMA_VERSION: number = 1;
+/** 跨设备接续 wantParam 自定义键（避开 version/targetDevice/sessionId 等系统键） */
+export const CONTINUE_KEY: string = 'boardgames_continue_record';
+/** wantParam 建议上限 100KB；超限返回空串，需改走分布式数据对象 */
+export const CONTINUE_MAX_BYTES: number = 100 * 1024;
+
+/** 序列化当前对局用于接续；超限返回空串 */
+export function serializeContinueRecord(record: GameRecord): string {
+  const json: string = JSON.stringify(record);
+  return json.length < CONTINUE_MAX_BYTES ? json : '';
+}
+
+/** 解析并校验对端传入的接续记录，坏包返回 null */
+export function parseContinueRecord(json: string): GameRecord | null {
+  if (json.length === 0 || json.length >= CONTINUE_MAX_BYTES) {
+    return null;
+  }
+  try {
+    const parsed: GameRecord = JSON.parse(json) as GameRecord;
+    if (parsed === null || typeof parsed !== 'object') {
+      return null;
+    }
+    if (parsed.schemaVersion !== RECORD_SCHEMA_VERSION || typeof parsed.status !== 'string') {
+      return null;
+    }
+    if (parsed.config === null || typeof parsed.config !== 'object'
+      || typeof parsed.config.gameType !== 'string' || parsed.config.gameType.length === 0) {
+      return null;
+    }
+    if (!Array.isArray(parsed.moves)) {
+      return null;
+    }
+    return parsed;
+  } catch (e) {
+    return null;
+  }
+}
 
 /** 从记录派生展示信息（列表用） */
 export interface RecordSummary {

@@ -19,6 +19,8 @@ export interface BaseGameState {
 export interface GomokuState extends BaseGameState {
   lastMoveNode: number;
   stoneCount: number;
+  /** basic 长连禁手开关（随开局配置进入局面，保证 applyMove 纯函数性） */
+  forbiddenEnabled: boolean;
 }
 
 // ---- 以下棋种状态在 M3~M6 中使用，此处先占位定义 ----

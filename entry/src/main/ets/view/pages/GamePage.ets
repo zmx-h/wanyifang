@@ -9,6 +9,7 @@ import { BoardView } from '../board/BoardView';
 import { MinimapView, MINIMAP_W, MINIMAP_H } from '../board/MinimapView';
 import { GameStatus, GameType } from '../../core/model/GameTypes';
 import { ArchiveService } from '../../data/ArchiveService';
+import { SettingsStore } from '../../data/SettingsStore';
 import { promptAction } from '@kit.ArkUI';
 
 const WIDE_BREAKPOINT: number = 600; // vp，折叠屏展开/平板阈值
@@ -114,13 +115,14 @@ struct GameContent {
 
   private startAutoPlay(): void {
     this.stopAutoPlay();
+    const interval: number = SettingsStore.getInstance().get().replaySpeedMs;
     this.vm.replayAutoPlay = true;
     this.autoPlayTimer = setInterval(() => {
       const ok: boolean = this.vm.replayNext();
       if (!ok) {
         this.stopAutoPlay();
       }
-    }, 1200);
+    }, interval);
   }
 
   private stopAutoPlay(): void {

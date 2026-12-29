@@ -219,7 +219,7 @@ export struct MinimapView {
   private draw(): void {
     const ctx = this.context2d;
     const topology = this.vm.topology;
-    const state = this.vm.state;
+    const state = this.vm.getDisplayState();
     if (topology === null || state === null) {
       return;
     }

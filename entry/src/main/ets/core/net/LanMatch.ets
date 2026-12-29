@@ -11,15 +11,14 @@
 
 import type { GameRules } from '../rules/IGameRules';
 import { RuleRegistry } from '../rules/RuleRegistry';
-import { GameStatus } from '../model/GameTypes';
-import { GameType } from '../model/GameTypes';
+import { GameStatus, GameType, winStatusOf } from '../model/GameTypes';
 import type { GameConfig, GameResult } from '../model/GameTypes';
 import type { BaseGameState } from '../model/GameState';
 import type { GameMove } from '../model/GameMove';
 import { LanMessageType, LanProtocol } from './LanProtocol';
 import type {
   LanMessage, ILanTransport, SyncPayload, HelloPayload, MoveAckPayload, MovePayload,
-  WelcomePayload, RejectPayload, GameOverPayload, ChatPayload
+  WelcomePayload, RejectPayload, UndoPayload, GameOverPayload, ChatPayload
 } from './LanProtocol';
 
 /** 会话事件回调 */
@@ -34,6 +33,11 @@ export interface LanMatchEvents {
   onNotice: (text: string) => void;
 }
 
+/** 多人棋种（跳棋）状态中的完赛名次扩展 */
+interface MultiPlayerState extends BaseGameState {
+  finishedOrder: number[];
+}
+
 // ================= 主机 =================
 
 export class LanMatchHost {
@@ -41,6 +45,8 @@ export class LanMatchHost {
   private config: GameConfig;
   private rules: GameRules<BaseGameState>;
   private state: BaseGameState;
+  private stateStack: BaseGameState[] = [];
+  private resignedSeats: number[] = [];
   private transport: ILanTransport;
   private events: LanMatchEvents;
   private seq: number = 0;
@@ -77,11 +83,8 @@ export class LanMatchHost {
     return this.applyAndBroadcast(0, move);
   }
 
-  /** 主机本地撤一步 */
+  /** 主机本地撤一步（回滚权威状态并清除终局标志） */
   localUndo(): boolean {
-    if (this.finished) {
-      return false;
-    }
     return this.undoOneStep();
   }
 
@@ -94,6 +97,9 @@ export class LanMatchHost {
         }
         const seat: number = this.allocateSeat();
         if (seat < 0) {
+          const reject: RejectPayload = { reason: '房间已满' };
+          this.sendTo(fromSeat, LanMessageType.JOIN_REJECT, JSON.stringify(reject));
+          this.events.onNotice('房间已满，拒绝加入');
           return;
         }
         const welcome: WelcomePayload = {
@@ -146,10 +152,10 @@ export class LanMatchHost {
   }
 
   private allocateSeat(): number {
-    // 双人：seat 1；多人（跳棋）按序递增
+    // 双人：seat 1；多人（跳棋）按序递增；满员返回 -1
     const next: number = this.guestSeats.length + 1;
     if (next >= this.config.playerCount) {
-      return next; // 满员则拒绝（seat >= playerCount 视为拒绝）
+      return -1;
     }
     this.guestSeats.push(next);
     return next;
@@ -179,6 +185,7 @@ export class LanMatchHost {
       this.rejectMove(moverSeat, '走法执行失败');
       return false;
     }
+    this.stateStack.push(this.state); // 保存走法前局面，供悔棋真正回滚
     this.state = next;
     const ack: MoveAckPayload = {
       move: { from: move.from, to: move.to, path: move.path, promotion: move.promotion },
@@ -193,7 +200,8 @@ export class LanMatchHost {
       this.finished = true;
       const overMsg: GameOverPayload = {
         winner: result.winner, reason: result.reason, detail: result.detail,
-        stateJson: JSON.stringify(this.state)
+        stateJson: JSON.stringify(this.state),
+        status: winStatusOf(this.config.gameType, result.winner)
       };
       this.broadcast(LanMessageType.GAME_OVER, JSON.stringify(overMsg));
       this.events.onGameOver(result);
@@ -210,16 +218,25 @@ export class LanMatchHost {
       this.undoReject('悔棋次数已达上限');
       return;
     }
+    if (!this.undoOneStep()) {
+      this.undoReject('没有可悔的棋');
+      return;
+    }
     this.undoCount++;
-    this.undoOneStep();
-    this.broadcast(LanMessageType.UNDO_ACK, '{}');
   }
 
+  /** 真正回滚一步：恢复走法前局面、清除终局、广播权威 stateJson */
   private undoOneStep(): boolean {
-    if (this.state === null) {
+    const prev: BaseGameState | undefined = this.stateStack.pop();
+    if (prev === undefined) {
       return false;
     }
-    return false;
+    this.state = prev;
+    this.finished = false;
+    const ack: UndoPayload = { stateJson: JSON.stringify(this.state) };
+    this.broadcast(LanMessageType.UNDO_ACK, JSON.stringify(ack));
+    this.events.onStateUpdated(this.state, -1);
+    return true;
   }
 
   private undoReject(reason: string): void {
@@ -232,16 +249,36 @@ export class LanMatchHost {
       return;
     }
     this.finished = true;
-    const winner: number = 1 - seat;
+    this.resignedSeats.push(seat);
+    let winner: number = 1 - seat;
+    if (this.config.gameType === GameType.CHINESE_CHECKERS && this.config.playerCount > 2) {
+      winner = this.checkersWinnerAfterResign();
+    }
     const detail: string = `座位 ${seat} 认输`;
-    this.broadcast(LanMessageType.GAME_OVER, JSON.stringify({
-      winner: winner, reason: 'resign', detail: detail, stateJson: JSON.stringify(this.state)
-    }));
+    const status: GameStatus = winStatusOf(this.config.gameType, winner);
+    const over: GameOverPayload = {
+      winner: winner, reason: 'resign', detail: detail,
+      stateJson: JSON.stringify(this.state), status: status
+    };
+    this.broadcast(LanMessageType.GAME_OVER, JSON.stringify(over));
     const result: GameResult = {
-      status: winner === 0 ? GameStatus.BLACK_WIN : GameStatus.WHITE_WIN,
-      winner: winner, reason: 'resign', detail: detail
+      status: status, winner: winner, reason: 'resign', detail: detail
     };
     this.events.onGameOver(result);
+  }
+
+  /** 多人跳棋认输：先看已完赛名次，否则取最后未认输的座位 */
+  private checkersWinnerAfterResign(): number {
+    const multi: MultiPlayerState = this.state as MultiPlayerState;
+    if (Array.isArray(multi.finishedOrder) && multi.finishedOrder.length > 0) {
+      return multi.finishedOrder[0];
+    }
+    for (let s: number = 0; s < this.config.playerCount; s++) {
+      if (!this.resignedSeats.includes(s)) {
+        return s;
+      }
+    }
+    return -1;
   }
 
   private sendSync(seat: number): void {
@@ -358,10 +395,20 @@ export class LanMatchClient {
         this.events.onNotice(`走法被拒：${p.reason}`);
         break;
       }
-      case LanMessageType.UNDO_ACK:
-        this.events.onNotice('对方接受悔棋，请重走');
-        // 客机无法本地回滚（无状态栈），等待主机下条 MOVE_ACK/SYNC
+      case LanMessageType.JOIN_REJECT: {
+        const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;
+        this.events.onNotice(`加入被拒：${p.reason}`);
         break;
+      }
+      case LanMessageType.UNDO_ACK: {
+        const p: UndoPayload = JSON.parse(msg.payload) as UndoPayload;
+        if (typeof p.stateJson === 'string' && p.stateJson.length > 0) {
+          this.applyStateJson(p.stateJson);
+          this.events.onStateUpdated(this.state as BaseGameState, -1);
+        }
+        this.events.onNotice('对方接受悔棋，请重走');
+        break;
+      }
       case LanMessageType.UNDO_REJECT: {
         const p: RejectPayload = JSON.parse(msg.payload) as RejectPayload;
         this.events.onNotice(`悔棋被拒：${p.reason}`);
@@ -371,9 +418,10 @@ export class LanMatchClient {
         this.finished = true;
         const p: GameOverPayload = JSON.parse(msg.payload) as GameOverPayload;
         this.applyStateJson(p.stateJson);
+        const status: GameStatus = p.status !== undefined
+          ? p.status : winStatusOf(this.gameType, p.winner);
         const result: GameResult = {
-          status: p.winner === 0 ? GameStatus.BLACK_WIN : (p.winner === 1 ? GameStatus.WHITE_WIN : GameStatus.DRAW),
-          winner: p.winner, reason: p.reason, detail: p.detail
+          status: status, winner: p.winner, reason: p.reason, detail: p.detail
         };
         this.events.onGameOver(result);
         break;

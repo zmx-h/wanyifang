@@ -50,7 +50,8 @@ export class GomokuRules implements GameRules<GomokuState> {
       status: GameStatus.PLAYING,
       positionHistory: [],
       lastMoveNode: -1,
-      stoneCount: 0
+      stoneCount: 0,
+      forbiddenEnabled: config.forbiddenEnabled
     };
     return state;
   }
@@ -106,7 +107,8 @@ export class GomokuRules implements GameRules<GomokuState> {
       status: state.status,
       positionHistory: state.positionHistory.slice(),
       lastMoveNode: move.to,
-      stoneCount: state.stoneCount + 1
+      stoneCount: state.stoneCount + 1,
+      forbiddenEnabled: state.forbiddenEnabled
     };
     next.board[move.to] = stone;
     next.positionHistory.push(this.getPositionKey(next));
@@ -165,17 +167,10 @@ export class GomokuRules implements GameRules<GomokuState> {
     return side === 0 ? GomokuRules.BLACK : GomokuRules.WHITE;
   }
 
-  /** 是否启用 basic 长连禁手（由配置传入，M1 通过 config.forbiddenEnabled） */
+  /** 是否启用 basic 长连禁手：只读 state.forbiddenEnabled，保持 applyMove 纯函数性 */
   private isOverlineForbidden(state: GomokuState, runLen: number): boolean {
-    // 通过 positionHistory 长度无法拿到 config，这里约定：
-    // GameSessionVM 在创建 state 前已校验 config，禁手开关由 VM 侧
-    // 通过 forbiddenEnabled 标记传入（见 GameSessionVM.forbiddenEnabled）。
-    // 规则层保持纯函数：由调用方在 applyMove 前通过 setForbidden 开关注入。
-    return runLen >= 6 && GomokuRules.forbiddenEnabledStatic;
+    return runLen >= 6 && state.forbiddenEnabled;
   }
-
-  /** 静态禁手开关（进程级，M2 将随 GameConfig 一起序列化到 state） */
-  static forbiddenEnabledStatic: boolean = false;
 
   /** 以落点为中心，四方向最大连续长度 */
   maxRunLength(board: number[], node: number, stone: number): number {

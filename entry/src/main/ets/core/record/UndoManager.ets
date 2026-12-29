@@ -18,6 +18,20 @@ export class UndoManager {
     this.remaining = undoLimit;
   }
 
+  /** 绑定外部（@Observed VM）的 moves 数组作为撤销栈，消除重复存储 */
+  bindUndoStack(records: MoveRecord[]): void {
+    this.undoStack = records;
+  }
+
+  /** 从存档恢复剩余撤销配额 */
+  resetRemaining(undoLimit: number, used: number): void {
+    this.remaining = undoLimit < 0 ? -1 : Math.max(0, undoLimit - used);
+  }
+
+  getRedoRecords(): MoveRecord[] {
+    return this.redoStack;
+  }
+
   /** 当前总步数（含已撤销的历史，不含重做区） */
   getTotal(): number {
     return this.undoStack.length;

@@ -1,4 +1,4 @@
-// [API 23+] 云备份扩展（G3）：系统云空间自动备份/恢复设置与对局数据
+// [API 23+] 系统备份扩展（G3）：由 backup_config.json 声明范围，框架自动零拷贝备份/恢复
 // 位置：entry/src/main/ets/backup/BackupExtension.ets
 // 注册：module.json5 中声明：
 //   "extensionAbilities": [{
@@ -8,58 +8,27 @@
 //     "exported": false,
 //     "metadata": [{
 //       "name": "ohos.extension.backup",
-//       "value": "backupRestore"
+//       "resource": "$profile:backup_config"
 //     }]
 //   }]
-// 备份范围（module.json5 backupExtension 配置）：
-//   preferences/（设置）+ files/records/（对局棋谱）
+// 备份范围（resources/base/profile/backup_config.json）：
+//   data/storage/el2/base/preferences/（设置）+ data/storage/el2/base/files/（含 records/ 棋谱）
+// fullBackupOnly=false：恢复时直接覆盖沙箱原路径，无需在回调中手工拷贝。
 
-import BackupExtensionAbility from '@ohos.application.BackupExtensionAbility';
-import fileFs from '@ohos.file.fs';
+import { BackupExtensionAbility, BundleVersion } from '@kit.CoreFileKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+
+const DOMAIN: number = 0x0001;
+const TAG: string = 'BackupExtension';
 
 export default class BackupExtension extends BackupExtensionAbility {
-  /** 系统备份：把应用沙箱内数据复制到备份目录 */
+  /** 备份准备阶段：范围由 backup_config.json 声明，空实现由框架自动完成 */
   async onBackup(): Promise<void> {
-    const srcDirs: string[] = [
-      this.context.preferencesDir,
-      `${this.context.filesDir}/records`
-    ];
-    const backupDir: string = `${this.context.cacheDir}/backup`;
-    if (!fileFs.accessSync(backupDir)) {
-      fileFs.mkdirSync(backupDir, true);
-    }
-    for (let i: number = 0; i < srcDirs.length; i++) {
-      const src: string = srcDirs[i];
-      if (!fileFs.accessSync(src)) {
-        continue;
-      }
-      const names: string[] = fileFs.listFileSync(src);
-      for (let j: number = 0; j < names.length; j++) {
-        const srcFile: string = `${src}/${names[j]}`;
-        if (fileFs.statSync(srcFile).isFile()) {
-          fileFs.copyFileSync(srcFile, `${backupDir}/${i}_${names[j]}`);
-        }
-      }
-    }
+    hilog.info(DOMAIN, TAG, 'onBackup: delegated to backup_config.json');
   }
 
-  /** 系统恢复：把备份目录数据写回应用沙箱 */
-  async onRestore(): Promise<void> {
-    const backupDir: string = `${this.context.cacheDir}/backup`;
-    if (!fileFs.accessSync(backupDir)) {
-      return;
-    }
-    const names: string[] = fileFs.listFileSync(backupDir);
-    for (let j: number = 0; j < names.length; j++) {
-      const name: string = names[j];
-      const prefix: string = name.split('_')[0];
-      const realName: string = name.slice(name.indexOf('_') + 1);
-      const dstDir: string = prefix === '0' ? this.context.preferencesDir
-        : `${this.context.filesDir}/records`;
-      if (!fileFs.accessSync(dstDir)) {
-        fileFs.mkdirSync(dstDir, true);
-      }
-      fileFs.copyFileSync(`${backupDir}/${name}`, `${dstDir}/${realName}`);
-    }
+  /** 恢复完成阶段：fullBackupOnly=false 已直接还原到沙箱，空实现 */
+  async onRestore(bundleVersion: BundleVersion): Promise<void> {
+    hilog.info(DOMAIN, TAG, 'onRestore: bundleVersion=%{public}s', bundleVersion.name);
   }
 }

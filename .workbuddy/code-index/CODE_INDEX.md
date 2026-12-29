@@ -8,8 +8,8 @@
 | 指标 | 数值 |
 | --- | --- |
 | 业务源码文件 | 36 |
-| 源码总行数 | 9557 |
-| 提取符号数 | 598 |
+| 源码总行数 | 9885 |
+| 提取符号数 | 623 |
 | 分层数 | 12 |
 
 五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；
@@ -43,6 +43,7 @@ entry/src/main/ets/
 - `AppScope/app.json5` — 应用级配置：bundleName=com.ruoan.wanyifang，版本 1.0.0
 - `entry/src/main/module.json5` — 模块配置：EntryAbility、BackupExtension、INTERNET/GET_NETWORK_INFO 权限、phone/tablet/2in1
 - `entry/src/main/resources/base/profile/main_pages.json` — 页面路由表：仅 pages/Index（其余由 Navigation 管理）
+- `entry/src/main/resources/base/profile/backup_config.json` — 系统备份范围：el2/base/preferences 与 files，fullBackupOnly=false
 - `oh-package.json5` — 工程依赖：@ohos/hypium 1.0.19、@ohos/hamock 1.0.0
 - `build-profile.json5` — HarmonyOS 构建配置（API 23 / modelVersion 26.0.1）
 
@@ -88,9 +89,9 @@ node 编号统一索引 board 数组，IBoardTopology 提供归一化布局、�
 
 ### 4.5 撤销/重做/复盘
 
-VM 内 stateStack/moves/redoStack/replayStates 四栈；撤销扣配额，重做不返还；复盘只读游标
+VM 委托 MoveRecorder/UndoManager/ReplayEngine 维护 moves/配额/重做栈/复盘状态缓存，公开字段保持 @Observed 兼容；撤销扣配额，重做不返还
 
-入口文件：`viewmodel/GameSessionVM.ets`、`view/pages/GamePage.ets`、`core/record/UndoManager.ets`、`core/replay/ReplayEngine.ets`
+入口文件：`viewmodel/GameSessionVM.ets`、`view/pages/GamePage.ets`、`core/record/MoveRecorder.ets`、`core/record/UndoManager.ets`、`core/replay/ReplayEngine.ets`
 
 ### 4.6 存档与自动保存
 
@@ -122,28 +123,28 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `backup/BackupExtension.ets` | 65 | 系统云备份扩展：备份/恢复 preferences 与 files/records | `BackupExtension`, `onBackup`, `onRestore` |
-| `entryability/EntryAbility.ets` | 47 | UIAbility 生命周期入口；加载 pages/Index，处理跨设备接续参数 | `DOMAIN`, `TAG`, `CONTINUE_KEY`, `onCreate`, `onWindowStageCreate`, `onContinue`, `onNewWant` |
-| `pages/Index.ets` | 49 | @Entry 页面容器：Navigation 路由表 + 启动初始化 | `Index`, `aboutToAppear`, `pagesMap`, `build` |
+| `backup/BackupExtension.ets` | 34 | 系统云备份扩展：由 backup_config.json 声明范围，框架零拷贝备份/恢复 | `DOMAIN`, `TAG`, `BackupExtension`, `onBackup`, `onRestore` |
+| `entryability/EntryAbility.ets` | 71 | UIAbility 生命周期入口；加载 pages/Index，处理跨设备接续参数 | `DOMAIN`, `TAG`, `EntryAbility`, `onCreate`, `onWindowStageCreate`, `onWindowStageRestore`, `onContinue`, `onNewWant` |
+| `pages/Index.ets` | 72 | @Entry 页面容器：Navigation 路由表 + 启动初始化 + 接续消费 | `Index`, `aboutToAppear`, `consumeContinueRecord`, `pagesMap`, `build` |
 
 ### 复盘（1）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `core/replay/ReplayEngine.ets` | 132 | 棋谱复盘引擎：一次性重放缓存全部中间状态，游标 O(1) 跳转与 fork 重下 | `ReplayEngine`, `constructor`, `buildStates`, `isValid`, `getTotal`, `getCursor` |
+| `core/replay/ReplayEngine.ets` | 137 | 棋谱复盘引擎：一次性重放缓存全部中间状态，游标 O(1) 跳转与 fork 重下 | `ReplayEngine`, `constructor`, `buildStates`, `isValid`, `getStates`, `getTotal` |
 
 ### 对局记录（2）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `core/record/MoveRecorder.ets` | 74 | 走法记录生成器（纯逻辑，当前为独立工具类、VM 未调用） | `MoveRecorder`, `constructor`, `append`, `truncateTo`, `getRecords`, `getCount` |
-| `core/record/UndoManager.ets` | 91 | 撤销/重做双栈与配额管理（纯逻辑，当前 VM 未调用） | `UndoManager`, `constructor`, `getTotal`, `getLastActiveMove`, `canUndo`, `canRedo` |
+| `core/record/MoveRecorder.ets` | 96 | 走法记录生成器（已接入 VM 落子与重放主链路） | `MoveRecorder`, `constructor`, `bindRecords`, `pushExisting`, `syncTimer`, `getLastMoveWall` |
+| `core/record/UndoManager.ets` | 105 | 撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路） | `UndoManager`, `constructor`, `bindUndoStack`, `resetRemaining`, `getRedoRecords`, `getTotal` |
 
 ### 数据持久化（4）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `data/ArchiveService.ets` | 206 | 存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 | `ArchiveService`, `getInstance`, `init`, `capture`, `saveCurrent`, `scheduleAuto` |
+| `data/ArchiveService.ets` | 221 | 存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 | `ArchiveService`, `getInstance`, `init`, `capture`, `saveCurrent`, `scheduleAuto` |
 | `data/AutoSaveService.ets` | 79 | 自动保存服务：300ms 防抖节流、flush 落盘、cancel 放弃、finish 归档 | `DOMAIN`, `TAG`, `DEBOUNCE_MS`, `constructor`, `setEnabled`, `schedule`, `flush`, `cancel` |
 | `data/RecordRepo.ets` | 246 | 棋谱文件仓库：index.json 摘要索引 + records/{id}.json 每局独立文件 | `DOMAIN`, `TAG`, `RECORDS_DIR`, `constructor`, `ensureDir`, `indexPath`, `recordPath`, `readText` |
 | `data/SettingsStore.ets` | 120 | 应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化 | `AppSettings`, `SettingsPatch`, `DEFAULT_SETTINGS`, `getInstance`, `load`, `get`, `update`, `merge` |
@@ -153,9 +154,9 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
 | `core/model/GameMove.ets` | 43 | 走法结构与工厂函数 createPlaceMove / createStepMove | `GameMove`, `createPlaceMove`, `createStepMove` |
-| `core/model/GameRecord.ets` | 52 | 可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary | `MoveSnapshot`, `GameRecord`, `RECORD_SCHEMA_VERSION` |
-| `core/model/GameState.ets` | 57 | 局面状态模型：BaseGameState + 五个棋种的扩展状态接口 | `BaseGameState`, `GomokuState`, `XiangqiState` |
-| `core/model/GameTypes.ets` | 80 | 全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / MoveRecord | `GameType`, `GameStatus`, `MoveFlag` |
+| `core/model/GameRecord.ets` | 88 | 可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary | `MoveSnapshot`, `GameRecord`, `RECORD_SCHEMA_VERSION` |
+| `core/model/GameState.ets` | 59 | 局面状态模型：BaseGameState + 五个棋种的扩展状态接口 | `BaseGameState`, `GomokuState`, `XiangqiState` |
+| `core/model/GameTypes.ets` | 104 | 全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf | `GameType`, `GameStatus`, `MoveFlag` |
 
 ### 棋盘拓扑（3）
 
@@ -171,7 +172,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `view/board/BoardView.ets` | 817 | Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画 | `COLOR_LAST_MOVE`, `COLOR_LEGAL_HINT`, `COLOR_SELECT`, `aboutToAppear`, `aboutToDisappear`, `theme`, `onVmChanged`, `build` |
 | `view/board/MinimapView.ets` | 302 | 小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动 | `GRIP_W`, `MINIMAP_W`, `MINIMAP_H`, `onVmChanged`, `onBoundsChange`, `clampPos`, `build`, `locate` |
-| `view/pages/GamePage.ets` | 719 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `GameContent`, `build`, `aboutToAppear`, `aboutToDisappear`, `isWide`, `panelWidth` |
+| `view/pages/GamePage.ets` | 721 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `GameContent`, `build`, `aboutToAppear`, `aboutToDisappear`, `isWide`, `panelWidth` |
 | `view/pages/HistoryPage.ets` | 712 | 历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除 | `FilterChip`, `FILTER_CHIPS`, `HistoryPage`, `aboutToAppear`, `reload`, `statusText`, `fmtTime`, `pad` |
 | `view/pages/HomePage.ets` | 288 | 首页：五棋种卡片列表 + 模式选择弹窗（本地双人 / 局域网） | `GameEntry`, `HomePage`, `build`, `buildVm`, `gotoGame`, `startGame`, `doStart` |
 | `view/pages/LanPage.ets` | 338 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `startScan`, `stopScan`, `prune`, `syncRooms` |
@@ -181,19 +182,19 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `core/net/LanMatch.ets` | 485 | 权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport | `LanMatchEvents`, `LanMatchHost`, `LanMatchClient`, `localMove`, `localUndo`, `handleMessage`, `allocateSeat`, `sendTo` |
+| `core/net/LanMatch.ets` | 533 | 权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport | `LanMatchEvents`, `MultiPlayerState`, `LanMatchHost`, `localMove`, `localUndo`, `handleMessage`, `allocateSeat`, `sendTo` |
 
 ### 联机传输（1）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `data/LanTransport.ets` | 233 | 真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道） | `DISCOVERY_PORT`, `PREFIX`, `LanDiscovery`, `startHostAdvertising`, `stopListen`, `bufferToString`, `stopHostAdvertising`, `push` |
+| `data/LanTransport.ets` | 299 | 真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道） | `DOMAIN`, `TAG`, `DISCOVERY_PORT`, `startHostAdvertising`, `stopListen`, `bufferToString`, `stopHostAdvertising`, `push` |
 
 ### 联机协议（1）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `core/net/LanProtocol.ets` | 145 | 局域网协议枚举、消息/载荷类型、JSON 编解码与 ILanTransport 接口 | `LanMessageType`, `LanMessage`, `HelloPayload`, `encode`, `decode`, `create` |
+| `core/net/LanProtocol.ets` | 150 | 局域网协议枚举、消息/载荷类型、JSON 编解码与 ILanTransport 接口 | `LanMessageType`, `LanMessage`, `HelloPayload`, `encode`, `decode`, `create` |
 
 ### 规则引擎（7）
 
@@ -201,30 +202,38 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `core/rules/IGameRules.ets` | 38 | 棋种规则插件统一契约（泛型 GameRules<S>） | `GameRules` |
 | `core/rules/RuleRegistry.ets` | 44 | 棋种注册表：init / register / get / has / list | `RuleRegistry`, `init`, `register`, `get`, `has`, `list` |
-| `core/rules/checkers/CheckersRules.ets` | 331 | 中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜 | `CK_EMPTY`, `SIDE_OFFSET`, `CheckersRules`, `pieceOf`, `sideOf`, `getPieceSide`, `validateConfig`, `createTopology` |
+| `core/rules/checkers/CheckersRules.ets` | 353 | 中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜 | `CK_EMPTY`, `SIDE_OFFSET`, `CheckersRules`, `pieceOf`, `sideOf`, `getPieceSide`, `validateConfig`, `createTopology` |
 | `core/rules/chess/ChessRules.ets` | 828 | 国际象棋规则：8×8、王车易位、吃过路兵、四选一升变、将杀/逼和/子力不足 | `ChessPieceType`, `CHESS_ROWS`, `CHESS_COLS`, `pieceOf`, `sideOf`, `typeOf`, `getPieceSide`, `toNode` |
 | `core/rules/go/GoRules.ets` | 493 | 围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/pass 终局 | `GO_EMPTY`, `GO_BLACK`, `GO_WHITE`, `stoneOf`, `sideOf`, `validateConfig`, `createTopology`, `createInitialState` |
-| `core/rules/gomoku/GomokuRules.ets` | 210 | 五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手 | `GomokuRules`, `validateConfig`, `createTopology`, `createInitialState`, `generateMoves`, `generateAllMoves` |
+| `core/rules/gomoku/GomokuRules.ets` | 205 | 五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手 | `GomokuRules`, `validateConfig`, `createTopology`, `createInitialState`, `generateMoves`, `generateAllMoves` |
 | `core/rules/xiangqi/XiangqiRules.ets` | 789 | 中国象棋规则：9×10、七类棋子、蹩马腿/塞象眼/飞将、将杀/困毙/长将/重复局面 | `XqPieceType`, `XQ_ROWS`, `XQ_COLS`, `pieceOf`, `sideOf`, `typeOf`, `toNode`, `rowOf` |
 
 ### 视图模型（2）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `viewmodel/GameSessionVM.ets` | 833 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排 | `GameSessionVM`, `isRemote`, `remoteResign`, `closeRemote`, `getLocalIp`, `pushNotice` |
+| `viewmodel/GameSessionVM.ets` | 889 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排 | `GameSessionVM`, `isRemote`, `remoteResign`, `closeRemote`, `getLocalIp`, `pushNotice` |
 | `viewmodel/SessionCarrier.ets` | 14 | 跨页面静态传递 GameSessionVM 的兜底载体 | `SessionCarrier`, `set`, `get` |
 
-## 6. 已知技术债 / 待闭环点
+## 6. 已知技术债 / 剩余风险
 
-1. **跨设备接续未闭环**（`entryability/EntryAbility.ets:33,18`）— onContinue 读取 AppStorage 键 lastAutosaveRecord，但全工程无写入点；continueRecord 写入后也无人消费，onContinue 恒返回 MISMATCH。
-2. **核心工具类未被 VM 使用**（`core/record/MoveRecorder.ets, UndoManager.ets, core/replay/ReplayEngine.ets`）— 三者均为独立纯逻辑实现；GameSessionVM 自行维护 stateStack/moves/redoStack/replayStates 与撤销配额，存在逻辑重复。
-3. **五子棋禁手开关为进程级静态量**（`core/rules/gomoku/GomokuRules.ets:174-178`）— forbiddenEnabledStatic 破坏了 applyMove 的纯函数性；同一进程内多局并存或复盘时可能串味。
-4. **复盘自动播放速度设置未生效**（`view/pages/GamePage.ets:115-124`）— startAutoPlay 硬编码 1200ms，未读取 SettingsStore.replaySpeedMs（设置页可配置 200~5000ms）。
-5. **联机悔棋为空实现**（`core/net/LanMatch.ets:218-223`）— LanMatchHost.undoOneStep() 直接 return false；handleUndoRequest 仍会递增 undoCount 并广播 UNDO_ACK，客机无法回滚。
-6. **联机座位满员判断失效**（`core/net/LanMatch.ets:148-156`）— allocateSeat 满员时返回 next（>= playerCount）而非注释约定的 -1，调用方未拦截。
-7. **联机认输胜方状态枚举未棋种化**（`core/net/LanMatch.ets:240-244,374-377`）— 固定映射为 BLACK_WIN/WHITE_WIN，中国象棋（RED_WIN）等棋种语义不准。
-8. **小地图复盘不跟随游标**（`view/board/MinimapView.ets:222`）— draw() 读取 this.vm.state 而非 vm.getDisplayState()，复盘时主棋盘变化但小地图仍显示终局局面。
-9. **跳棋 3 人以上胜利用和棋占位**（`core/rules/checkers/CheckersRules.ets:244-253`）— finishedOrder 记录名次，但 winner>=2 时状态置为 DRAW，未做多人排名展示。
+1. **跨设备接续真机条件与体积上限（剩余风险）**（`entryability/EntryAbility.ets`）— 需同华为账号、WLAN+蓝牙、开启接续；wantParam 超 100KB 返回 REJECT，后续大棋谱需改走 distributedDataObject 并动态申请 DISTRIBUTED_DATASYNC。
+2. **多人联机传输与名次展示（剩余风险）**（`data/LanTransport.ets, view/board/BoardView.ets`）— 当前 TCP 实现面向双人对局，3+ 人房间需扩展多连接路由；跳棋多人名次目前体现在结果文案，UI 未做独立排行榜。
+3. **网络与复盘体验优化（剩余风险）**（`data/LanTransport.ets, view/pages/GamePage.ets`）— UDP 周期广播与 socket 操作仍在 UI 线程，建议后续移入 Worker/taskpool；复盘自动播放中修改速度需重启定时器才生效。
+
+### 已闭环项（原 9 处待闭环点 + 官方配置修正）
+
+1. **跨设备接续未闭环（已修复）**（`entryability/EntryAbility.ets, pages/Index.ets, data/ArchiveService.ets`）— module.json5 开启 continuable/launchType=standard；onContinue 序列化当前 GameRecord 并关闭系统页面栈恢复，无对局 REJECT；onCreate/onNewWant 仅 CONTINUATION 写 continueRecord；Index async await 设置后消费并恢复路由；实现 onWindowStageRestore。
+2. **核心工具类未被 VM 使用（已修复）**（`viewmodel/GameSessionVM.ets, core/record/*, core/replay/*`）— VM 通过 bindRecords/bindUndoStack 与委托 canUndo/undo/redo/enterReplay/replay* 将三个工具类接入真实主链路，保留 moves/stateStack/replayCursor 兼容。
+3. **五子棋禁手开关为进程级静态量（已修复）**（`core/rules/gomoku/GomokuRules.ets, core/model/GameState.ets`）— 删除 forbiddenEnabledStatic；config.forbiddenEnabled 初始化 GomokuState.forbiddenEnabled 并随 applyMove 传递，规则层只读 state。
+4. **复盘自动播放速度设置未生效（已修复）**（`view/pages/GamePage.ets`）— startAutoPlay 读取 SettingsStore.getInstance().get().replaySpeedMs，Index.aboutToAppear 已 await load(ctx)。
+5. **联机悔棋为空实现（已修复）**（`core/net/LanMatch.ets, core/net/LanProtocol.ets`）— 主机保留 stateStack，undoOneStep 恢复前局面、清 finished、广播带权威 stateJson 的 UNDO_ACK；handleUndoRequest 仅成功时扣配额，客机解析 stateJson 并 onStateUpdated。
+6. **联机座位满员判断失效（已修复）**（`core/net/LanMatch.ets`）— allocateSeat 满员返回 -1；HELLO 收到负座位发送 JOIN_REJECT，客户端 onNotice 呈现「房间已满」。
+7. **联机认输胜方状态枚举未棋种化（已修复）**（`core/model/GameTypes.ets, core/net/LanMatch.ets`）— 抽公共 winStatusOf(gameType, winner) 供 VM/主机/客机共用；GameOverPayload 带 status，多人跳棋认输按 finishedOrder/未认输座位判定。
+8. **小地图复盘不跟随游标（已修复）**（`view/board/MinimapView.ets`）— draw() 读取 vm.getDisplayState()，与 BoardView 复盘游标同步。
+9. **跳棋 3 人以上胜利用和棋占位（已修复）**（`core/rules/checkers/CheckersRules.ets`）— finishedOrder[0] 0/1/2 映射 BLACK_WIN/WHITE_WIN/RED_WIN，>=3 保留 DRAW；getResult.detail 写明获胜玩家与完整名次。
+10. **官方备份配置偏差（已修复）**（`entry/src/main/resources/base/profile/backup_config.json, module.json5, backup/BackupExtension.ets`）— 新增 backup_config.json（el2 preferences/files，fullBackupOnly=false）；metadata 改为 $profile:backup_config；Kit 导入 + 零拷贝空实现。
+11. **LanTransport 网络稳健性（已修复）**（`data/LanTransport.ets`）— on(message/connect) 先于 await 注册，补 on(error) 日志；UDP 广播尝试 bindSocket 绑定 WLAN 并降级；修正 DISTRIBUTED_DATASYNC 误导注释。
 
 ---
 
