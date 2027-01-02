@@ -247,11 +247,13 @@ hdc shell aa start -a EntryAbility -b com.ruoan.wanyifang
 ### 发布包
 
 GitHub Releases 提供各版本产物：
-[**Releases**](https://github.com/zmx-h/wanyifang/releases) · 最新 [`v1.1.0`](https://github.com/zmx-h/wanyifang/releases/tag/v1.1.0)
+[**Releases**](https://github.com/zmx-h/wanyifang/releases) · 最新 [`v1.2.0`](https://github.com/zmx-h/wanyifang/releases/tag/v1.2.0)
 
-- `wanyifang-v1.1.0-unsigned.hap`：未签名 HAP，真机安装前需用 DevEco 自动签名或 `hap-sign-tool` 重新签名。
-- `wanyifang-v1.1.0-source.zip`：与 tag 一致的源码压缩包。
-- 历史版本 `v1.0.0`：首个公开版本。
+- `wanyifang-v1.2.0-unsigned.hap`：未签名 HAP，真机安装前需用 DevEco 自动签名或 `hap-sign-tool` 重新签名。
+- `wanyifang-v1.2.0-source.zip`：与 tag 一致的源码压缩包。
+- 历史版本：`v1.1.0`（界面与动效升级）、`v1.0.0`（首个公开版本）。
+
+**v1.2.0 更新要点**：局域网扫码组队（主机邀请二维码 / 客机扫码进房）；本机战绩库（SQLite）与首页「本机战绩」面板；相机权限被拒引导「去设置」；扫码成功/失败震动与音效；对局页视觉重排（禁用态可读性、棋谱面板撑满余高、小地图玻璃卡片默认停靠棋盘右上角、棋盘卡面）；五棋种棋局动效（五子棋连五光带 + 棋子消散、围棋提子、象棋/国象吃子滑行、跳棋分段跳跃）。
 
 ---
 
