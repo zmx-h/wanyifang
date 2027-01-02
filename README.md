@@ -265,11 +265,11 @@ hdc shell aa start -a EntryAbility -b com.ruoan.wanyifang
 ### 发布包
 
 GitHub Releases 提供各版本产物：
-[**Releases**](https://github.com/zmx-h/wanyifang/releases) · 最新 [`v1.2.0`](https://github.com/zmx-h/wanyifang/releases/tag/v1.2.0)
+[**Releases**](https://github.com/zmx-h/wanyifang/releases) · 最新 [`v1.3.0`](https://github.com/zmx-h/wanyifang/releases/tag/v1.3.0)
 
-- `wanyifang-v1.2.0-unsigned.hap`：未签名 HAP，真机安装前需用 DevEco 自动签名或 `hap-sign-tool` 重新签名。
-- `wanyifang-v1.2.0-source.zip`：与 tag 一致的源码压缩包。
-- 历史版本：`v1.1.0`（界面与动效升级）、`v1.0.0`（首个公开版本）。
+- `wanyifang-v1.3.0-unsigned.hap`：未签名 HAP，真机安装前需用 DevEco 自动签名或 `hap-sign-tool` 重新签名。
+- `wanyifang-v1.3.0-source.zip`：与 tag 一致的源码压缩包。
+- 历史版本：`v1.2.0`（扫码组队 / 本机战绩 / 对局页重排 / 棋局动效）、`v1.1.0`（界面与动效升级）、`v1.0.0`（首个公开版本）。
 
 **v1.3.0 更新要点**：人机对决模式接入（首页人机卡片 + 四档难度 入门/普通/困难/大师 + 执子选择；对局页「AI 思考中」与人机胶囊；TaskPool `@Concurrent` 子线程计算 + 令牌防过期 + 看门狗兜底；AI 走子复用 commitMove 主链路；人机撤销回到人类回合只扣 1 次配额、禁用重做；新局保留 AI 配置；存档 aiSide/aiDifficulty 续玩/跨设备接续、战绩 mode='ai'）。
 
