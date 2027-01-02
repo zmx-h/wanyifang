@@ -1,25 +1,24 @@
 // [API 23+] 小地图悬浮窗：全盘缩略 + 视口矩形 + 指哪看哪
 // 位置：entry/src/main/ets/view/board/MinimapView.ets
 //
-// 交互（参考华为无界笔记地图窗口）：
-//   1. 地图内部拖动 = 平移主视图视口（红框跟随手指）；子手势优先，
-//      拖动地图时悬浮窗本体不动
+// 交互：
+//   1. 地图画布内拖动 = 平移主视图视口（子手势优先，悬浮窗本体不动）
 //   2. 缩略图内点按（无位移）= 主视图定位到该点（指哪看哪）
-//   3. 左侧蓝色“触手”把手 / 标题栏 / 地图外卡片区域拖动 = 移动悬浮窗位置
-//      （@Link posX/posY 由父组件持有）
+//   3. 标题栏 / 卡片内边距区域拖动 = 移动悬浮窗位置（@Link posX/posY 由父组件持有），
+//      拖动开始通过 onUserMove 通知父级“用户已手动定位”，之后尺寸变化只做边界夹取
 //   4. 右上角 ✕ = 关闭（vm.minimapVisible = false）
-//   5. 视口外区域半透明遮罩，视口框红色描边
+//   5. 视口外区域轻遮罩，视口矩形用强调色半透明描边 + 四角 L 形角标（不再使用红框 / 左侧把手）
 //   6. 父容器边界（boundW/boundH）变化时自动夹回可视区，窗口拉伸不丢失
+//   7. draw() 读取 vm.getDisplayState()，复盘跟随游标
 
 import { GameSessionVM } from '../../viewmodel/GameSessionVM';
 import { NodeLayout } from '../../core/topology/IBoardTopology';
 import { GameType } from '../../core/model/GameTypes';
+import { DUR_PRESS, PRESS_SCALE_SMALL } from '../theme/DesignTokens';
 
-/** 左侧拖动把手宽 */
-export const GRIP_W: number = 26;
-/** 悬浮窗整体外接尺寸（含把手，供父组件与自身做边界夹取） */
-export const MINIMAP_W: number = 158;
-export const MINIMAP_H: number = 146;
+/** 悬浮窗整体外接尺寸（供父组件定位与边界夹取） */
+export const MINIMAP_W: number = 140;
+export const MINIMAP_H: number = 174;
 
 @Component
 export struct MinimapView {
@@ -28,7 +27,10 @@ export struct MinimapView {
   @Link posY: number;
   @Prop @Watch('onBoundsChange') boundW: number = 360;
   @Prop @Watch('onBoundsChange') boundH: number = 640;
-  @State private mapSize: number = 118;
+  /** 用户开始拖动悬浮窗时通知父级（父级据此停止自动停靠，仅做边界夹取） */
+  onUserMove: () => void = (): void => {};
+  @State private mapSize: number = 120;
+  @State private closeDown: boolean = false;
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private context2d: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private dragStartX: number = 0;
@@ -48,100 +50,102 @@ export struct MinimapView {
   }
 
   private clampPos(): void {
-    this.posX = Math.max(0, Math.min(this.posX, this.boundW - MINIMAP_W));
-    this.posY = Math.max(0, Math.min(this.posY, this.boundH - MINIMAP_H));
+    const maxX: number = Math.max(0, this.boundW - MINIMAP_W);
+    const maxY: number = Math.max(0, this.boundH - MINIMAP_H);
+    this.posX = Math.max(0, Math.min(this.posX, maxX));
+    this.posY = Math.max(0, Math.min(this.posY, maxY));
   }
 
   build() {
-    Row() {
-      // 左侧拖动把手（“触手”）：显眼的粗抓握区，抓这里或悬浮窗任意处均可拖动
-      Column() {
-        Text('⠿')
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
-      }
-      .width(GRIP_W)
-      .height(64)
-      .justifyContent(FlexAlign.Center)
-      .backgroundColor($r('app.color.brand_blue'))
-      .borderRadius({ topLeft: 14, bottomLeft: 14 })
-
-      // 地图卡片（轻玻璃卡片：半透明底 + 细描边 + 柔和阴影）
-      Column() {
-        Row() {
-          Row({ space: 4 }) {
-            Circle({ width: 5, height: 5 })
-              .fill($r('app.color.accent'))
-            Text('拖动地图')
-              .fontSize(10)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_secondary'))
-          }
-
-          Blank()
-
-          Row() {
-            Text('✕')
-              .fontSize(11)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.text_secondary'))
-          }
-          .width(22)
-          .height(22)
-          .justifyContent(FlexAlign.Center)
-          .borderRadius(11)
-          .backgroundColor($r('app.color.btn_plain_bg'))
-          .onClick(() => {
-            this.vm.minimapVisible = false;
-          })
+    Column({ space: 6 }) {
+      // 标题栏：小圆点 + 「小地图」 + 关闭按钮（同时是悬浮窗拖动抓取区）
+      Row() {
+        Row({ space: 6 }) {
+          Circle({ width: 6, height: 6 })
+            .fill($r('app.color.accent'))
+          Text('小地图')
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_secondary'))
         }
-        .width('100%')
-        .height(24)
-        .padding({ left: 8, right: 4 })
 
-        Canvas(this.context2d)
-          .width(this.mapSize)
-          .height(this.mapSize)
-          .borderRadius(8)
-          .onReady(() => {
-            this.draw();
-          })
-          .onClick((event: ClickEvent) => {
-            this.locate(event.x, event.y);
-          })
-          // 地图内部拖动 = 平移视口（子手势优先，悬浮窗不跟随移动）
-          .gesture(
-            PanGesture({ fingers: 1, distance: 5 })
-              .onActionStart((event: GestureEvent) => {
-                this.mapDragStart(event);
-              })
-              .onActionUpdate((event: GestureEvent) => {
-                this.mapDragUpdate(event);
-              })
-          )
+        Blank()
+
+        Row() {
+          Text('✕')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.closeDown ? $r('app.color.text_primary') : $r('app.color.text_secondary'))
+        }
+        .width(28)
+        .height(28)
+        .justifyContent(FlexAlign.Center)
+        .borderRadius(14)
+        .backgroundColor(this.closeDown ? $r('app.color.surface_2') : $r('app.color.btn_plain_bg'))
+        .scale({
+          x: this.closeDown ? PRESS_SCALE_SMALL : 1,
+          y: this.closeDown ? PRESS_SCALE_SMALL : 1
+        })
+        .animation({ duration: DUR_PRESS, curve: Curve.EaseOut })
+        .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Down) {
+            this.closeDown = true;
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.closeDown = false;
+          }
+        })
+        .onClick(() => {
+          this.vm.minimapVisible = false;
+        })
       }
-      .width(this.mapSize + 14)
-      .backgroundColor($r('app.color.glass_bg'))
-      .borderRadius({ topLeft: 4, topRight: 14, bottomLeft: 4, bottomRight: 14 })
-      .border({ width: 1, color: $r('app.color.glass_border') })
+      .width('100%')
+      .height(28)
+      .padding({ left: 2 })
+
+      Canvas(this.context2d)
+        .width(this.mapSize)
+        .height(this.mapSize)
+        .borderRadius(10)
+        .onReady(() => {
+          this.draw();
+        })
+        .onClick((event: ClickEvent) => {
+          this.locate(event.x, event.y);
+        })
+        // 地图内部拖动 = 平移视口（子手势优先，悬浮窗不跟随移动）
+        .gesture(
+          PanGesture({ fingers: 1, distance: 5 })
+            .onActionStart((event: GestureEvent) => {
+              this.mapDragStart(event);
+            })
+            .onActionUpdate((event: GestureEvent) => {
+              this.mapDragUpdate(event);
+            })
+        )
     }
-    .alignItems(VerticalAlign.Center)
-    .shadow({ radius: 14, color: $r('app.color.shadow'), offsetY: 5 })
+    .width(MINIMAP_W)
+    .padding(10)
+    .borderRadius(16)
+    .backgroundColor($r('app.color.glass_bg'))
+    .border({ width: 1, color: $r('app.color.glass_border') })
+    .shadow({ radius: 16, color: $r('app.color.shadow'), offsetY: 6 })
     .position({ x: this.posX, y: this.posY })
-    // 地图外的把手/标题栏/卡片边缘拖动 = 移动悬浮窗；
-    // 地图画布内部有独立的视口拖动手势（子手势优先），不会走到这里
+    // 标题栏 / 卡片边缘拖动 = 移动悬浮窗；
+    // 画布内部有独立的视口拖动手势（子手势优先），不会走到这里
     .gesture(
       PanGesture({ fingers: 1, distance: 5 })
         .onActionStart(() => {
           this.dragStartX = this.posX;
           this.dragStartY = this.posY;
+          this.onUserMove();
         })
         .onActionUpdate((event: GestureEvent) => {
           const nx: number = this.dragStartX + event.offsetX;
           const ny: number = this.dragStartY + event.offsetY;
-          this.posX = Math.max(0, Math.min(nx, this.boundW - MINIMAP_W));
-          this.posY = Math.max(0, Math.min(ny, this.boundH - MINIMAP_H));
+          const maxX: number = Math.max(0, this.boundW - MINIMAP_W);
+          const maxY: number = Math.max(0, this.boundH - MINIMAP_H);
+          this.posX = Math.max(0, Math.min(nx, maxX));
+          this.posY = Math.max(0, Math.min(ny, maxY));
         })
     )
   }
@@ -191,7 +195,7 @@ export struct MinimapView {
     const inRect: boolean = nx >= this.vm.viewOffsetX && nx <= this.vm.viewOffsetX + span
       && ny >= this.vm.viewOffsetY && ny <= this.vm.viewOffsetY + span;
     if (inRect) {
-      // 按在视口框内：记住抓取偏移，红框与手指 1:1 跟随
+      // 按在视口框内：记住抓取偏移，视口与手指 1:1 跟随
       this.grabDX = nx - (this.vm.viewOffsetX + span / 2);
       this.grabDY = ny - (this.vm.viewOffsetY + span / 2);
     } else {
@@ -242,12 +246,16 @@ export struct MinimapView {
     const ds: number = this.mapSize - pad * 2;
     ctx.clearRect(0, 0, this.mapSize, this.mapSize);
 
-    // 棋盘底
-    ctx.fillStyle = '#D8B88A';
+    // 棋盘底（柔和木色）
+    ctx.fillStyle = '#D9BE93';
     ctx.fillRect(pad, pad, ds, ds);
+    // 内描边柔化边缘
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(pad + 0.5, pad + 0.5, ds - 1, ds - 1);
 
     // 网格缩略
-    ctx.strokeStyle = 'rgba(138,106,66,0.4)';
+    ctx.strokeStyle = 'rgba(122,92,56,0.34)';
     ctx.lineWidth = 0.5;
     const rows: number = topology.rows;
     const cols: number = topology.cols;
@@ -300,22 +308,24 @@ export struct MinimapView {
       ctx.fill();
     }
 
-    // 视口矩形 + 外部遮罩
+    // 视口矩形 + 外部轻遮罩
     const span: number = 1 / this.vm.viewScale;
     const vx: number = pad + this.vm.viewOffsetX * ds;
     const vy: number = pad + this.vm.viewOffsetY * ds;
     const vw: number = span * ds;
-    ctx.fillStyle = 'rgba(0,0,0,0.16)';
-    ctx.fillRect(pad, pad, ds, vy - pad);                          // 上
-    ctx.fillRect(pad, vy + vw, ds, pad + ds - (vy + vw));          // 下
-    ctx.fillRect(pad, vy, vx - pad, vw);                           // 左
-    ctx.fillRect(vx + vw, vy, pad + ds - (vx + vw), vw);           // 右
-    ctx.strokeStyle = '#E04040';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(pad, pad, ds, Math.max(0, vy - pad));                        // 上
+    ctx.fillRect(pad, vy + vw, ds, Math.max(0, pad + ds - (vy + vw)));        // 下
+    ctx.fillRect(pad, vy, Math.max(0, vx - pad), vw);                         // 左
+    ctx.fillRect(vx + vw, vy, Math.max(0, pad + ds - (vx + vw)), vw);         // 右
+    // 视口：强调色半透明描边（无粗红框）
+    ctx.strokeStyle = 'rgba(64,128,224,0.85)';
+    ctx.lineWidth = 1.4;
     ctx.strokeRect(vx, vy, vw, vw);
-    // 视口红框四角 L 形角标
+    // 四角 L 形角标
     const corner: number = Math.min(12, Math.max(4, vw * 0.32));
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = 'rgba(76,141,224,1)';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(vx, vy + corner);
     ctx.lineTo(vx, vy);

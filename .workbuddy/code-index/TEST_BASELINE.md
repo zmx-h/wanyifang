@@ -345,3 +345,64 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 - `requestPermissionOnSetting` 仅支持「已被用户拒绝的 user_grant 权限」；若系统版本行为差异或用户选「禁止且不再询问」后直接抛错，会走 `checkCameraPermission` 复检失败分支，页面提示手动路径（「设置 → 应用 → 万弈坊 → 权限」），无法一键直达设置页（`openPermissionOnSetting` 仅支持 manual_settings 权限，不适用于 CAMERA）。
 - 音效走 `STREAM_USAGE_MUSIC`（SoundPool 混音模式），遵循媒体音量；若设备把游戏/媒体音量调为 0 或系统勿扰策略静音媒体流，则仅有振动可用；`scan_err.wav` 为双音低音短音，音色偏好因人而异，文件均在 20KB 内。
 - 战绩写入在每次自动保存（含每步落子后 VM 钩子）都会 upsert 一行同 id 记录，走异步队列；高频操作下 SQLite 写入开销很低但未做大对局压力测试；旧存档缺少「联机/本地」标记，回填记录 `mode` 统一记为 `local`。
+
+---
+
+## 11. 对局页视觉重排 + 棋局动效（2027-01-02）
+
+### 11.1 改动范围
+
+- 新增 `entry/src/main/ets/core/anim/MoveEffects.ets`（纯逻辑，仅依赖 core 类型/枚举，不引 `@kit/@ohos`）：`CapturedPiece` / `BoardEffect` / `buildBoardEffect(...)` + 时间常量（`EFFECT_MOVE_MS=260`、`EFFECT_CAPTURE_MS=360`、`EFFECT_GO_CAPTURE_MS=440`、`GOMOKU_WIN_MS=1560`、`GOMOKU_WIN_BAND_MS=420`、`GOMOKU_WIN_DISSOLVE_END_MS=1100`、`GOMOKU_WIN_PIECE_MS=380`、`GOMOKU_WIN_STAGGER_MS=64`、`CHECKERS_HOP_MS=140`、`EFFECT_CHECKERS_MAX_MS=420`）。五子棋胜线沿 4 方向取最长同色连续线（≥5 含长连）按一端到另一端返回；围棋/移动类 capture 经 `move.captured` + prev/next diff（排除起点、path 节点；目标格被覆盖兜底，易位车起点不误判）；入参 null/长度不一致/越界不抛。
+- `entry/src/main/ets/view/board/BoardView.ets`：接入 `buildBoardEffect`（`moves` 恰好 +1 且非复盘/显示即当前触发；首帧/棋种配置变化只落快照；撤销/新局/载入记录/进入复盘/销毁清理 `activeEffect`；联机放置类用 `lastMoveNode` 合成放置走法）；五子棋胜利 1560ms（光带扫过 → 胜线棋子依次消散 + 光环/粒子 → 残晕淡出 + 末尾柔和回归）；围棋提子 440ms ghost+双环+淡烟；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 `path` 分段跳跃（140ms/段封顶 420ms）；移动/胜线期间隐藏真实棋子由特效层接管；抽取 `drawStoneAt / drawXiangqiPieceAt / drawChessPieceAt / drawCheckerPieceAt` 共用样式；与落子回弹/合法点呼吸/将军光环共用单 `ensureLoop/tickAnim` 帧循环；`aboutToDisappear` 清理计时器与 effect。
+- `entry/src/main/ets/view/board/MinimapView.ets`：重做为 140×174 圆角 16 紧凑玻璃卡片；移除 `GRIP_W`/蓝色触手 `⠿`/整圈红框/「拖动地图」文案；标题行小圆点 +「小地图」+ 28vp 关闭热区（按压反馈）；画布柔木色 + 轻遮罩 `rgba(0,0,0,0.12)` + 强调色视口描边 + 四角 L 角标；保留画布内 Pan/Click 指哪看哪与卡片拖动（`@Link posX/posY`、`@Prop boundW/boundH`），新增 `onUserMove` 通知父级；保留 `MINIMAP_W/MINIMAP_H` 导出与 `draw()` 读取 `vm.getDisplayState()`。
+- `entry/src/main/ets/view/pages/GamePage.ets`：顶栏保存按钮由 `💾` 圆球改为 54×40「保存」文字胶囊（accent 字、surface_2 底+hairline 描边），与撤销配额胶囊、`⋯` 圆按钮同高 40；顶栏 padding/圆角加大呼吸；ActionBar 统一（新局 accent 渐变主按钮；撤销/重做/复盘/认输统一 surface_2 + hairline + 语义字色；禁用态 `disabled_bg` + `disabled_text`，移除 `opacity(0.55)` 与逐按钮不同底色；remote 新局禁用仍保留同分支点击体与顺序）；窄屏棋盘加圆角 20 卡面（clip + `board_card_border` + 柔和阴影），棋谱面板 `layoutWeight(1)` 吃掉剩余高度（内部列表/空态同样 layoutWeight(1)，最小高度由 `narrowBoardSize` 的 `h-300` 保证）；棋谱面板新增标题行「棋谱 / 共 N 手」、空态改为圆角方框交叉线纯 ArkUI 符号 + 主次文案、行高 42、手数徽章 30×24（当前复盘手 accent 底）、棋子质感先后手标记（高光 + 描边）、等宽记谱与右对齐耗时；`onAreaChange` 记录页面原点与棋盘区域，小地图默认停靠 `boardX + boardW - MINIMAP_W - 8 / boardY + 8`（无棋盘坐标回退页面右上角），用户拖动后 `minimapUserMoved` 仅做边界夹取；全屏/宽屏/弹窗/邀请/自动保存/返回键逻辑未变；退出弹窗图标由 `💾` 改为 `!`。
+- 颜色令牌 `entry/src/main/resources/base/element/color.json` 与 `dark/element/color.json` 成对新增：`board_card_border`、`disabled_bg`、`disabled_text`、`stone_black`、`stone_black_edge`、`stone_white`、`stone_white_edge`、`minimap_viewport`、`gold_line`（各 44 项）。
+- 同步更新：`build_index.py`（新增 `core/anim/MoveEffects.ets` ROLES + 更新 GamePage/BoardView/MinimapView note + CONCEPTS「棋局动效」）、`pitfalls-regression.mjs` 索引文件数断言 42 → 43、`README.md`（棋局动效 + 渲染章节 + 测试数）、`PITFALLS.md`（新增第 11 类 P66–P71，共 71 条）、新增 `.workbuddy/tests/anim-regression.mjs`（25 项）。
+
+### 11.2 hvigor 编译验证
+
+```bash
+cd E:/rabbish/wanyifang && DEVECO_SDK_HOME="D:/developer/DevEco Studio/sdk" "D:/developer/DevEco Studio/tools/hvigor/bin/hvigorw.bat" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+```
+
+| 任务 | 结果 |
+| --- | --- |
+| `CompileArkTS` | **通过**（0 error；新增/改动 `MoveEffects`/`BoardView`/`MinimapView` 无新增 WARN；仅剩 `GamePage` 既有 `promptAction.showToast` deprecated/可能抛异常 WARN 于 282、793 行） |
+| `PackageHap` | **通过** |
+| `SignHap` | 失败（本机无证书，`Invalid storeFile value`，预期内） |
+| 产物 | `entry/build/default/outputs/default/entry-default-unsigned.hap` 已重新生成；`oh-package-lock.json5` mtime 保持 2026-12-29 14:53，未被构建改动 |
+
+### 11.3 复测结果（全部通过）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/anim-regression.mjs
+```
+
+| 套件 | 结果 | 说明 |
+| --- | --- | --- |
+| 静态校验 | **401/401 通过，0 失败** | 索引重建：43 文件、168 index imports、183 src imports、7 配置（+11 项来自 MoveEffects 及 BoardView/GamePage 新 import） |
+| 核心基线 | **47/47 通过，0 失败** | 未触碰 core/rules 与数据层 |
+| 已知缺陷探针 | **3/3 修复验证通过** | FIX-1/FIX-2/FIX-3 输出与基线一致 |
+| 针对性回归 | **16/16 通过，0 失败** | 既有断言未改动 |
+| 易错清单回归 | **14/14 通过，0 失败** | 索引文件数断言 42 → 43；43 个业务文件无 any/unknown/Object.assign/双断言 |
+| 扫码组队回归 | **20/20 通过，0 失败** | GamePage 邀请二维码静态链路保持 |
+| 本机体验回归 | **19/19 通过，0 失败** | 既有断言未改动 |
+| 棋局动效回归（新增） | **25/25 通过，0 失败** | MoveEffects：五子棋横/竖/两条斜线连五顺序与白方 winSide、六连长连全 6 节点、未成五/终局落点不在线/和棋/非五子棋为空；围棋提 1 子与整块多子、pass 无捕获、diff 多子兜底；象棋吃子/不吃子、国象吃子/不吃子/吃过路兵/易位 path 不误判车起点；跳棋两连跳 path/moveTo/movePiece + 跨子不移除 captured 为空 + diff 多子兜底；move=null/全 null/无参/长度不一致/越界不抛；时间常量区间；静态：MoveEffects 不引系统 Kit、BoardView 触发/清理/帧循环/隐藏真实棋子、MinimapView 无把手/红框且保留导出与 getDisplayState、GamePage 无 `.height(160)`/emoji/`opacity(0.55)` 且含自适应布局与棋盘右上角停靠、9 个颜色令牌亮暗成对 |
+
+**合计：545 项检查全部通过，失败 0**（401 + 47 + 3 + 16 + 14 + 20 + 19 + 25）。
+
+### 11.4 剩余风险
+
+- 未在真机/模拟器目测：五子棋 1560ms 收束动效的实际流畅度与节奏、各棋种 ghost/粒子观感、Minimap 新卡片在棋盘右上角的实际遮挡比例、深色/浅色下 `disabled_text`/`board_card_border` 对比度，需真机截图确认；帧率（16ms 循环在低端机/大棋盘下）需真机确认。
+- GamePage 窄屏棋盘尺寸改为 `min(pageWidth-24, pageHeight-300)` 后，极矮屏（<360vp）可用的棋谱区域约 140vp；`MoveListPanel` 使用 `layoutWeight(1)` 自适应，未再引入外层滚动兜底，极端窗口比例（小窗/分屏极矮）需真机确认是否出现挤压。
+- 联机移动类棋种（象棋/国象/跳棋）的走法不进入客机 `vm.moves`（既有 VM 契约未改），本轮仅为放置类（五子棋/围棋）在联机同步时用 `lastMoveNode` 合成走法复用动效；联机移动类滑行/吃子动效暂不触发（本地对局全部生效）。
+- `onAreaChange` 用 `globalPosition - 页面根 globalPosition` 计算棋盘相对坐标；若系统窗口坐标系在悬浮窗/多窗口模式下与预期不同，小地图停靠坐标可能偏移（有用户拖动后仅夹取的兜底）。
+- 颜色令牌新增 `minimap_viewport`/`gold_line` 供后续 UI 统一引用；Canvas 内部动效/小地图颜色仍按项目约定硬编码字符串。

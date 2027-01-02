@@ -1,8 +1,8 @@
 # 万弈坊 · 容易出错的问题清单（PITFALLS）
 
 > 适用工程：`E:/rabbish/wanyifang`（鸿蒙原生 ArkTS / API 23+，五棋合一「万弈坊」）
-> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」）　扫描范围：`entry/src/main/ets` 全部 42 个业务文件 + 7 个配置/资源文件（含 2 个反馈 WAV）
-> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性 10 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`）的依据。
+> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」）　扫描范围：`entry/src/main/ets` 全部 43 个业务文件 + 7 个配置/资源文件（含 2 个反馈 WAV）
+> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性、本机战绩、扫码与 Canvas 棋局动效 11 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`）的依据。
 > 行号以本轮修复后重建的索引（`index.json`）为准；若后续重构导致行号漂移，优先按「符号名」定位。
 
 ## 目录
@@ -19,7 +19,8 @@
 | 8. 代码可维护性 | P48–P52 | 5 |
 | 9. 扫码与相机权限 | P53–P58 | 6 |
 | 10. 本机战绩与反馈 | P59–P65 | 7 |
-| **合计** | | **65** |
+| 11. Canvas 棋局动效 | P66–P71 | 6 |
+| **合计** | | **71** |
 
 ---
 
@@ -576,6 +577,58 @@
 - **根因**：`GameResult.winner` 约定 `0=先手胜、1=后手胜、-1=和棋/未知`（`winStatusOf` 棋种化）；`GameStatus` 为字符串枚举，而约定表列 `status INTEGER`；统计聚合应保持纯函数（无 I/O、无时间依赖、不改入参）。
 - **正确做法**：`winner===0` 记 firstWins、`===1` 记 secondWins、其余且已结束（`status !== PLAYING`）记 draws，进行中只计入 total/playing；`byGameType` 固定按 `GameType` 枚举顺序输出 5 项；平均值只按已结束对局 `Math.round`，`finished===0` 返回 0；`recent` 先 `slice()` 再按 `endedAt` 倒序取前 5；对 null/缺字段/未知枚举/NaN 过滤跳过不抛；DB 层 `status` 存 `STATUS_CODES` 整数码并读回映射为 `GameStatus`；`endedAt` 取 `record.updatedAt`（终局落盘时刻），`durationMs` 取 `totalElapsedMs`、`moveCount` 取 `moves.length`、`mode` 取 `vm.isRemote() ? 'remote' : 'local'`（旧档回填默认 `local`）。
 - **官方依据/自查**：`local-exp-regression.mjs`「战绩纯逻辑」6 项 + 「记录派生」2 项；`core/stats/StatsCalculator.ets` 不引 `@kit/@ohos` 由「StatsCalculator 纯逻辑」断言。
+
+---
+
+## 11. Canvas 棋局动效
+
+### P66 · 动效自建多 timer / 销毁后仍回调绘制
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/view/board/BoardView.ets`（`ensureLoop` / `tickAnim` / `aboutToDisappear`）
+- **错误表现**：连点/连续吃子出现多个 16ms 链叠加，页面销毁后仍 `drawAll()`，耗电或崩溃。
+- **根因**：`tickAnim` 用 `setTimeout` 自调度；若动效再起一条独立定时器链，或多处重复启动，旧链不会自动停止。
+- **正确做法**：落子回弹、棋局动效、合法点呼吸、将军光环共用同一 `ensureLoop`/`tickAnim` 单链；`tickAnim` 以 `animating || fxRunning || pulsing` 决定是否续排，并选择 16ms/40ms 间隔；`aboutToDisappear` 置 `destroyed=true`、`clearTimeout`、`loopRunning=false`、`activeEffect=null`。
+- **官方依据/自查**：`anim-regression.mjs`「BoardView 接入 buildBoardEffect：动效清理 + 单帧循环」；自查全文件仅一个 `setTimeout` 自调度点。
+
+### P67 · 撤销 / 新局 / 复盘 / 载入记录后动效残留或误触发
+- **风险等级**：高
+- **典型位置**：`BoardView.syncEffect`（`prevMovesLen` / `prevGameKey` / `replayActive` / 快照）
+- **错误表现**：撤销后画面仍有消散中的 ghost；新开一局时首帧误播上一局胜线；进入复盘或拖动复盘游标反复播放胜利动画；载入历史棋谱时凭空动画。
+- **根因**：动效触发只检查 `moves` 增量不够，未覆盖 `moves` 减少/跳变、棋种或棋盘配置变化、复盘游标切换与首帧载入。
+- **正确做法**：首次绘制 `prevMovesLen=-1` 只落快照不触发；仅当 `moves.length===prevMovesLen+1`、非复盘、显示局面即当前局面时调用 `buildBoardEffect`；`moves` 减少/跳变、棋种/配置 key 变化、进入复盘、销毁时立即 `activeEffect=null`；复盘期间不生成。
+- **官方依据/自查**：`anim-regression.mjs`「BoardView 接入 buildBoardEffect：动效清理 + 单帧循环」；手工：落子→撤销→重做→新局→进入复盘。
+
+### P68 · 绘制过程中修改 VM / `@Watch` 重入导致重复触发或死循环
+- **风险等级**：高
+- **典型位置**：`BoardView.drawAll` / `syncEffect` / `ensureLoop`
+- **错误表现**：动效不断从头开始、CPU 占满、日志刷屏。
+- **根因**：`drawAll` 由 `@Watch('onVmChanged')` 与 `tickAnim` 共同调用；若在绘制中写 VM 字段会触发 `@Watch` 立即重入；若触发后未先更新快照就启动循环，`tick → drawAll` 重入会再次看到 `moves=prev+1` 并重复触发。
+- **正确做法**：`syncEffect` 只读取 `vm.moves/state/replayActive/config`，绝不写 VM；生成动效后先 `snapshotLive(prevBoard/prevStatus/prevMovesLen/prevGameKey)` 再 `ensureLoop()`；`ensureLoop` 以 `loopRunning` 防重入。
+- **官方依据/自查**：`anim-regression.mjs`「BoardView 接入 buildBoardEffect」断言 `activeEffect` 清理与只读调用；`PITFALLS` P19。
+
+### P69 · 特效与真实棋子重影 / 坐标未走 world 变换 / 被吃棋子画成当前子
+- **风险等级**：中
+- **典型位置**：`BoardView.drawStones`、`drawXiangqiPieces`、`drawChessPieces`、`drawCheckersBoard`、`drawEffect*`
+- **错误表现**：移动棋子飞行时终点已有静止棋子、五子棋胜线消散时原棋子仍显示；缩放后动效偏离棋盘；被吃子 ghost 用错颜色。
+- **根因**：`state.board` 已是终局/新状态；特效层与绘制层若同时画同一节点即重影；屏幕坐标直接绘制会在视口变换下错位；diff 只能给出节点，颜色需从上一局面取。
+- **正确做法**：`drawStones` 跳过 `winLine` 节点（`isWinStoneHidden`），移动类棋种在飞行时长内跳过 `moveTo`（`isFlightTargetHidden`），由特效层用 `drawStoneAt/drawXiangqiPieceAt/drawChessPieceAt/drawCheckerPieceAt` 重绘；所有坐标走 `nodeToWorld(node)` 并位于 `translate→scale→translate` 的 world 变换内；`CapturedPiece.piece` 取 `prevBoard[node]`，不要从 `nextBoard` 读。
+- **官方依据/自查**：`anim-regression.mjs` 捕获编码（五子棋 1/2、象棋/国象 side*16+type、跳棋 side*16+1）与静态断言 `isWinStoneHidden/isFlightTargetHidden`。
+
+### P70 · 吃子判定漏掉「目标格被覆盖」/ 误判起点与易位车
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/core/anim/MoveEffects.ets`（`buildBoardEffect`）
+- **错误表现**：象棋/国象吃子不播 ghost；跳棋/国象易位把起点或车起点当成被吃子；围棋提子多/少子；五子棋胜线顺序错乱或漏掉长连。
+- **根因**：移动类吃子目标格在 `nextBoard` 中是被移动棋子覆盖（不是空），只按「next 为空」diff 找不到；起点在 `nextBoard` 必为空必须排除；国象易位 `path=[h,f]` 中车起点在 `next` 也为空需排除；五子棋胜线要以落点为基点双向收集且长度 ≥5（含长连），顺序按一端到另一端。
+- **正确做法**：优先采用 `move.captured`（prev 有子、非起点，目标格被覆盖也算）；diff 兜底取 prev 有子且 next 为空、排除起点与 path 节点；目标格单独兜底（prev 有子且 next 与 prev 不同）；五子棋沿 `(1,0)(0,1)(1,1)(1,-1)` 取最长同色连续线，`winner 0/1` 映射 `winSide`；数组长度不一致/越界/ null 入参一律安全空结果。
+- **官方依据/自查**：`anim-regression.mjs`「象棋/国象吃子」「国象易位」「跳棋」「五子棋胜线」；真实规则 `applyMove` 生成前后局面对照。
+
+### P71 · 每帧大数组/随机数抖动/过度粒子拖慢帧率
+- **风险等级**：低
+- **典型位置**：`BoardView.drawEffectWin` / `drawEffectGhosts` / `drawSparkleParticles` / `hash01`
+- **错误表现**：动效期间掉帧、粒子闪烁乱跳、内存分配抖动。
+- **根因**：每帧 `Math.random()` 会让粒子角度每帧变化；每帧创建大数组或大量渐变对象开销高；帧间隔依赖固定帧数而非时间会在掉帧时变慢。
+- **正确做法**：用 `Date.now()` 计算进度（时间驱动而非帧计数）；粒子为纯几何小圆点（每颗 ≤6），角度/速度用节点种子与 `sin` 哈希确定性生成；只对胜线/被吃节点创建少量渐变；不建大数组、不复制 board。
+- **官方依据/自查**：`anim-regression.mjs`「动效时间常量存在且区间合理」「粒子为纯几何小点」；真机观察 16ms 帧率。
 
 ---
 

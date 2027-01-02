@@ -18,7 +18,8 @@ import { image } from '@kit.ImageKit';
 import { promptAction } from '@kit.ArkUI';
 import {
   DUR_BASE, DUR_PRESS, PRESS_SCALE,
-  RADIUS_CARD, RADIUS_DIALOG, SPACE_SM, gameFullName, sideDotColor
+  RADIUS_CARD, RADIUS_CARD_LG, RADIUS_DIALOG, SPACE_SM,
+  gameFullName, sideDotColor, isLightSideColor
 } from '../theme/DesignTokens';
 
 const WIDE_BREAKPOINT: number = 600; // vp，折叠屏展开/平板阈值
@@ -128,9 +129,20 @@ struct GameContent {
   @State minimapX: number = 0;
   @State minimapY: number = 0;
   @State minimapPlaced: boolean = false;
+  /** 用户手动拖动过小地图后，尺寸/棋盘变化只做边界夹取，不再自动停靠 */
+  @State minimapUserMoved: boolean = false;
   @State pageWidth: number = 360;
   @State pageHeight: number = 640;
   @State pressedKey: string = '';
+  // 棋盘区域（相对页面左上角），用于小地图默认停靠到棋盘右上角
+  private boardMeasured: boolean = false;
+  private boardX: number = 0;
+  private boardY: number = 0;
+  private boardW: number = 0;
+  private boardH: number = 0;
+  // 页面根节点在窗口中的原点，用于把 Area.globalPosition 换算为页面内坐标
+  private pageOriginX: number = 0;
+  private pageOriginY: number = 0;
   @Link showExitDialog: boolean;
   /** 主机邀请二维码弹窗（与 GamePage 共享，返回键可先关弹窗） */
   @Link @Watch('onInviteDialogChange') showInviteDialog: boolean;
@@ -169,11 +181,66 @@ struct GameContent {
     return Math.min(340, Math.max(252, Math.round(this.pageWidth * 0.3)));
   }
 
-  /** 窄屏棋盘边长：受宽高双约束，给状态条与下方滚动操作区留足空间，绝不与按钮重叠 */
+  /** 窄屏棋盘边长：受宽高双约束，给状态条 / 操作栏 / 棋谱面板（最小约 120vp）留足空间 */
   private narrowBoardSize(): number {
     const w: number = this.pageWidth - 24;
-    const h: number = this.pageHeight - 280;
+    const h: number = this.pageHeight - 300;
     return Math.max(140, Math.min(w, h));
+  }
+
+  // ---- 小地图默认停靠（棋盘区域右上角内缩 8vp；用户拖动后只做边界夹取） ----
+
+  private clampMinimapToPage(): void {
+    const maxX: number = Math.max(0, this.pageWidth - MINIMAP_W);
+    const maxY: number = Math.max(0, this.pageHeight - MINIMAP_H);
+    this.minimapX = Math.max(0, Math.min(this.minimapX, maxX));
+    this.minimapY = Math.max(0, Math.min(this.minimapY, maxY));
+  }
+
+  private applyMinimapPlacement(): void {
+    if (!(this.pageWidth > 0) || !(this.pageHeight > 0)) {
+      return;
+    }
+    if (this.minimapUserMoved) {
+      this.clampMinimapToPage();
+      return;
+    }
+    const maxX: number = Math.max(0, this.pageWidth - MINIMAP_W);
+    const maxY: number = Math.max(0, this.pageHeight - MINIMAP_H);
+    let x: number = maxX;
+    let y: number = 8; // 未取到棋盘坐标时回退到页面右上角
+    if (this.boardMeasured && this.boardW > 0 && this.boardH > 0) {
+      x = this.boardX + this.boardW - MINIMAP_W - 8;
+      y = this.boardY + 8;
+    }
+    this.minimapX = Math.max(0, Math.min(x, maxX));
+    this.minimapY = Math.max(0, Math.min(y, maxY));
+    this.minimapPlaced = true;
+  }
+
+  /** 棋盘外层容器区域变化：换算为页面内坐标并刷新小地图停靠 */
+  private onBoardArea(area: Area): void {
+    const gp = area.globalPosition;
+    let x: number = Number(gp.x) - this.pageOriginX;
+    let y: number = Number(gp.y) - this.pageOriginY;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      const pos = area.position;
+      x = Number(pos.x);
+      y = Number(pos.y);
+    }
+    const w: number = Number(area.width);
+    const h: number = Number(area.height);
+    if (!(w > 0) || !(h > 0) || !Number.isFinite(x) || !Number.isFinite(y)) {
+      return;
+    }
+    this.boardX = x;
+    this.boardY = y;
+    this.boardW = w;
+    this.boardH = h;
+    this.boardMeasured = true;
+    if (!this.minimapUserMoved) {
+      this.applyMinimapPlacement();
+    }
   }
 
   private startAutoPlay(): void {
@@ -290,16 +357,27 @@ struct GameContent {
         }
         .width('100%')
         .height('100%')
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          this.onBoardArea(newArea);
+        })
       } else if (this.isWide()) {
-        // 宽屏（平板/折叠屏展开/横屏）：左棋盘 + 右侧信息栏
+        // 宽屏（平板/折叠屏展开/横屏）：左棋盘卡面 + 右侧信息栏
         Row({ space: 12 }) {
-          Column() {
+          Stack({ alignContent: Alignment.Center }) {
             BoardView({ vm: this.vm })
               .width('100%')
               .height('100%')
           }
           .layoutWeight(1)
           .height('100%')
+          .borderRadius(RADIUS_CARD_LG)
+          .clip(true)
+          .backgroundColor($r('app.color.surface_1'))
+          .border({ width: 1, color: $r('app.color.board_card_border') })
+          .shadow({ radius: 18, color: $r('app.color.shadow'), offsetY: 6 })
+          .onAreaChange((_oldArea: Area, newArea: Area) => {
+            this.onBoardArea(newArea);
+          })
 
           Scroll() {
             Column({ space: 10 }) {
@@ -308,7 +386,11 @@ struct GameContent {
               this.ConfirmBar()
               this.ReplayBar()
               this.ActionBar()
-              this.MoveListPanel()
+              Column() {
+                this.MoveListPanel()
+              }
+              .width('100%')
+              .height(Math.max(220, Math.min(340, this.pageHeight * 0.36)))
             }
             .width(this.panelWidth() - 12)
             .padding(12)
@@ -325,31 +407,34 @@ struct GameContent {
         .height('100%')
         .padding(12)
       } else {
-        // 窄屏（手机竖屏 / 小窗）：棋盘固定在上方，下方操作区独立滚动，
-        // 滚动不与棋盘拖动手势争抢，历史步数永远在屏幕内可达
+        // 窄屏（手机竖屏 / 小窗）：状态栏 / 棋盘卡面 / 操作栏固定，棋谱面板吃掉剩余高度
         Column({ space: 10 }) {
           this.StatusBar()
           this.RemoteBar()
           this.ConfirmBar()
-          BoardView({ vm: this.vm })
-            .width(this.narrowBoardSize())
-            .height(this.narrowBoardSize())
-
-          Scroll() {
-            Column({ space: 10 }) {
-              this.ReplayBar()
-              this.ActionBar()
-              if (this.showMoveList) {
-                this.MoveListPanel()
-              }
-            }
-            .width('100%')
-            .alignItems(HorizontalAlign.Center)
+          // 棋盘卡面：圆角裁剪 + 细描边 + 柔和阴影，让米色棋盘与深色页面有过渡
+          Stack({ alignContent: Alignment.Center }) {
+            BoardView({ vm: this.vm })
+              .width(this.narrowBoardSize())
+              .height(this.narrowBoardSize())
           }
-          .scrollBar(BarState.Off)
-          .align(Alignment.Top)
-          .layoutWeight(1)
-          .width('100%')
+          .width(this.narrowBoardSize())
+          .height(this.narrowBoardSize())
+          .borderRadius(20)
+          .clip(true)
+          .border({ width: 1, color: $r('app.color.board_card_border') })
+          .shadow({ radius: 18, color: $r('app.color.shadow'), offsetY: 6 })
+          .onAreaChange((_oldArea: Area, newArea: Area) => {
+            this.onBoardArea(newArea);
+          })
+
+          if (this.vm.replayActive) {
+            this.ReplayBar()
+          }
+          this.ActionBar()
+          if (this.showMoveList) {
+            this.MoveListPanel()
+          }
         }
         .width('100%')
         .height('100%')
@@ -357,14 +442,17 @@ struct GameContent {
         .alignItems(HorizontalAlign.Center)
       }
 
-      // 小地图悬浮窗（普通与全屏都显示）
+      // 小地图悬浮窗（普通与全屏都显示；首次默认停靠棋盘右上角，用户拖动后仅夹取）
       if (this.vm.minimapVisible) {
         MinimapView({
           vm: this.vm,
           posX: $minimapX,
           posY: $minimapY,
           boundW: this.pageWidth,
-          boundH: this.pageHeight
+          boundH: this.pageHeight,
+          onUserMove: (): void => {
+            this.minimapUserMoved = true;
+          }
         })
       }
 
@@ -449,15 +537,16 @@ struct GameContent {
       }
       this.pageWidth = w;
       this.pageHeight = h;
-      if (!this.minimapPlaced) {
-        this.minimapX = Math.max(0, w - MINIMAP_W - 8);
-        this.minimapY = Math.max(0, h - MINIMAP_H - 12);
-        this.minimapPlaced = true;
-      } else {
-        // 窗口尺寸/比例变化后把小地图夹回可视区内，防止“消失”在屏幕外
-        this.minimapX = Math.max(0, Math.min(this.minimapX, w - MINIMAP_W));
-        this.minimapY = Math.max(0, Math.min(this.minimapY, h - MINIMAP_H));
+      const gp = newArea.globalPosition;
+      const gx: number = Number(gp.x);
+      const gy: number = Number(gp.y);
+      if (Number.isFinite(gx) && Number.isFinite(gy)) {
+        this.pageOriginX = gx;
+        this.pageOriginY = gy;
       }
+      // 未手动移动过小地图：停靠到棋盘区域右上角（未取到棋盘坐标则回退页面右上角）；
+      // 已手动拖动：仅做边界夹取
+      this.applyMinimapPlacement();
     })
   }
 
@@ -516,18 +605,21 @@ struct GameContent {
           .backgroundColor($r('app.color.surface_2'))
           .border({ width: 1, color: $r('app.color.hairline') })
 
-        // 进行中棋局：显式手动保存进度按钮（alongside ⋯ 菜单）
+        // 进行中棋局：显式手动保存进度胶囊（文字可辨，与撤销配额/⋯ 同高 40、同圆角系统）
         if (this.vm.state !== null && this.vm.state.status === GameStatus.PLAYING
           && this.vm.moves.length > 0) {
           Row() {
-            Text('💾')
-              .fontSize(15)
+            Text('保存')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.accent'))
+              .maxLines(1)
           }
-          .width(40)
+          .width(54)
           .height(40)
           .justifyContent(FlexAlign.Center)
           .borderRadius(20)
-          .backgroundColor($r('app.color.accent_bg'))
+          .backgroundColor($r('app.color.surface_2'))
           .border({ width: 1, color: $r('app.color.hairline') })
           .scale({ x: this.pressedKey === 'save' ? PRESS_SCALE : 1, y: this.pressedKey === 'save' ? PRESS_SCALE : 1 })
           .animation({ duration: DUR_PRESS, curve: Curve.EaseOut })
@@ -547,6 +639,7 @@ struct GameContent {
         .justifyContent(FlexAlign.Center)
         .borderRadius(20)
         .backgroundColor($r('app.color.btn_plain_bg'))
+        .border({ width: 1, color: $r('app.color.hairline') })
         .scale({ x: this.pressedKey === 'more' ? PRESS_SCALE : 1, y: this.pressedKey === 'more' ? PRESS_SCALE : 1 })
         .animation({ duration: DUR_PRESS, curve: Curve.EaseOut })
         .onTouch((event: TouchEvent) => { this.onPress('more', event); })
@@ -554,11 +647,11 @@ struct GameContent {
       }
     }
     .width('100%')
-    .padding({ left: 12, right: 10, top: 9, bottom: 9 })
-    .borderRadius(20)
+    .padding({ left: 14, right: 10, top: 10, bottom: 10 })
+    .borderRadius(22)
     .backgroundColor($r('app.color.glass_bg'))
     .border({ width: 1, color: $r('app.color.glass_border') })
-    .shadow({ radius: 14, color: $r('app.color.shadow'), offsetY: 5 })
+    .shadow({ radius: 16, color: $r('app.color.shadow'), offsetY: 6 })
   }
 
   /** ⋯ 更多菜单：低频操作收纳（保存/历史/步数/地图/缩放/全屏/弃一手/主页） */
@@ -608,8 +701,10 @@ struct GameContent {
       Stack({ alignContent: Alignment.Center }) {
         Circle({ width: 60, height: 60 })
           .fill($r('app.color.warn_bg'))
-        Text('💾')
-          .fontSize(26)
+        Text('!')
+          .fontSize(28)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.warn_text'))
       }
       .width(60)
       .height(60)
@@ -1064,35 +1159,59 @@ struct GameContent {
     }
   }
 
-  /** 操作行：新局为主按钮（渐变胶囊），撤销/重做/复盘/认输为次按钮；保留 enabled 条件与点击逻辑 */
+  /**
+   * 操作行：新局为主按钮（accent 渐变胶囊）；撤销/重做/复盘/认输统一为次级胶囊
+   * （启用态 surface_2 底 + hairline 描边 + 语义字色，禁用态 disabled_bg + disabled_text，不再叠 opacity）。
+   * 保留原有 enabled 条件、点击逻辑与按钮顺序。
+   */
   @Builder
   ActionBar() {
     Row({ space: 6 }) {
-      Button('新局')
-        .fontSize(14)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_on_accent'))
-        .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 14 })
-        .padding({ left: 3, right: 3 })
-        .layoutWeight(1.25)
-        .height(44)
-        .borderRadius(22)
-        .backgroundColor($r('app.color.accent'))
-        .linearGradient({
-          angle: 135,
-          colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
-        })
-        .shadow({ radius: 10, color: 'rgba(31,122,54,0.30)', offsetY: 4 })
-        .opacity(this.vm.isRemote() ? 0.45 : 1)
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
-        .enabled(!this.vm.isRemote())
-        .onClick(() => {
-          // 先清掉旧局的 current.json 断点与未落盘自动保存，避免新局未落子即退出时冷启动恢复上一局
-          ArchiveService.getInstance().clearCurrentGame();
-          if (this.vm.config !== null) {
-            this.vm.startNewGame(this.vm.config, this.vm.undoLimit);
-          }
-        })
+      if (this.vm.isRemote()) {
+        Button('新局')
+          .fontSize(13)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.disabled_text'))
+          .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 14 })
+          .padding({ left: 3, right: 3 })
+          .layoutWeight(1.25)
+          .height(44)
+          .borderRadius(22)
+          .backgroundColor($r('app.color.disabled_bg'))
+          .border({ width: 1, color: $r('app.color.hairline') })
+          .enabled(false)
+          .onClick(() => {
+            ArchiveService.getInstance().clearCurrentGame();
+            if (this.vm.config !== null) {
+              this.vm.startNewGame(this.vm.config, this.vm.undoLimit);
+            }
+          })
+      } else {
+        Button('新局')
+          .fontSize(14)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_on_accent'))
+          .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 14 })
+          .padding({ left: 3, right: 3 })
+          .layoutWeight(1.25)
+          .height(44)
+          .borderRadius(22)
+          .backgroundColor($r('app.color.accent'))
+          .linearGradient({
+            angle: 135,
+            colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+          })
+          .shadow({ radius: 10, color: 'rgba(31,122,54,0.28)', offsetY: 4 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
+          .enabled(!this.vm.isRemote())
+          .onClick(() => {
+            // 先清掉旧局的 current.json 断点与未落盘自动保存，避免新局未落子即退出时冷启动恢复上一局
+            ArchiveService.getInstance().clearCurrentGame();
+            if (this.vm.config !== null) {
+              this.vm.startNewGame(this.vm.config, this.vm.undoLimit);
+            }
+          })
+      }
       Button('撤销')
         .fontSize(13)
         .fontWeight(FontWeight.Medium)
@@ -1101,10 +1220,9 @@ struct GameContent {
         .layoutWeight(1)
         .height(44)
         .borderRadius(22)
-        .backgroundColor($r('app.color.surface_2'))
-        .fontColor(this.vm.canUndo() ? $r('app.color.text_primary') : $r('app.color.text_tertiary'))
+        .backgroundColor(this.vm.canUndo() ? $r('app.color.surface_2') : $r('app.color.disabled_bg'))
+        .fontColor(this.vm.canUndo() ? $r('app.color.text_primary') : $r('app.color.disabled_text'))
         .border({ width: 1, color: $r('app.color.hairline') })
-        .opacity(this.vm.canUndo() ? 1 : 0.55)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
         .enabled(this.vm.canUndo())
         .onClick(() => {
@@ -1112,30 +1230,31 @@ struct GameContent {
         })
       Button('重做')
         .fontSize(13)
+        .fontWeight(FontWeight.Medium)
         .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 13 })
         .padding({ left: 3, right: 3 })
         .layoutWeight(1)
         .height(44)
         .borderRadius(22)
+        .backgroundColor(this.vm.canRedo() ? $r('app.color.surface_2') : $r('app.color.disabled_bg'))
+        .fontColor(this.vm.canRedo() ? $r('app.color.brand_blue') : $r('app.color.disabled_text'))
+        .border({ width: 1, color: $r('app.color.hairline') })
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
         .enabled(this.vm.canRedo())
-        .backgroundColor(this.vm.canRedo() ? $r('app.color.brand_blue_bg') : $r('app.color.btn_plain_bg'))
-        .fontColor(this.vm.canRedo() ? $r('app.color.brand_blue') : $r('app.color.text_tertiary'))
-        .opacity(this.vm.canRedo() ? 1 : 0.55)
         .onClick(() => {
           this.vm.redo();
         })
       Button('复盘')
         .fontSize(13)
+        .fontWeight(FontWeight.Medium)
         .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 13 })
         .padding({ left: 3, right: 3 })
         .layoutWeight(1)
         .height(44)
         .borderRadius(22)
-        .backgroundColor($r('app.color.surface_2'))
-        .fontColor(this.canReplay() ? $r('app.color.brand_blue') : $r('app.color.text_tertiary'))
+        .backgroundColor(this.canReplay() ? $r('app.color.surface_2') : $r('app.color.disabled_bg'))
+        .fontColor(this.canReplay() ? $r('app.color.brand_blue') : $r('app.color.disabled_text'))
         .border({ width: 1, color: $r('app.color.hairline') })
-        .opacity(this.canReplay() ? 1 : 0.55)
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
         .enabled(this.canReplay())
         .onClick(() => {
@@ -1143,14 +1262,15 @@ struct GameContent {
         })
       Button('认输')
         .fontSize(13)
+        .fontWeight(FontWeight.Medium)
         .labelStyle({ overflow: TextOverflow.Ellipsis, maxLines: 1, minFontSize: 10, maxFontSize: 13 })
         .padding({ left: 3, right: 3 })
         .layoutWeight(1)
         .height(44)
         .borderRadius(22)
-        .backgroundColor($r('app.color.btn_plain_bg'))
-        .fontColor(this.canResign() ? $r('app.color.danger') : $r('app.color.text_tertiary'))
-        .opacity(this.canResign() ? 1 : 0.55)
+        .backgroundColor(this.canResign() ? $r('app.color.surface_2') : $r('app.color.disabled_bg'))
+        .fontColor(this.canResign() ? $r('app.color.danger') : $r('app.color.disabled_text'))
+        .border({ width: 1, color: $r('app.color.hairline') })
         .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.95 })
         .enabled(this.canResign())
         .onClick(() => {
@@ -1164,43 +1284,93 @@ struct GameContent {
     .width('100%')
   }
 
-  /** 步数列表：手数徽章 + 先/后色点 + 等宽记谱 + 耗时右对齐，当前复盘手左侧强调竖条 + 浅底 */
+  /**
+   * 棋谱面板：标题行（棋谱 + 共 N 手）+ 自适应高度步数列表（吃掉父容器剩余高度）。
+   * 空态：克制的圆角方框交叉线符号 + 主/次文案居中；行：手数徽章 + 棋子质感先后手标记 + 等宽记谱 + 耗时。
+   */
   @Builder
   MoveListPanel() {
     Column() {
+      Row() {
+        Text('棋谱')
+          .fontSize(13)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        Blank()
+        Text(`共 ${this.vm.moves.length} 手`)
+          .fontSize(11)
+          .fontFamily('monospace')
+          .fontColor($r('app.color.text_tertiary'))
+      }
+      .width('100%')
+      .height(22)
+      .padding({ left: 4, right: 4 })
+      .margin({ bottom: 6 })
+
       if (this.vm.moves.length === 0) {
         Column({ space: 6 }) {
-          Text('🪷')
-            .fontSize(30)
-            .opacity(0.7)
+          Stack({ alignContent: Alignment.Center }) {
+            Column()
+              .width(38)
+              .height(38)
+              .borderRadius(11)
+              .border({ width: 1.5, color: $r('app.color.hairline') })
+            Row()
+              .width(16)
+              .height(1.5)
+              .backgroundColor($r('app.color.hairline'))
+              .rotate({ angle: 45 })
+            Row()
+              .width(16)
+              .height(1.5)
+              .backgroundColor($r('app.color.hairline'))
+              .rotate({ angle: -45 })
+          }
+          .width(40)
+          .height(40)
+          .margin({ bottom: 4 })
+
           Text('落子后将在此生成棋谱')
-            .fontSize(12)
+            .fontSize(13)
+            .fontColor($r('app.color.text_secondary'))
+          Text('轻点任意一手可进入复盘')
+            .fontSize(11)
             .fontColor($r('app.color.text_tertiary'))
         }
         .width('100%')
+        .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
-        .padding({ top: 26, bottom: 26 })
+        .alignItems(HorizontalAlign.Center)
       } else {
         Scroll() {
           Column({ space: 2 }) {
             ForEach(this.vm.moves, (record: RecordItem, index: number) => {
               Row({ space: 8 }) {
                 Text(`${index + 1}`)
-                  .fontSize(11)
+                  .fontSize(12)
                   .fontWeight(FontWeight.Medium)
                   .fontFamily('monospace')
                   .fontColor(this.vm.replayActive && this.vm.replayCursor === index + 1
-                    ? $r('app.color.accent') : $r('app.color.text_secondary'))
-                  .width(26)
-                  .height(22)
+                    ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+                  .width(30)
+                  .height(24)
                   .textAlign(TextAlign.Center)
                   .borderRadius(8)
                   .backgroundColor(this.vm.replayActive && this.vm.replayCursor === index + 1
-                    ? $r('app.color.accent_bg') : $r('app.color.surface_1'))
-                Circle({ width: 8, height: 8 })
-                  .fill(sideDotColor(this.vm.gameType, record.side))
-                  .stroke($r('app.color.hairline'))
-                  .strokeWidth(1)
+                    ? $r('app.color.accent') : $r('app.color.surface_2'))
+                // 先后手标记：带高光/描边的棋子质感小圆
+                Stack({ alignContent: Alignment.TopStart }) {
+                  Circle({ width: 14, height: 14 })
+                    .fill(sideDotColor(this.vm.gameType, record.side))
+                    .stroke(isLightSideColor(this.vm.gameType, record.side)
+                      ? $r('app.color.stone_white_edge') : $r('app.color.stone_black_edge'))
+                    .strokeWidth(1)
+                  Circle({ width: 3.5, height: 3.5 })
+                    .fill('rgba(255,255,255,0.55)')
+                    .margin({ left: 3, top: 3 })
+                }
+                .width(14)
+                .height(14)
                 Text(record.notation)
                   .fontSize(13)
                   .fontFamily('monospace')
@@ -1211,11 +1381,13 @@ struct GameContent {
                 Text(`${Math.round(record.elapsedMs / 100) / 10}s`)
                   .fontSize(11)
                   .fontFamily('monospace')
+                  .width(46)
+                  .textAlign(TextAlign.End)
                   .fontColor($r('app.color.text_tertiary'))
               }
               .width('100%')
-              .height(38)
-              .padding({ left: 8, right: 10 })
+              .height(42)
+              .padding({ left: 6, right: 12 })
               .borderRadius(10)
               .backgroundColor(this.vm.replayActive && this.vm.replayCursor === index + 1
                 ? $r('app.color.accent_soft') : Color.Transparent)
@@ -1233,18 +1405,20 @@ struct GameContent {
             }, (record: RecordItem, index: number): string => index.toString())
           }
           .width('100%')
+          .padding({ bottom: 2 })
         }
-        .height(160)
+        .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
       }
     }
     .width('100%')
-    .padding(8)
-    .borderRadius(16)
+    .layoutWeight(1)
+    .padding(12)
+    .borderRadius(18)
     .backgroundColor($r('app.color.surface_1'))
     .border({ width: 1, color: $r('app.color.hairline') })
-    .shadow({ radius: 10, color: $r('app.color.shadow'), offsetY: 3 })
+    .shadow({ radius: 12, color: $r('app.color.shadow'), offsetY: 4 })
     .transition(TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut }))
   }
 }

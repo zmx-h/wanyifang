@@ -33,8 +33,9 @@
   5. 主机为权威判定方（先手），客机走法经主机校验后广播，双方状态与终局保持一致；若两台设备不在同一 Wi-Fi 或主机尚未开房，扫码会提示加入失败，可回退用大厅房间列表。
 - **本机战绩**：首页统计胶囊（全部 / 进行中 / 已结束）实时读取本机战绩库（SQLite，`wanyifang_stats.db`），点击胶囊或右侧「战绩 ›」打开「本机战绩」面板：总览（总对局、已结束、先手胜 / 后手胜 / 和棋、平均手数、平均用时、分胜负率）、按棋种分布（局数 + 胜/负/和横条 + 平均手数/用时）、最近 5 局（棋种、结果、相对时间、手数）；没有对局时显示「还没有对局，去下一局吧」。首次启动会把历史存档一次性回填进战绩库。
 - **存档与续玩**：每步自动保存（300ms 防抖）；对局中可手动「保存进度」；退出进行中的对局会询问「保存并退出 / 不保存」；历史页可按棋种筛选、重命名、多选（支持按住滑动扫选）与批量删除，进行中的局点「继续」即可恢复。
-- **棋盘操作**：双指捏合缩放（1x~4x，以视口中心为锚点）、缩放后单指拖动平移、双击在 1x/2x 间切换、小地图悬浮窗可拖动并「指哪看哪」、支持全屏对局。
-- **主题与布局**：木纹 / 深色 / 浅色三套棋盘主题；手机竖屏与平板/折叠屏展开（600vp 断点）自动切换为「左棋盘 + 右侧信息栏」。
+- **棋盘操作**：双指捏合缩放（1x~4x，以视口中心为锚点）、缩放后单指拖动平移、双击在 1x/2x 间切换、小地图悬浮窗可拖动并「指哪看哪」（首次默认停靠棋盘右上角，不再遮挡棋谱）、支持全屏对局。
+- **棋局动效**：五子棋连五后「光带扫过 → 胜线棋子依次消散 → 残余光晕淡出」（约 1.56s，棋子仍在原处）；围棋提子放大缩散 + 双层扩散环（440ms）；象棋/国际象棋棋子滑行（260ms）+ 被吃子 ghost 缩散（360ms）；中国跳棋沿连跳路径分段跳跃（每段 140ms，封顶 420ms）。撤销、新局、进入复盘或页面销毁会立即取消动效；复盘期间不重复触发动效。
+- **主题与布局**：木纹 / 深色 / 浅色三套棋盘主题；手机竖屏与平板/折叠屏展开（600vp 断点）自动切换为「左棋盘 + 右侧信息栏」；对局页采用玻璃胶囊顶栏 + 棋盘卡面 + 统一操作胶囊 + 自适应棋谱面板（吃掉剩余高度）与统一禁用态令牌。
 
 ---
 
@@ -94,6 +95,7 @@ entry/src/main/ets/
 │   ├── rules/                      IGameRules · RuleRegistry · 五棋种实现
 │   ├── record/                     MoveRecorder · UndoManager
 │   ├── replay/                     ReplayEngine
+│   ├── anim/                       MoveEffects（棋局动效推导：胜线/提子/移动/时间常量）
 │   └── net/                        LanProtocol · LanMatch
 ├── data/                           SettingsStore · RecordRepo · AutoSaveService
 │                                   · ArchiveService · LanTransport
@@ -182,8 +184,9 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 
 - `BoardView` 用 Canvas 绘制：棋盘网格、楚河汉界、格子棋盘、星形点位、棋子渐变与投影、合法点提示、最后一手标记、待确认标记、选中圈。
 - 视口模型：`world` 坐标 = 棋盘内容坐标；`nodeToWorld` / `worldToScreen` 互转；`translate → scale → translate` 完成缩放平移，`clip` 限制绘制区域。
-- 手势：双指捏合缩放、单指平移（仅在缩放态生效）、双击 1x↔2x、单击按最近节点 + 阈值命中；`MinimapView` 显示全盘缩略与红色视口框，支持「指哪看哪」与地图内拖视口。
+- 手势：双指捏合缩放、单指平移（仅在缩放态生效）、双击 1x↔2x、单击按最近节点 + 阈值命中；`MinimapView` 为紧凑玻璃卡片（小标题 + 关闭热区），显示全盘缩略与强调色视口描边 + 四角 L 形角标，支持「指哪看哪」与地图内拖视口（画布子手势优先），标题栏/卡片拖动移窗并通过 `onUserMove` 通知父级不再自动停靠；默认停靠棋盘区域右上角内缩 8vp（`GamePage.onAreaChange` 记录棋盘区域，取不到时回退页面右上角）。
 - 落子动画：`easeOutBack` 回弹缩放 + 红色扩散涟漪（260ms，16ms 帧循环），定时器在组件销毁时清理。
+- **棋局动效**：纯逻辑 `core/anim/MoveEffects.buildBoardEffect` 由前后局面 + 最后一手推导 `placedNode / moveFrom / moveTo / path / captured / winLine / winSide / kind`（不修改任何游戏状态，不依赖系统 Kit）；`BoardView` 在 `moves` 恰好 +1 且非复盘时触发，与落子回弹/合法点呼吸/将军光环共用同一帧循环（`ensureLoop/tickAnim`）。绘制层在移动棋子飞行期间隐藏终点真实棋子、五子棋胜线棋子由特效层接管（避免重影），播放仍处于 world 变换内，缩放/平移下坐标正确；联机放置类棋种由 `lastMoveNode` 合成放置走法复用同一套逻辑。撤销/新局/载入记录/进入复盘/销毁时立即清理 `activeEffect`。
 
 #### ⑧ 鸿蒙系统能力接入
 
@@ -207,11 +210,11 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 
 ### 6. 质量保障
 
-- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端、本机战绩统计与回归用例；当前 **509 项断言全部通过**（静态校验 390 + 核心规则 47 + 缺陷探针 3 + 针对性回归 16 + 易错清单回归 14 + 扫码组队 20 + 本机体验 19）。
+- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端、本机战绩统计、棋局动效与回归用例；当前 **545 项断言全部通过**（静态校验 401 + 核心规则 47 + 缺陷探针 3 + 针对性回归 16 + 易错清单回归 14 + 扫码组队 20 + 本机体验 19 + 棋局动效 25）。
 - **项目内文档**：
-  - `.workbuddy/code-index/CODE_INDEX.md` —— 架构与符号速查（覆盖全部 42 个业务源码）
+  - `.workbuddy/code-index/CODE_INDEX.md` —— 架构与符号速查（覆盖全部 43 个业务源码）
   - `.workbuddy/code-index/code-index.html` —— 离线可搜索代码索引页（支持符号检索与源码定位）
-  - `.workbuddy/code-index/PITFALLS.md` —— 65 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势 / 扫码 / 战绩与反馈）
+  - `.workbuddy/code-index/PITFALLS.md` —— 71 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势 / 扫码 / 战绩与反馈 / Canvas 棋局动效）
   - `.workbuddy/code-index/TEST_BASELINE.md` —— 测试基线、修复记录与复现命令
   - `.workbuddy/code-index/HARMONYOS_API_NOTES.md` —— 鸿蒙官方 API 核对笔记
 

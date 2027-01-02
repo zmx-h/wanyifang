@@ -92,6 +92,11 @@ ROLES = {
         'tags': ['RuleRegistry', '注册表', '插件', 'init'],
         'note': 'Index.aboutToAppear 与联机会话构造时调用 init，注册 5 种规则。'
     },
+    'core/anim/MoveEffects.ets': {
+        'layer': '核心模型', 'role': '棋局动效纯逻辑：由前后局面 + 最后一手推导落点/移动/被吃提子/五子棋胜线，另导出动效时间常量',
+        'tags': ['MoveEffects', 'buildBoardEffect', 'BoardEffect', 'CapturedPiece', 'winLine', 'GOMOKU_WIN_MS', 'EFFECT_MOVE_MS'],
+        'note': '不引 @kit/@ohos，仅依赖 core 类型；五子棋沿 4 方向取最长同色连线（≥5，含长连）按一端到另一端排序；围棋/移动类提子经 move.captured + 棋盘 diff（排除起点与路径节点、目标格覆盖兜底）；入参 null/越界/长度不一致不抛；时间常量：移动 260、吃子 360、围棋提子 440、五子棋胜利 1560（420 光带 + 680 消散 + 460 余晕）。'
+    },
     'core/rules/gomoku/GomokuRules.ets': {
         'layer': '规则引擎', 'role': '五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手',
         'tags': ['五子棋', 'GomokuRules', 'maxRunLength', '禁手', 'forbiddenEnabled'],
@@ -203,9 +208,9 @@ ROLES = {
         'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载。'
     },
     'view/pages/GamePage.ets': {
-        'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认',
-        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'ExitDialog', 'moreMenuItems', '响应式', 'InviteDialog', '邀请二维码'],
-        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；玻璃状态栏 + CheckPill 独立呼吸组件 + 卡片化复盘/步数列表，业务回调未变；主机联机条「邀请」弹 InviteDialog，QrCodeService 生成 PixelMap，@Watch 关闭/销毁时 release。'
+        'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认',
+        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'MoveListPanel', 'ExitDialog', 'moreMenuItems', '响应式', 'InviteDialog', '邀请二维码', 'onAreaChange', 'minimapUserMoved'],
+        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap。'
     },
     'view/pages/HistoryPage.ets': {
         'layer': '界面', 'role': '历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除',
@@ -223,14 +228,14 @@ ROLES = {
         'note': 'onShown 开启扫描与雷达脉冲定时器，onHidden/aboutToDisappear/stopScan 统一清理；房间 key = hostAddress:port；doScanJoin 走 相机权限 → ScanKit 扫码 → parseJoinTicket → joinTicketToConfig → joinRemote，失败回本页自动恢复扫描；权限被拒弹 AlertDialog「去设置」引导（openCameraPermissionSetting 回来已授权自动续扫）；扫码成功解析通过 feedbackSuccess、解析失败/权限被拒 feedbackError、用户取消静默；aboutToDisappear 释放 FeedbackService。'
     },
     'view/board/BoardView.ets': {
-        'layer': '界面', 'role': 'Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画',
-        'tags': ['BoardView', 'Canvas', 'nodeToWorld', 'worldToScreen', 'handleTap', 'drawStones', 'drawXiangqiPieces', 'drawChessPieces', 'drawCheckersBoard', 'easeOutBack'],
-        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；合法落点光晕、将军呼吸光环共用同一帧循环，aboutToDisappear 清理。'
+        'layer': '界面', 'role': 'Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹 + 棋局动效',
+        'tags': ['BoardView', 'Canvas', 'nodeToWorld', 'worldToScreen', 'handleTap', 'drawStones', 'drawXiangqiPieces', 'drawChessPieces', 'drawCheckersBoard', 'easeOutBack', 'buildBoardEffect', 'drawEffectWin', 'activeEffect'],
+        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。'
     },
     'view/board/MinimapView.ets': {
-        'layer': '界面', 'role': '小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动',
-        'tags': ['MinimapView', 'locate', 'mapDragStart', 'centerViewportOn', 'clampPos', '视口'],
-        'note': '子手势优先：地图内拖动改视口、地图外拖动移窗口；draw 改读 vm.getDisplayState()，复盘跟随游标；玻璃卡片化 + 视口红框四角 L 形角标。'
+        'layer': '界面', 'role': '小地图悬浮窗：全盘缩略、强调色视口框与 L 形角标、指哪看哪、标题栏可拖动',
+        'tags': ['MinimapView', 'locate', 'mapDragStart', 'centerViewportOn', 'clampPos', '视口', 'onUserMove', '玻璃卡片'],
+        'note': 'MinimapView 140×174 圆角 16 紧凑玻璃卡片：移除左侧蓝色把手 GRIP_W 与红框；标题行小圆点 + 「小地图」 + 28vp 关闭热区；画布手绘木色缩略 + 轻遮罩 + 强调色视口描边与四角 L 标；子手势优先（画布拖动改视口、标题栏/卡片拖动移窗并回调 onUserMove）；draw 读 vm.getDisplayState() 跟随复盘；导出 MINIMAP_W/MINIMAP_H 供 GamePage 停靠夹取。'
     },
 }
 
@@ -239,6 +244,8 @@ CONCEPTS = [
      'files': ['entryability/EntryAbility.ets', 'pages/Index.ets', 'view/pages/HomePage.ets']},
     {'name': '本机战绩与扫码反馈', 'desc': 'ArchiveService.capture 后 syncStats → StatsRepo.upsertMatch（relationalStore）→ HomePage StatsSheet 展示；LanPage 扫码反馈走 FeedbackService（vibrator + SoundPool），权限拒绝引导去设置',
      'files': ['core/stats/StatsCalculator.ets', 'data/StatsRepo.ets', 'data/ArchiveService.ets', 'data/FeedbackService.ets', 'view/pages/HomePage.ets', 'data/QrCodeService.ets']},
+    {'name': '棋局动效', 'desc': 'VM 落子/移动使 moves +1 → BoardView.syncEffect 快照对比 → core/anim/MoveEffects.buildBoardEffect 推导落点/移动/被吃/五子棋胜线 → 单帧循环绘制光带、滑行、ghost 消散与粒子（撤销/新局/复盘/销毁立即清理，不改游戏状态）',
+     'files': ['core/anim/MoveEffects.ets', 'view/board/BoardView.ets', 'viewmodel/GameSessionVM.ets']},
     {'name': '落子主链路', 'desc': 'BoardView.handleTap 命中节点 → VM.onTapNode → tryMove/tryPlace → rules.isLegal → commitMove → applyMove → @Observed 刷新 Canvas',
      'files': ['view/board/BoardView.ets', 'viewmodel/GameSessionVM.ets', 'core/rules/IGameRules.ets']},
     {'name': '新增棋种', 'desc': '实现 GameRules<S> + 可选拓扑 → 在 RuleRegistry.init 注册 → GameType 枚举与首页卡片补充说明',

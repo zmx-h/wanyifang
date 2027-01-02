@@ -139,6 +139,42 @@
     {
       "name": "text_on_accent",
       "value": "#07170C"
+    },
+    {
+      "name": "board_card_border",
+      "value": "#3A3A46"
+    },
+    {
+      "name": "disabled_bg",
+      "value": "#1F1F27"
+    },
+    {
+      "name": "disabled_text",
+      "value": "#8E8E9C"
+    },
+    {
+      "name": "stone_black",
+      "value": "#22252A"
+    },
+    {
+      "name": "stone_black_edge",
+      "value": "#4A4D58"
+    },
+    {
+      "name": "stone_white",
+      "value": "#F2EFE7"
+    },
+    {
+      "name": "stone_white_edge",
+      "value": "#9A958A"
+    },
+    {
+      "name": "minimap_viewport",
+      "value": "#6FA1FF"
+    },
+    {
+      "name": "gold_line",
+      "value": "#F0C36A"
     }
   ]
 }
