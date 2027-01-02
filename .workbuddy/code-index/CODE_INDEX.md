@@ -7,10 +7,10 @@
 
 | 指标 | 数值 |
 | --- | --- |
-| 业务源码文件 | 43 |
-| 源码总行数 | 15173 |
-| 提取符号数 | 883 |
-| 分层数 | 12 |
+| 业务源码文件 | 51 |
+| 源码总行数 | 17669 |
+| 提取符号数 | 991 |
+| 分层数 | 13 |
 
 五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；
 支持本地双人同屏、局域网 TCP 对战、棋谱存档与自动保存、复盘、悔棋/重做、视口缩放与小地图、系统云备份。
@@ -81,49 +81,55 @@ VM 落子/移动使 moves +1 → BoardView.syncEffect 快照对比 → core/anim
 
 入口文件：`core/anim/MoveEffects.ets`、`view/board/BoardView.ets`、`viewmodel/GameSessionVM.ets`
 
-### 4.4 落子主链路
+### 4.4 本地 AI 对弈
+
+chooseAiMove → RuleRegistry 规则 → 按棋种分派（五子棋模式分搜索 / 象棋国象 negamax+alpha-beta+quiescence / 跳棋推进度搜索 / 围棋启发+2层浅搜索）→ isLegal 最终校验与兜底；纯离线、不依赖系统 Kit
+
+入口文件：`core/ai/AiEngine.ets`、`core/ai/AiTypes.ets`、`core/ai/NegamaxSearch.ets`、`core/ai/GomokuAi.ets`、`core/ai/XiangqiAi.ets`、`core/ai/ChessAi.ets`、`core/ai/CheckersAi.ets`、`core/ai/GoAi.ets`
+
+### 4.5 落子主链路
 
 BoardView.handleTap 命中节点 → VM.onTapNode → tryMove/tryPlace → rules.isLegal → commitMove → applyMove → @Observed 刷新 Canvas
 
 入口文件：`view/board/BoardView.ets`、`viewmodel/GameSessionVM.ets`、`core/rules/IGameRules.ets`
 
-### 4.5 新增棋种
+### 4.6 新增棋种
 
 实现 GameRules<S> + 可选拓扑 → 在 RuleRegistry.init 注册 → GameType 枚举与首页卡片补充说明
 
 入口文件：`core/rules/IGameRules.ets`、`core/rules/RuleRegistry.ets`、`core/model/GameTypes.ets`
 
-### 4.6 坐标与拓扑
+### 4.7 坐标与拓扑
 
 node 编号统一索引 board 数组，IBoardTopology 提供归一化布局、邻接、跳跃、成线与角成员
 
 入口文件：`core/topology/IBoardTopology.ets`、`core/topology/RectTopology.ets`、`core/topology/StarTopology.ets`
 
-### 4.7 撤销/重做/复盘
+### 4.8 撤销/重做/复盘
 
 VM 委托 MoveRecorder/UndoManager/ReplayEngine 维护 moves/配额/重做栈/复盘状态缓存，公开字段保持 @Observed 兼容；撤销扣配额，重做不返还
 
 入口文件：`viewmodel/GameSessionVM.ets`、`view/pages/GamePage.ets`、`core/record/MoveRecorder.ets`、`core/record/UndoManager.ets`、`core/replay/ReplayEngine.ets`
 
-### 4.8 存档与自动保存
+### 4.9 存档与自动保存
 
 VM.autoSaveHook → ArchiveService.scheduleAuto → AutoSaveService 300ms 防抖 → RecordRepo 写 index.json/records/{id}.json/current.json
 
 入口文件：`data/ArchiveService.ets`、`data/AutoSaveService.ets`、`data/RecordRepo.ets`、`backup/BackupExtension.ets`
 
-### 4.9 局域网联机
+### 4.10 局域网联机
 
 LanPage UDP 发现房间 / 扫码加入（QrCodeService + JoinTicket）→ VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK；主机联机条弹出邀请二维码
 
 入口文件：`view/pages/LanPage.ets`、`data/LanTransport.ets`、`core/net/LanProtocol.ets`、`core/net/LanMatch.ets`、`core/net/JoinTicket.ets`、`data/QrCodeService.ets`
 
-### 4.10 视口与小地图
+### 4.11 视口与小地图
 
 VM 持有 viewScale/viewOffsetX/Y 并按棋种记忆；BoardView 手势更新视口；MinimapView 联动定位
 
 入口文件：`viewmodel/GameSessionVM.ets`、`view/board/BoardView.ets`、`view/board/MinimapView.ets`
 
-### 4.11 设置持久化
+### 4.12 设置持久化
 
 SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings)；VM 在 HomePage/LanPage 创建时注入
 
@@ -162,6 +168,19 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | `data/RecordRepo.ets` | 262 | 棋谱文件仓库：index.json 摘要索引 + records/{id}.json 每局独立文件 | `DOMAIN`, `TAG`, `RECORDS_DIR`, `constructor`, `ensureDir`, `indexPath`, `recordPath`, `readText` |
 | `data/SettingsStore.ets` | 160 | 应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化 | `AppSettings`, `SettingsPatch`, `DEFAULT_SETTINGS`, `getInstance`, `load`, `parsePatch`, `get`, `update` |
 | `data/StatsRepo.ets` | 341 | 本机战绩仓库单例：relationalStore（wanyifang_stats.db）建表 match_stats + 索引，upsert/listAll/summary/removeMatch/clearAll/isAvailable | `DOMAIN`, `TAG`, `DB_NAME`, `getInstance`, `init`, `isAvailable`, `upsertMatch`, `listAll` |
+
+### 本地 AI（8）
+
+| 文件 | 行数 | 职责 | 主要符号 |
+| --- | ---: | --- | --- |
+| `core/ai/AiEngine.ets` | 180 | 本地 AI 唯一对外入口：chooseAiMove（分派五棋种 + isLegal 兜底 + try/catch）、listLegalMoves、aiSupportsGame | `aiSupportsGame`, `ensureRules`, `computeLegal` |
+| `core/ai/AiTypes.ets` | 300 | AI 公共类型：AiDifficulty / AiProfile / AiSearchOptions / AiDecision / Rng 与档位参数 aiProfileOf / parseAiDifficulty / resolveAiOptions | `AiDifficulty`, `parseAiDifficulty`, `aiDifficultyLabel`, `constructor`, `next`, `nextInt` |
+| `core/ai/CheckersAi.ets` | 192 | 中国跳棋 AI：基于 StarTopology 布局坐标的推进度（距目标角越近越高）+ 进目标角重奖 + 中心控制 + 被堵惩罚，MVV-LVA 无静态延伸的 negamax | `CheckersEvaluator`, `decideCheckersMove`, `constructor`, `evaluate`, `sideScore`, `moveOrderScore`, `isTactical` |
+| `core/ai/ChessAi.ets` | 160 | 国际象棋 AI：子力（P100 N320 B330 R500 Q900 K20000）+ 位置分（中心兵/边兵惩罚/马象中心/兵推进/王留底线），MVV-LVA+升变/易位排序，走 NegamaxSearch | `CHESS_VALUES`, `ChessEvaluator`, `decideChessMove`, `evaluate`, `positionBonus`, `moveOrderScore`, `isTactical` |
+| `core/ai/GoAi.ets` | 502 | 围棋 AI：提子/气/救弱棋/打吃/填眼规避/三四线与星位启发评分；HARD/MASTER 对前 8 候选做 2 层浅搜索（己方得分 - 0.55*对手最佳应对） | `GoGroupInfo`, `GoCandidate`, `makeBoolArray`, `constructor`, `neighbors`, `group`, `isStarPoint`, `scoreMove` |
+| `core/ai/GomokuAi.ets` | 666 | 五子棋 AI：邻域候选（距棋子 Chebyshev<=2）+ 9 格线串模式分（成五/活四/冲四/活三/眠三/活二/眠二）+ 攻防综合启发 + negamax/alpha-beta 迭代加深 + 黑棋长连禁手过滤 | `GOMOKU_BLACK`, `GOMOKU_WHITE`, `EMPTY`, `getNodes`, `tick`, `evaluate`, `topCandidates` |
+| `core/ai/NegamaxSearch.ets` | 342 | 通用搜索框架：negamax + alpha-beta + 迭代加深 + 静态吃子搜索（quiescence，上限 3 层）+ 节点/时间预算中断 | `SearchEvaluator`, `SearchBudget`, `SearchOutcome`, `constructor`, `search`, `terminalScore`, `legalMoves`, `orderMoves` |
+| `core/ai/XiangqiAi.ets` | 154 | 中国象棋 AI：子力（车900 马420 炮450 相/仕200 兵100 将100000 过河+100~200）+ 轻量位置分（车炮控中/马位/兵推进），MVV-LVA 排序，走 NegamaxSearch | `XQ_VALUES`, `XiangqiEvaluator`, `decideXiangqiMove`, `evaluate`, `positionBonus`, `moveOrderScore`, `isTactical` |
 
 ### 核心模型（6）
 

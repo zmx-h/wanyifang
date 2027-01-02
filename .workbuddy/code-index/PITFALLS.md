@@ -1,8 +1,8 @@
 # 万弈坊 · 容易出错的问题清单（PITFALLS）
 
 > 适用工程：`E:/rabbish/wanyifang`（鸿蒙原生 ArkTS / API 23+，五棋合一「万弈坊」）
-> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」）　扫描范围：`entry/src/main/ets` 全部 43 个业务文件 + 7 个配置/资源文件（含 2 个反馈 WAV）
-> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性、本机战绩、扫码与 Canvas 棋局动效 11 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`）的依据。
+> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」、第 11 类「Canvas 棋局动效」、第 12 类「本地 AI 与搜索」）　扫描范围：`entry/src/main/ets` 全部 51 个业务文件 + 7 个配置/资源文件（含 2 个反馈 WAV）
+> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性、本机战绩、扫码与 Canvas 棋局动效、本地 AI 搜索 12 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`、`ai-regression.mjs`）的依据。
 > 行号以本轮修复后重建的索引（`index.json`）为准；若后续重构导致行号漂移，优先按「符号名」定位。
 
 ## 目录
@@ -20,7 +20,8 @@
 | 9. 扫码与相机权限 | P53–P58 | 6 |
 | 10. 本机战绩与反馈 | P59–P65 | 7 |
 | 11. Canvas 棋局动效 | P66–P71 | 6 |
-| **合计** | | **71** |
+| 12. 本地 AI 与搜索 | P72–P76 | 5 |
+| **合计** | | **76** |
 
 ---
 
@@ -632,6 +633,50 @@
 
 ---
 
+## 12. 本地 AI 与搜索
+
+### P72 · 伪合法走法未过 isLegal 直接搜索/返回（象棋/国象送将、围棋自杀与劫）
+- **风险等级**：高
+- **典型位置**：`core/ai/AiEngine.ets`（computeLegal / isLegal 兜底）、`core/ai/NegamaxSearch.ets`（legalMoves / quiescence）、`core/ai/GoAi.ets`
+- **错误表现**：AI 走出送将/送帅着法、`applyMove` 抛「非法走法」异常、围棋走自杀点或打劫禁着点、候选非法导致对局卡死。
+- **根因**：`generateAllMoves` 在象棋/国象返回伪合法走法（只按棋子走法生成，未过滤走后自将），围棋的打劫/自杀只有 `isLegal` 才判定；仅凭伪合法列表选点或直接 `applyMove` 会抛错。
+- **正确做法**：`listLegalMoves` 与各搜索节点统一「`generateAllMoves` → 逐着 `rules.isLegal`」过滤；`AiEngine` 返回前再 `isLegal(state, move)` 复核，失败或异常回退合法列表首项；围棋候选只从合法表内挑选，2 层浅搜索的对手应对也先 `isLegal`；规则层接口不改。
+- **官方依据/自查**：`ai-regression.mjs`「listLegalMoves 过滤象棋/国象伪合法」「9 路不自杀」「可提 atari 子」「初始局面四档合法」；`pitfalls-regression` 既有 `isLegal` 契约用例。
+
+### P73 · 搜索无时间/节点预算检查，或超时后丢弃已完成深度导致返回劣着/超时
+- **风险等级**：高
+- **典型位置**：`core/ai/NegamaxSearch.ets`、`core/ai/GomokuAi.ets`（GomokuSearch）、`core/ai/GoAi.ets`、`core/ai/AiEngine.ets`
+- **错误表现**：19 路围棋/象棋开局思考数秒甚至卡死；UI 线程明显掉帧；预算很小（测试 60~120ms）时返回 null 或随手落子。
+- **根因**：只在根节点检查时间；递归内部无中断标志；超时把当前未完成迭代的部分结果当最佳；合法走法生成耗时未计入预算；未设节点上限。
+- **正确做法**：递归节点入口递增计数并检查 `nodeLimit`，每 64 节点（五子棋 32）检查 `Date.now() >= deadline`，超时置 `aborted` 逐层返回；根节点迭代加深丢弃未完成迭代、保留上一完整深度最佳着法，并以初始排序首着兜底；`AiEngine` 先扣掉生成合法走法的耗时再传剩余预算；`aiProfileOf` 给每档 180/450/1100/2600ms 预算与 3 万~8 万节点上限。
+- **官方依据/自查**：`ai-regression.mjs`「初始局面四档…预算内」「19 路空盘 NORMAL/HARD…预算内」「跳棋 EASY 自对弈 16 手预算内」；手工测 `elapsedMs <= timeBudgetMs + 250`。
+
+### P74 · AI 修改入参 state / 搜索使用静态可变字段 / ArkTS 严格模式写法违规
+- **风险等级**：中
+- **典型位置**：`core/ai/*.ets`（尤其 `GomokuSearch`、`GoAnalyzer`、`CheckersEvaluator`）
+- **错误表现**：调用 AI 后原局面被改动、连续两局/连续两次调用结果串味、并发或回放时状态错乱；ArkTS 编译失败（any/unknown/无类型字面量/import 非置顶）。
+- **根因**：直接改动 `state.board` 或复用模块级静态缓存数组；把节点计数/截止时间做成静态字段；ArkTS 严格模式禁用 `any/unknown`、`Object.assign`、双断言与裸对象字面量。
+- **正确做法**：AI 只读 `state`，模拟走子一律 `rules.applyMove` 返回新状态或 `board.slice()`；搜索计数/截止时间放每次调用新建的类实例（`NegamaxSearch` / `GomokuSearch`）或局部变量；对象字面量全部写显式接口类型；`core/ai` 只 import core 内部相对路径（不引系统 Kit 与 data/view/viewmodel）；注释也不出现禁用英文词。
+- **官方依据/自查**：`ai-regression.mjs`「入参 state 未被修改」「core/ai 下 8 个文件：无系统 Kit…」「AiEngine 分派五棋种入口…」；`pitfalls-regression.mjs` 全工程静态扫描（51 文件）。
+
+### P75 · 五子棋禁手与围棋 pass/提子逻辑遗漏
+- **风险等级**：中
+- **典型位置**：`core/ai/GomokuAi.ets`（isForbiddenOverline / decideGomokuMove）、`core/ai/GoAi.ets`（pass 判断 / 提子评分）
+- **错误表现**：禁手开启时黑棋 AI 走成长连直接判负；有立即成五却因禁手规则误判；围棋明明可提 atari 子却 pass/走别处；围棋 pass 形状与规则不匹配导致 `isLegal` 失败。
+- **根因**：禁手只写在 `GomokuRules.applyMove`（黑棋 runLen>=6 判白胜），AI 若只按「>=5 即胜」评分会主动走长连；围棋 pass 需 `flags` 含 `MoveFlag.PASS` 且 `to=-1`；`GoRules` 两 pass 才终局，`consecutivePasses>=1` 才可考虑 pass，但必须先扫描可提子/己方气<=2 弱棋排除紧急点。
+- **正确做法**：五子棋候选阶段过滤 `stone===黑 && forbiddenEnabled && run>=6` 落点，立即成五判定同样避开长连；围棋 pass 走法直接取规则生成列表中的 pass（形状 `{from:-1,to:-1,flags:MoveFlag.PASS}`，与 `GameSessionVM.passTurn` 一致）；提子（`capturedBy*` 差值）给最高分 3000+；填眼（四邻皆己）、自紧气（气<=1）大幅扣分。
+- **官方依据/自查**：`ai-regression.mjs`「禁手开启：黑棋不走导致长连判负的点；关闭时该点直接成五获胜」「9 路可提掉只剩 1 气的白子」「9 路打吃时不 pass」「9 路无紧急点且上一手对方 pass 时选择 pass 终局」。
+
+### P76 · AI 测试随机性/耗时导致 flaky，或大预算档位拖慢全套测试
+- **风险等级**：中
+- **典型位置**：`.workbuddy/tests/ai-regression.mjs`、`core/ai/AiTypes.ets`（createRng / blunderRate）
+- **错误表现**：同一测试多次运行偶发失败（EASY 随机失误没吃子/没挡四）；测试套件耗时数十秒；不同机器上超时断言不稳定。
+- **根因**：EASY/NORMAL 默认 `blunderRate` 会随机选次优着法；M3 默认预算 450/1100/2600ms 直接跑 MASTER 会让单测变慢；真实时钟下迭代加深完成深度受机器性能影响。
+- **正确做法**：测试用 `options` 覆盖小预算（40~150ms）、`blunderRate: 0`、固定 `randomSeed`；战术断言只在「与搜索深度无关的稳健点」上做（五子棋必杀/必挡/活三、单步吃白送大子、围棋单点提 atari）；EASY 的必成五/必挡不受 blunder 影响；耗时断言留预算 + 250ms 容差；整套 AI 用例目标 2~3 秒。
+- **官方依据/自查**：`ai-regression.mjs` 连续运行 3 次均 42/42 通过（约 2.7s）；`createRng` 同种子同序列、「EASY blunderRate 下仍合法且必成五不失误」。
+
+---
+
 ## 自查命令（在 `E:/rabbish/wanyifang` 下执行）
 
 ```bash
@@ -643,4 +688,6 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/anim-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-regression.mjs
 ```

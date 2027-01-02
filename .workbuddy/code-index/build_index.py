@@ -92,6 +92,46 @@ ROLES = {
         'tags': ['RuleRegistry', '注册表', '插件', 'init'],
         'note': 'Index.aboutToAppear 与联机会话构造时调用 init，注册 5 种规则。'
     },
+    'core/ai/AiTypes.ets': {
+        'layer': '本地 AI', 'role': 'AI 公共类型：AiDifficulty / AiProfile / AiSearchOptions / AiDecision / Rng 与档位参数 aiProfileOf / parseAiDifficulty / resolveAiOptions',
+        'tags': ['AiDifficulty', 'AiProfile', 'aiProfileOf', 'parseAiDifficulty', 'resolveAiOptions', 'createRng', 'blunderRate'],
+        'note': '四档 EASY/NORMAL/HARD/MASTER：公共深度 1/3/5/8、预算 180/450/1100/2600ms、失误率 0.35/0.10/0.02/0、节点上限 3万~8万；五子棋/跳棋/围棋按分支微调深度（围棋 HARD/MASTER 为 2 层浅搜索）；Rng 为可复现 LCG（同种子同序列），无种子用 Date.now+Math.random。'
+    },
+    'core/ai/AiEngine.ets': {
+        'layer': '本地 AI', 'role': '本地 AI 唯一对外入口：chooseAiMove（分派五棋种 + isLegal 兜底 + try/catch）、listLegalMoves、aiSupportsGame',
+        'tags': ['chooseAiMove', 'listLegalMoves', 'aiSupportsGame', 'AiEngine', '本地AI', '兜底校验'],
+        'note': 'state 为 null 或非 PLAYING 返回 move=null；先 RuleRegistry.init（幂等）取规则，generateAllMoves 伪合法经 isLegal 过滤得合法列表；候选着法最终再过 isLegal，不合法或异常时回退合法列表首项；扣除合法走法生成耗时后把剩余预算交给各棋种引擎；不引系统 Kit/data/view/viewmodel。'
+    },
+    'core/ai/NegamaxSearch.ets': {
+        'layer': '本地 AI', 'role': '通用搜索框架：negamax + alpha-beta + 迭代加深 + 静态吃子搜索（quiescence，上限 3 层）+ 节点/时间预算中断',
+        'tags': ['NegamaxSearch', 'SearchEvaluator', 'alpha-beta', 'quiescence', '迭代加深', 'MATE_SCORE'],
+        'note': '象棋/国象/跳棋共用，通过 SearchEvaluator 注入评估/排序/战术判定；每节点查 nodeLimit、每 64 节点查 Date.now 预算，超时置 aborted 丢弃未完成迭代并保留上一完整深度结果；终局 ±(100000-ply) 越快将杀越高，和棋 0；generateAllMoves 伪合法逐着 isLegal 过滤。'
+    },
+    'core/ai/GomokuAi.ets': {
+        'layer': '本地 AI', 'role': '五子棋 AI：邻域候选（距棋子 Chebyshev<=2）+ 9 格线串模式分（成五/活四/冲四/活三/眠三/活二/眠二）+ 攻防综合启发 + negamax/alpha-beta 迭代加深 + 黑棋长连禁手过滤',
+        'tags': ['GomokuAi', 'decideGomokuMove', 'GomokuSearch', 'attackScore', 'forbiddenEnabled', '活三', '禁手'],
+        'note': '所有档位必走立即成五（黑棋避开长连禁手）并封堵对手下一步成五；禁手开启时黑棋过滤 >=6 长连落点；空盘取中心，候选限前 36；静态评估为全部 5 窗口权重和；EASY 必杀/必挡之外按 blunderRate 随机次优，NORMAL 起基本不失误。'
+    },
+    'core/ai/XiangqiAi.ets': {
+        'layer': '本地 AI', 'role': '中国象棋 AI：子力（车900 马420 炮450 相/仕200 兵100 将100000 过河+100~200）+ 轻量位置分（车炮控中/马位/兵推进），MVV-LVA 排序，走 NegamaxSearch',
+        'tags': ['XiangqiAi', 'decideXiangqiMove', 'XiangqiEvaluator', 'MVV-LVA', '吃子'],
+        'note': '棋子编码 side*16+type；吃子优先排序，静态吃子搜索避免送子；EASY 按 blunderRate 随机合法着法；返回前由 AiEngine 统一 isLegal 校验。'
+    },
+    'core/ai/ChessAi.ets': {
+        'layer': '本地 AI', 'role': '国际象棋 AI：子力（P100 N320 B330 R500 Q900 K20000）+ 位置分（中心兵/边兵惩罚/马象中心/兵推进/王留底线），MVV-LVA+升变/易位排序，走 NegamaxSearch',
+        'tags': ['ChessAi', 'decideChessMove', 'ChessEvaluator', 'MVV-LVA', '升变', '王车易位'],
+        'note': '易位/吃过路兵/升变全由规则层 generateAllMoves + isLegal + applyMove 处理；isTactical 含吃子/过路兵/升变以延伸静态搜索。'
+    },
+    'core/ai/CheckersAi.ets': {
+        'layer': '本地 AI', 'role': '中国跳棋 AI：基于 StarTopology 布局坐标的推进度（距目标角越近越高）+ 进目标角重奖 + 中心控制 + 被堵惩罚，MVV-LVA 无静态延伸的 negamax',
+        'tags': ['CheckersAi', 'decideCheckersMove', 'CheckersEvaluator', 'StarTopology', 'MULTI_JUMP'],
+        'note': '2 人局为主（0 角→3 角、3 角→0 角），多人按 state.targetCorners 取目标角并以己方分减最强对手分；连跳整步由 generateAllMoves 给出，AI 直接选整步；EASY 高失误率随机合法步。'
+    },
+    'core/ai/GoAi.ets': {
+        'layer': '本地 AI', 'role': '围棋 AI：提子/气/救弱棋/打吃/填眼规避/三四线与星位启发评分；HARD/MASTER 对前 8 候选做 2 层浅搜索（己方得分 - 0.55*对手最佳应对）',
+        'tags': ['GoAi', 'decideGoMove', 'GoAnalyzer', 'atari', '提子', 'pass', '浅搜索'],
+        'note': 'pass 走法与 VM.passTurn 形状一致（flags 含 MoveFlag.PASS）；上一手对方 pass（consecutivePasses>=1）且无可提子/无己方气<=2 弱棋时选择 pass；空盘取星位（三四线/天元），中盘取邻域<=2；9/13/19 路自适应，候选上限 90，只对合法表内落点评分。'
+    },
     'core/anim/MoveEffects.ets': {
         'layer': '核心模型', 'role': '棋局动效纯逻辑：由前后局面 + 最后一手推导落点/移动/被吃提子/五子棋胜线，另导出动效时间常量',
         'tags': ['MoveEffects', 'buildBoardEffect', 'BoardEffect', 'CapturedPiece', 'winLine', 'GOMOKU_WIN_MS', 'EFFECT_MOVE_MS'],
@@ -246,6 +286,8 @@ CONCEPTS = [
      'files': ['core/stats/StatsCalculator.ets', 'data/StatsRepo.ets', 'data/ArchiveService.ets', 'data/FeedbackService.ets', 'view/pages/HomePage.ets', 'data/QrCodeService.ets']},
     {'name': '棋局动效', 'desc': 'VM 落子/移动使 moves +1 → BoardView.syncEffect 快照对比 → core/anim/MoveEffects.buildBoardEffect 推导落点/移动/被吃/五子棋胜线 → 单帧循环绘制光带、滑行、ghost 消散与粒子（撤销/新局/复盘/销毁立即清理，不改游戏状态）',
      'files': ['core/anim/MoveEffects.ets', 'view/board/BoardView.ets', 'viewmodel/GameSessionVM.ets']},
+    {'name': '本地 AI 对弈', 'desc': 'chooseAiMove → RuleRegistry 规则 → 按棋种分派（五子棋模式分搜索 / 象棋国象 negamax+alpha-beta+quiescence / 跳棋推进度搜索 / 围棋启发+2层浅搜索）→ isLegal 最终校验与兜底；纯离线、不依赖系统 Kit',
+     'files': ['core/ai/AiEngine.ets', 'core/ai/AiTypes.ets', 'core/ai/NegamaxSearch.ets', 'core/ai/GomokuAi.ets', 'core/ai/XiangqiAi.ets', 'core/ai/ChessAi.ets', 'core/ai/CheckersAi.ets', 'core/ai/GoAi.ets']},
     {'name': '落子主链路', 'desc': 'BoardView.handleTap 命中节点 → VM.onTapNode → tryMove/tryPlace → rules.isLegal → commitMove → applyMove → @Observed 刷新 Canvas',
      'files': ['view/board/BoardView.ets', 'viewmodel/GameSessionVM.ets', 'core/rules/IGameRules.ets']},
     {'name': '新增棋种', 'desc': '实现 GameRules<S> + 可选拓扑 → 在 RuleRegistry.init 注册 → GameType 枚举与首页卡片补充说明',

@@ -406,3 +406,83 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 - 联机移动类棋种（象棋/国象/跳棋）的走法不进入客机 `vm.moves`（既有 VM 契约未改），本轮仅为放置类（五子棋/围棋）在联机同步时用 `lastMoveNode` 合成走法复用动效；联机移动类滑行/吃子动效暂不触发（本地对局全部生效）。
 - `onAreaChange` 用 `globalPosition - 页面根 globalPosition` 计算棋盘相对坐标；若系统窗口坐标系在悬浮窗/多窗口模式下与预期不同，小地图停靠坐标可能偏移（有用户拖动后仅夹取的兜底）。
 - 颜色令牌新增 `minimap_viewport`/`gold_line` 供后续 UI 统一引用；Canvas 内部动效/小地图颜色仍按项目约定硬编码字符串。
+
+---
+
+## 12. Phase 1：本地 AI 引擎（2027-01-02）
+
+### 12.1 改动范围（仅新增 `core/ai/` 纯逻辑与测试/索引/文档，未触碰 UI / VM / data / rules / model）
+
+新增 `entry/src/main/ets/core/ai/`（8 个文件，均不引系统 Kit / data / view / viewmodel，不修改入参 state，不持有静态可变游戏状态，可在 Node ets-loader 直接执行）：
+
+| 文件 | 职责与算法要点 |
+| --- | --- |
+| `AiTypes.ets` | `AiDifficulty`（EASY/NORMAL/HARD/MASTER）、`parseAiDifficulty`（越界夹取/非整数四舍五入/NaN→EASY/+Inf→MASTER）、`aiDifficultyLabel`（入门/普通/困难/大师）、`AiProfile` + `aiProfileOf`、`AiSearchOptions` + `resolveAiOptions`、`AiDecision`、LCG `Rng`/`createRng`、`shouldBlunder` |
+| `AiEngine.ets` | 唯一对外入口：`chooseAiMove`（null/非 PLAYING 返回 move=null；RuleRegistry 幂等 init；分派五棋种；候选 `isLegal` 复核 + 合法列表兜底；整体 try/catch 不抛）、`listLegalMoves`（generateAllMoves 经 isLegal 过滤）、`aiSupportsGame`（5 种均 true） |
+| `NegamaxSearch.ets` | 通用搜索框架（象棋/国象/跳棋共用）：negamax + alpha-beta + 迭代加深 + 静态吃子搜索（quiescence 3 层）+ 节点/时间预算中断（每节点查 nodeLimit、每 64 节点查 Date.now；超时丢弃未完成迭代保留上一完整深度结果）；终局 ±(100000-ply)，和棋 0；伪合法先 isLegal |
+| `GomokuAi.ets` | 邻域候选（Chebyshev ≤2，空盘取中心，根限前 36）+ 9 格线串模式分（成五 1e7 / 活四 1e6 / 冲四 1e5 / 活三 5e4 / 眠三 1e4 / 活二 800 / 眠二 100）+ 攻防综合（防守权重 0.85）+ negamax/alpha-beta 迭代加深（内部候选 10）+ 静态评估为全部 5 窗口权重和；全部档位必走立即成五并封堵对手成五；`forbiddenEnabled` 时黑棋过滤 >=6 长连落点；EASY 在必杀/必挡之外按 blunderRate 随机次优 |
+| `XiangqiAi.ets` | 象棋评估：将 100000 / 车 900 / 炮 450 / 马 420 / 相仕 200 / 兵 100（过河 +100，深入 +100，中路兵 +10）+ 轻量位置分（车炮控中、马位、过河压制）；MVV-LVA 排序；走 `NegamaxSearch`（quiescence 3 层） |
+| `ChessAi.ets` | 国象评估：K20000/Q900/R500/B330/N320/P100 + 位置分（中心兵/边兵惩罚/兵推进/升变前奖励、马象中心化、王留底线）；MVV-LVA + 升变/易位排序；isTactical 含吃子/过路兵/升变；走 `NegamaxSearch` |
+| `CheckersAi.ets` | 基于 `StarTopology.getLayout` 的几何评估：距目标角推进度（500 - 1.6*dist*200 级别）+ 进目标角 +900 + 中心控制 + 被己方围堵惩罚；MVV-LVA（连跳优先、进角加分、推进差值）；`NegamaxSearch`（quiescence 关闭）；多人局按 targetCorners 取目标角、己方分减最强对手分；连跳由规则层给出整步 |
+| `GoAi.ets` | 启发评分：提子 3000+400/子、救己方弱棋（气 1 被打吃 +1200 / 气 2 +180）、自紧气（气 1 -420）、填眼（四邻皆己 -500）、打吃对手（气 1 +160~260）、三四线 +45/+60、星位 +25、一线 -20、接触/自身气加分；空盘取星位，中盘取邻域 ≤2（上限 90 含提子点优先）；HARD/MASTER 对前 8 候选 2 层浅搜索（己方分 - 0.55×对手最佳应对）；pass 形状 `{from:-1,to:-1,flags:MoveFlag.PASS}`（与 VM.passTurn 一致），`consecutivePasses>=1` 且无可提子/无己方气<=2 弱棋时 pass |
+
+四档参数（`aiProfileOf`，整体单调增强）：
+
+| 档位 | 预算 ms | 失误率 | 思考延迟 ms | 节点上限 | 深度（象棋/国象 · 五子棋 · 跳棋 · 围棋） | 围棋 playoutLimit |
+| --- | --- | --- | --- | --- | --- | --- |
+| EASY 入门 | 180 | 0.35 | 320 | 30000 | 1 · 1 · 1 · 1 | 0 |
+| NORMAL 普通 | 450 | 0.10 | 320 | 45000 | 3 · 2 · 2 · 1 | 0 |
+| HARD 困难 | 1100 | 0.02 | 260 | 65000 | 5 · 4 · 3 · 2 | 0 |
+| MASTER 大师 | 2600 | 0 | 200 | 80000 | 8 · 6 · 4 · 2（迭代加深） | 0（2 层确定性浅搜索替代随机 rollout） |
+
+可验证战术能力：五子棋 NORMAL+ 必成五/必挡四、HARD/MASTER 挡活三与制造活四、禁手开启避开黑长连；象棋/国象 NORMAL+ 吃白送大子且返回必合法、不送将/不送王（isLegal 过滤）；跳棋各档合法、EASY 16 手自对弈稳定、3 人局不崩；围棋四档可提单气 atari 子、不自杀/不打劫、无紧急点且对方 pass 后选择 pass 终局、19 路空盘开局三线内。
+
+### 12.2 hvigor 编译验证
+
+```bash
+cd E:/rabbish/wanyifang && DEVECO_SDK_HOME="D:/developer/DevEco Studio/sdk" "D:/developer/DevEco Studio/tools/hvigor/bin/hvigorw.bat" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+```
+
+| 任务 | 结果 |
+| --- | --- |
+| `CompileArkTS` | **通过**（0 error；`core/ai` 8 个文件无新增 WARN；构建尾段 WARN 均为 `LanPage` 既有 `showToast`/`AlertDialog` deprecated 与「可能抛异常」提示） |
+| `PackageHap` | **通过**（`entry-default-unsigned.hap` 已重新生成） |
+| `SignHap` | 失败（本机无证书 `Invalid storeFile value`，预期内） |
+| 锁文件 | `oh-package-lock.json5` mtime 保持 2026-12-29 14:53，未被构建改动（未执行 git 命令） |
+
+### 12.3 复测结果（全部通过）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/anim-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-regression.mjs
+```
+
+| 套件 | 结果 | 说明 |
+| --- | --- | --- |
+| 静态校验 | **526/526 通过，0 失败** | 索引重建：51 文件、219 index imports、249 src imports、7 配置（+125 项来自 8 个 AI 文件及其 core 内部 import） |
+| 核心基线 | **47/47 通过，0 失败** | 未触碰 core/rules 与既有模型 |
+| 已知缺陷探针 | **3/3 修复验证通过** | FIX-1/FIX-2/FIX-3 输出一致 |
+| 针对性回归 | **16/16 通过，0 失败** | 既有断言未改动 |
+| 易错清单回归 | **14/14 通过，0 失败** | 索引文件数断言 43 → 51；51 个业务文件无 any/unknown/Object.assign/双断言 |
+| 扫码组队回归 | **20/20 通过，0 失败** | 既有断言未改动 |
+| 本机体验回归 | **19/19 通过，0 失败** | 既有断言未改动 |
+| 棋局动效回归 | **25/25 通过，0 失败** | 既有断言未改动 |
+| 本地 AI 回归（新增） | **42/42 通过，0 失败** | 难度/标签/profile 单调/RNG 可复现（5）；五棋种初始 × 四档合法 + 预算内 + 不改入参 + 9 路围棋（6）；五子棋战术成五/挡四/先胜/挡活三/活四/禁手/EASY blunder（7）；象棋吃马/吃炮/合法（3）；国象吃后/吃车/初始（3）；跳棋四档/16 手自对弈/8 手 NORMAL/3 人局（4）；围棋提 atari/不 pass 打吃/pass 终局/不自杀/19 路开局/合法（6）；入口与兜底 aiSupportsGame/listLegalMoves 数量/伪合法过滤/终局/null/未知棋种（6）；静态约束 core/ai 禁依赖与 AiEngine 分派兜底（2）；单套约 2.7s，连续 3 次均 42/42 |
+
+**合计：712 项检查全部通过，失败 0**（526 + 47 + 3 + 16 + 14 + 20 + 19 + 25 + 42）；9 组套件合计约 10s。
+
+### 12.4 剩余风险
+
+- 尚未接入 VM/UI（本轮按约定只做纯逻辑引擎层）：真实对局中的 AI 回合调度、思考延迟（`thinkDelayMs`）、`blunderRate` 难度体验与「AI 对弈」开关/选档界面待后续批次接入；引擎已提供 `AiProfile.thinkDelayMs` 与 `AiDecision.elapsedMs` 供 UI 使用。
+- 象棋/国象深度受限：规则层 `applyMove` 每次做完整将杀检测（`hasAnyLegalMove`），M3 默认 450/1100/2600ms 在 Node 中通常能完成 2~3 层（象棋）与 3~4 层（国象），MASTER 难以稳定到达 8 层；棋力约为业余入门~中级，未做置换表/杀手启发/开局库。
+- 五子棋深层搜索（HARD 4 层 / MASTER 6 层）在 15/19 路复杂局面下会被时间预算提前截断（保留已完成深度结果），战术强度依赖根启发排序；禁手仅覆盖规则层已有的黑棋长连 basic 级，三三/四四禁手待规则层 Phase 2 同步。
+- 围棋为启发式 + 2 层浅搜索（未实现蒙特卡洛/随机 rollout，`playoutLimit` 四档均为 0），19 路中后盘候选按邻域上限 90 截断，棋力与死活判断有限；`consecutivePasses>=1` 时若己方仍有气<=2 的棋块会持续落子而不 pass，极端收束阶段可能拖延终局。
+- 多人跳棋（3~6 人）仅保证「不崩溃且合法」，评估以「己方分减最强对手分」近似零和，结算由规则层 `finishedOrder` 判定，棋力未针对多人策略调优；性能只在 Node 环境测量，真机 ArkTS 运行时的实际耗时与 UI 线程占用需真机确认（建议后续放入 taskpool）。
