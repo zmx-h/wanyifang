@@ -4,7 +4,7 @@
 // 不持有任何 UI 引用，可被任意组件 @ObjectLink。
 
 import { BaseGameState } from '../core/model/GameState';
-import type { XiangqiState, ChessState } from '../core/model/GameState';
+import type { XiangqiState, ChessState, GoState } from '../core/model/GameState';
 import { GameMove } from '../core/model/GameMove';
 import { GameStatus, GameType, MoveFlag, winStatusOf } from '../core/model/GameTypes';
 import type { GameConfig, GameResult, MoveRecord } from '../core/model/GameTypes';
@@ -19,6 +19,7 @@ import { UndoManager } from '../core/record/UndoManager';
 import { ReplayEngine } from '../core/replay/ReplayEngine';
 import { GameRules } from '../core/rules/IGameRules';
 import { RuleRegistry } from '../core/rules/RuleRegistry';
+import { GoRules } from '../core/rules/go/GoRules';
 import { IBoardTopology } from '../core/topology/IBoardTopology';
 import { LanTcpTransport, LanDiscovery, LAN_TCP_PORT } from '../data/LanTransport';
 import { LanMatchHost, LanMatchClient, LanMatchEvents } from '../core/net/LanMatch';
@@ -61,6 +62,12 @@ export class GameSessionVM {
   public moveConfirmEnabled: boolean = false;
   public pendingFrom: number = -1;
   public pendingTo: number = -1;
+
+  // ---- 围棋数子确认（终局死子处理：双 pass 后先标记死子再结算） ----
+  /** 数子确认阶段进行中（仅围棋；期间棋盘点击 = 整组标记/取消死子） */
+  public scoringActive: boolean = false;
+  /** 当前标记的死子节点（整组连通块） */
+  public deadNodes: number[] = [];
 
   // ---- 复盘模式（D7：只读游标，不消耗撤销、不改棋谱） ----
   public replayActive: boolean = false;
@@ -127,6 +134,9 @@ export class GameSessionVM {
   public isAiTurn(): boolean {
     if (!this.aiEnabled || this.isRemote() || this.replayActive || this.state === null) {
       return false;
+    }
+    if (this.scoringActive) {
+      return false; // 数子确认阶段无走法，终局确认由人类完成
     }
     if (this.state.status !== GameStatus.PLAYING) {
       return false;
@@ -218,6 +228,7 @@ export class GameSessionVM {
   /** 关闭联机会话：停 UDP 广播 + 断 TCP（退出对局页时调用） */
   closeRemote(): void {
     this.cancelAiPending();
+    this.exitScoring(); // 退出页面/关闭联机时清理数子确认状态
     if (!this.isRemote()) {
       return;
     }
@@ -314,6 +325,8 @@ export class GameSessionVM {
     this.replayEngine = null;
     this.replayStates = [];
     this.replayCursor = 0;
+    this.scoringActive = false;
+    this.deadNodes = [];
     this.topology = this.rules.createTopology(config);
     this.state = this.rules.createInitialState(config);
     this.stateStack = [];
@@ -534,6 +547,11 @@ export class GameSessionVM {
     }
     if (this.replayActive) {
       return; // 复盘只读，不允许落子
+    }
+    // 数子确认阶段：点棋子 = 整组标记/取消死子（不落子）
+    if (this.scoringActive) {
+      this.toggleDeadGroup(node);
+      return;
     }
     if (this.state.status !== GameStatus.PLAYING) {
       return;
@@ -775,6 +793,9 @@ export class GameSessionVM {
     if (this.rules === null || this.state === null) {
       return;
     }
+    if (this.scoringActive) {
+      return; // 数子确认阶段：先确认结算或撤销，不再接受弃一手
+    }
     if (this.aiEnabled && (this.aiThinking || this.state.sideToMove === this.aiSide)) {
       return; // AI 回合/思考中禁止人工弃一手
     }
@@ -785,6 +806,100 @@ export class GameSessionVM {
       return;
     }
     this.commitMove(move);
+  }
+
+  // ---- 围棋数子确认（终局死子处理；核心规则：GoRules.computeScoreWithDead / suggestDeadGroups） ----
+
+  /** 进入数子确认阶段：双 pass 后调用；用启发式预标死子（人机/本地可手动整组调整） */
+  public enterScoring(): void {
+    if (this.rules === null || this.state === null || this.gameType !== GameType.GO) {
+      return;
+    }
+    if (this.scoringActive || this.state.status !== GameStatus.PLAYING) {
+      return;
+    }
+    const gs: GoState = this.state as GoState;
+    if (gs.consecutivePasses < 1) {
+      return; // 仅双 pass 终局流程
+    }
+    this.cancelAiPending();
+    this.scoringActive = true;
+    this.deadNodes = GoRules.suggestDeadGroups(gs);
+    this.clearPending();
+    this.selectedNode = -1;
+    this.legalTargets = [];
+    this.refreshStatusText();
+  }
+
+  /** 退出数子确认阶段（撤销 / 认输 / 关闭联机时清理；不动对局状态） */
+  public exitScoring(): void {
+    this.scoringActive = false;
+    this.deadNodes = [];
+  }
+
+  /** 点选棋子：把该子所在同色连通块整组加入 / 移出死子标记 */
+  public toggleDeadGroup(node: number): void {
+    if (!this.scoringActive || this.state === null || this.gameType !== GameType.GO) {
+      return;
+    }
+    const gs: GoState = this.state as GoState;
+    const board: number[] = gs.board;
+    if (node < 0 || node >= board.length || board[node] < 0) {
+      return;
+    }
+    const group: number[] = GoRules.groupAt(board, gs, node);
+    const isMarked: boolean = this.deadNodes.indexOf(node) >= 0;
+    const next: number[] = this.deadNodes.slice();
+    for (let i: number = 0; i < group.length; i++) {
+      const n: number = group[i];
+      const idx: number = next.indexOf(n);
+      if (isMarked && idx >= 0) {
+        next.splice(idx, 1);
+      } else if (!isMarked && idx < 0) {
+        next.push(n);
+      }
+    }
+    this.deadNodes = next;
+    this.refreshStatusText();
+  }
+
+  /** 当前死子标记下的双方得分预览 [黑, 白]（数子口径与终局结算一致） */
+  public scoringPreview(): number[] {
+    if (this.state === null || this.rules === null) {
+      return [0, 0];
+    }
+    const goRules: GoRules = this.rules as GoRules;
+    return goRules.computeScoreWithDead(this.state, this.deadNodes);
+  }
+
+  /** 数子确认条文案：预览得分 + 移除死子数 */
+  public scoringPreviewText(): string {
+    const scores: number[] = this.scoringPreview();
+    return `黑 ${scores[0]} : 白 ${scores[1]}（移除 ${this.deadNodes.length} 子）`;
+  }
+
+  /** 确认数子：写入死子标记并提交终局 pass，走既有终局链路（记谱/自动保存/战绩/联机广播） */
+  public confirmScoring(): void {
+    if (!this.scoringActive || this.state === null || this.rules === null) {
+      return;
+    }
+    if (this.gameType !== GameType.GO || this.state.status !== GameStatus.PLAYING) {
+      this.exitScoring();
+      return;
+    }
+    const marks: number[] = this.deadNodes.slice();
+    if (this.remoteRole === 'host' && this.hostSession !== null) {
+      // 联机（主机确认）：把死子移除写入权威状态，随终局 pass 一并结算与广播
+      this.hostSession.applyDeadStoneRemoval(marks);
+    } else if (!this.isRemote()) {
+      // 本地 / 人机：把死子标记写入当前局面，最终 pass 数子按标记结算
+      this.state = GoRules.withDeadMarks(this.state as GoState, marks);
+    }
+    this.exitScoring();
+    const pass: GameMove = {
+      from: -1, to: -1, path: [], captured: [], promotion: 0, flags: MoveFlag.PASS
+    };
+    this.commitMove(pass);
   }
 
   public canUndo(): boolean {
@@ -798,6 +913,8 @@ export class GameSessionVM {
     if (!this.canUndo() || this.state === null || this.undoManager === null || this.recorder === null) {
       return false;
     }
+    // 数子确认阶段撤销：先退出数子，再按既有语义回退到 pass 前
+    this.exitScoring();
     // 四栈一致性：stateStack 与 moves 长度应严格同步，先校验再 pop，避免半途失败造成两栈错位
     if (this.stateStack.length !== this.moves.length) {
       return false;
@@ -917,6 +1034,7 @@ export class GameSessionVM {
     if (this.state === null || this.state.status !== GameStatus.PLAYING) {
       return;
     }
+    this.exitScoring();
     this.cancelAiPending();
     const winner: number = 1 - side;
     const gameType: GameType = this.config !== null ? this.config.gameType : GameType.GOMOKU;
@@ -1046,6 +1164,10 @@ export class GameSessionVM {
     this.replayEngine = null;
     this.replayStates = [];
     this.replayCursor = 0;
+    // 数子确认阶段不随存档持久化：恢复后按既有流程走（再次双 pass 时重新进入数子确认，
+    // 等价于「降级为启发式预标 + 手动确认」，避免存档 schema 复杂化）
+    this.scoringActive = false;
+    this.deadNodes = [];
     this.topology = rules.createTopology(record.config);
     let st: BaseGameState = rules.createInitialState(record.config);
     this.stateStack = [];
@@ -1163,6 +1285,15 @@ export class GameSessionVM {
     if (this.rules === null || this.state === null || this.recorder === null || this.undoManager === null) {
       return;
     }
+    // 围棋数子确认：二手 pass 不直接终局，先进入数子阶段（本地/人机双方、联机主机；客机照常提交）。
+    // 仅提前拦截，不改变下方既有的赋值顺序。
+    if ((move.flags & MoveFlag.PASS) !== 0 && this.gameType === GameType.GO
+      && !this.scoringActive && this.state.status === GameStatus.PLAYING
+      && (this.state as GoState).consecutivePasses >= 1
+      && (!this.isRemote() || this.remoteRole === 'host')) {
+      this.enterScoring();
+      return;
+    }
     // 联机：走法提交到会话（host 校验/广播；client 转发）
     if (this.isRemote()) {
       this.submitRemoteMove(move);
@@ -1200,6 +1331,10 @@ export class GameSessionVM {
   private refreshStatusText(): void {
     if (this.state === null) {
       this.statusText = '';
+      return;
+    }
+    if (this.scoringActive) {
+      this.statusText = '数子确认 · 点选死子整组标记/取消';
       return;
     }
     if (this.state.status !== GameStatus.PLAYING) {

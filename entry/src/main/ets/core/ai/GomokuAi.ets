@@ -2,9 +2,9 @@
 // 位置：entry/src/main/ets/core/ai/GomokuAi.ets
 //
 // 棋子编码（读 GomokuRules 确认）：1 = 黑（side 0）、2 = 白（side 1）、-1 = 空。
-// 禁手：state.forbiddenEnabled 为 true 时，黑棋（stone 1）落子形成 >=6 长连直接判负（白胜）；
-//       AI 在候选阶段过滤掉所有会让黑棋长连的落点（规则层接口不动）。
-// 战术保证（所有档位）：存在立即成五的落点必走（黑棋避开长连禁手）；
+// 禁手：state.forbiddenEnabled 为 true 时，黑棋（stone 1）落子触发长连/双四/双三/四三禁手直接判负（白胜）；
+//       AI 在根候选阶段用 GomokuRules.isForbiddenMove 过滤掉全部禁手落点（内部搜索保留长连近似判定）。
+// 战术保证（所有档位）：存在立即成五的落点必走（黑棋避开禁手）；
 //       对手下一步能成五时必封堵（若自身能先成五则优先成五）。
 // 评估同时考虑己方进攻与对方防守；静态评估为全部 5 窗口模式分（己方 - 对方）。
 
@@ -13,6 +13,7 @@ import type { GameMove } from '../model/GameMove';
 import { createPlaceMove } from '../model/GameMove';
 import type { GameConfig } from '../model/GameTypes';
 import type { GameRules } from '../rules/IGameRules';
+import type { GomokuRules } from '../rules/gomoku/GomokuRules';
 import type { ResolvedAiOptions, RawDecision } from './AiTypes';
 import { shouldBlunder } from './AiTypes';
 
@@ -207,13 +208,14 @@ function runLengthWith(board: number[], size: number, node: number, stone: numbe
   return best;
 }
 
-/** 黑棋长连禁手落点：仅 forbiddenEnabled 且黑棋且连线 >= 6 */
-function isForbiddenOverline(board: number[], size: number, node: number, stone: number,
-  forbiddenEnabled: boolean): boolean {
-  if (!forbiddenEnabled || stone !== GOMOKU_BLACK) {
+/** 黑棋禁手落点（根候选过滤）：仅 forbiddenEnabled 且黑棋，覆盖长连/双四/双三/四三全部类型 */
+function isForbiddenRoot(rules: GameRules<BaseGameState>, s: GomokuState, node: number,
+  stone: number): boolean {
+  if (stone !== GOMOKU_BLACK || s.forbiddenEnabled !== true) {
     return false;
   }
-  return runLengthWith(board, size, node, stone) >= 6;
+  const gomoku: GomokuRules = rules as GomokuRules;
+  return gomoku.isForbiddenMove(s, node) !== 'none';
 }
 
 /** 中心权重（轻微，远离中心递减到 0） */
@@ -369,7 +371,7 @@ class GomokuSearch {
     return 0;
   }
 
-  /** 节点候选：邻域内空位按启发分降序取前 limit 个（黑棋禁手点跳过） */
+  /** 节点候选：邻域内空位按启发分降序取前 limit 个（黑棋长连近似禁手点跳过；根候选已用 isForbiddenMove 全量过滤） */
   private topCandidates(board: number[], side: number, limit: number): GomokuCand[] {
     const size: number = this.size;
     const stone: number = side === 0 ? GOMOKU_BLACK : GOMOKU_WHITE;
@@ -378,7 +380,8 @@ class GomokuSearch {
     const scored: GomokuCand[] = [];
     for (let i: number = 0; i < pool.length; i++) {
       const n: number = pool[i];
-      if (isForbiddenOverline(board, size, n, stone, this.forbidden)) {
+      if (this.forbidden && stone === GOMOKU_BLACK
+        && runLengthWith(board, size, n, stone) >= 6) {
         continue;
       }
       const cand: GomokuCand = { node: n, score: candidateScore(board, size, n, stone, oppStone) };
@@ -562,7 +565,7 @@ export function decideGomokuMove(rules: GameRules<BaseGameState>, state: BaseGam
     }
   }
 
-  // 2) 过滤黑棋长连禁手落点
+  // 2) 过滤黑棋全部禁手落点（长连 / 双四 / 双三 / 四三，用规则层 isForbiddenMove 判定）
   const allowedFlag: boolean[] = [];
   for (let i: number = 0; i < board.length; i++) {
     allowedFlag.push(false);
@@ -570,7 +573,7 @@ export function decideGomokuMove(rules: GameRules<BaseGameState>, state: BaseGam
   const allowed: number[] = [];
   for (let i: number = 0; i < legalNodes.length; i++) {
     const n: number = legalNodes[i];
-    if (!isForbiddenOverline(board, size, n, stone, forbidden)) {
+    if (!isForbiddenRoot(rules, s, n, stone)) {
       allowedFlag[n] = true;
       allowed.push(n);
     }

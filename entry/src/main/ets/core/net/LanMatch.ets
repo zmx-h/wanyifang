@@ -14,7 +14,8 @@ import { RuleRegistry } from '../rules/RuleRegistry';
 import { GameStatus, GameType, MoveFlag, winStatusOf } from '../model/GameTypes';
 import type { GameConfig, GameResult } from '../model/GameTypes';
 import { ChessRules } from '../rules/chess/ChessRules';
-import type { BaseGameState } from '../model/GameState';
+import { GoRules, GO_BLACK, GO_WHITE } from '../rules/go/GoRules';
+import type { BaseGameState, GoState } from '../model/GameState';
 import type { GameMove } from '../model/GameMove';
 import { LanMessageType, LanProtocol } from './LanProtocol';
 import type {
@@ -107,6 +108,48 @@ export class LanMatchHost {
   /** 主机本地撤一步（回滚权威状态并清除终局标志） */
   localUndo(): boolean {
     return this.undoOneStep();
+  }
+
+  /**
+   * 围棋数子确认（主机）：在权威状态上按主机确认的死子标记移除死子并写入标记，
+   * 随后的终局 pass 会按该标记数子并广播（客户端只收终局结果，不新增协议字段）。
+   * 注意：客机先二手 pass 时由规则层启发式自动预标（见 GoRules.suggestDeadGroups）。
+   */
+  applyDeadStoneRemoval(nodes: number[]): void {
+    if (this.finished || this.config.gameType !== GameType.GO) {
+      return;
+    }
+    if (this.state.status !== GameStatus.PLAYING) {
+      return;
+    }
+    const s: GoState = this.state as GoState;
+    const board: number[] = s.board.slice();
+    const marks: number[] = [];
+    for (let i: number = 0; i < nodes.length; i++) {
+      const n: number = nodes[i];
+      if (n >= 0 && n < board.length && (board[n] === GO_BLACK || board[n] === GO_WHITE)) {
+        board[n] = -1;
+        marks.push(n);
+      }
+    }
+    const next: GoState = {
+      gameType: s.gameType,
+      board: board,
+      sideToMove: s.sideToMove,
+      halfMoveClock: s.halfMoveClock,
+      fullMoveNumber: s.fullMoveNumber,
+      status: s.status,
+      positionHistory: s.positionHistory.slice(),
+      positionHashes: s.positionHashes !== undefined ? s.positionHashes.slice() : [],
+      koPoint: s.koPoint,
+      consecutivePasses: s.consecutivePasses,
+      capturedByBlack: s.capturedByBlack,
+      capturedByWhite: s.capturedByWhite,
+      komi: s.komi,
+      boardSize: s.boardSize,
+      deadNodes: marks
+    };
+    this.state = next;
   }
 
   private handleMessage(fromSeat: number, msg: LanMessage): void {

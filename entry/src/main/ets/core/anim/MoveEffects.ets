@@ -195,7 +195,8 @@ export function buildBoardEffect(
         }
       }
     }
-    // 五子棋胜线：仅对局从进行中进入终局 + 合法胜方 + 落点有效
+    // 五子棋胜线：仅对局从进行中进入终局 + 合法胜方 + 落点有效 + 落子方即胜方
+    // （禁手判负时最后一手是负方黑棋，不高亮"负方"连线：winLine 置空，由提示层表达终局）
     const winnerValid: boolean = nextWinner === 0 || nextWinner === 1;
     if (gameType === GameType.GOMOKU && prevStatus === GameStatus.PLAYING
       && nextStatus !== undefined && nextStatus !== null && nextStatus !== GameStatus.PLAYING
@@ -203,10 +204,13 @@ export function buildBoardEffect(
       const size: number = Math.round(Math.sqrt(nextBoard.length));
       if (size > 1 && size * size === nextBoard.length) {
         const stone: number = nextBoard[to];
-        const line: number[] = findWinLine(nextBoard, size, to, stone);
-        if (line.length >= 5) {
-          eff.winLine = line;
-          eff.winSide = nextWinner === 0 ? 0 : 1;
+        const stoneSide: number = stone === 1 ? 0 : (stone === 2 ? 1 : -1);
+        if (stoneSide === nextWinner) {
+          const line: number[] = findWinLine(nextBoard, size, to, stone);
+          if (line.length >= 5) {
+            eff.winLine = line;
+            eff.winSide = nextWinner === 0 ? 0 : 1;
+          }
         }
       }
     }

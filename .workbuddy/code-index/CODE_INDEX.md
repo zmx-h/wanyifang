@@ -8,8 +8,8 @@
 | 指标 | 数值 |
 | --- | --- |
 | 业务源码文件 | 52 |
-| 源码总行数 | 18462 |
-| 提取符号数 | 1018 |
+| 源码总行数 | 19154 |
+| 提取符号数 | 1040 |
 | 分层数 | 13 |
 
 五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；
@@ -184,7 +184,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | `core/ai/CheckersAi.ets` | 192 | 中国跳棋 AI：基于 StarTopology 布局坐标的推进度（距目标角越近越高）+ 进目标角重奖 + 中心控制 + 被堵惩罚，MVV-LVA 无静态延伸的 negamax | `CheckersEvaluator`, `decideCheckersMove`, `constructor`, `evaluate`, `sideScore`, `moveOrderScore`, `isTactical` |
 | `core/ai/ChessAi.ets` | 160 | 国际象棋 AI：子力（P100 N320 B330 R500 Q900 K20000）+ 位置分（中心兵/边兵惩罚/马象中心/兵推进/王留底线），MVV-LVA+升变/易位排序，走 NegamaxSearch | `CHESS_VALUES`, `ChessEvaluator`, `decideChessMove`, `evaluate`, `positionBonus`, `moveOrderScore`, `isTactical` |
 | `core/ai/GoAi.ets` | 502 | 围棋 AI：提子/气/救弱棋/打吃/填眼规避/三四线与星位启发评分；HARD/MASTER 对前 8 候选做 2 层浅搜索（己方得分 - 0.55*对手最佳应对） | `GoGroupInfo`, `GoCandidate`, `makeBoolArray`, `constructor`, `neighbors`, `group`, `isStarPoint`, `scoreMove` |
-| `core/ai/GomokuAi.ets` | 666 | 五子棋 AI：邻域候选（距棋子 Chebyshev<=2）+ 9 格线串模式分（成五/活四/冲四/活三/眠三/活二/眠二）+ 攻防综合启发 + negamax/alpha-beta 迭代加深 + 黑棋长连禁手过滤 | `GOMOKU_BLACK`, `GOMOKU_WHITE`, `EMPTY`, `getNodes`, `tick`, `evaluate`, `topCandidates` |
+| `core/ai/GomokuAi.ets` | 669 | 五子棋 AI：邻域候选（距棋子 Chebyshev<=2）+ 9 格线串模式分（成五/活四/冲四/活三/眠三/活二/眠二）+ 攻防综合启发 + negamax/alpha-beta 迭代加深 + 黑棋长连禁手过滤 | `GOMOKU_BLACK`, `GOMOKU_WHITE`, `EMPTY`, `getNodes`, `tick`, `evaluate`, `topCandidates` |
 | `core/ai/NegamaxSearch.ets` | 342 | 通用搜索框架：negamax + alpha-beta + 迭代加深 + 静态吃子搜索（quiescence，上限 3 层）+ 节点/时间预算中断 | `SearchEvaluator`, `SearchBudget`, `SearchOutcome`, `constructor`, `search`, `terminalScore`, `legalMoves`, `orderMoves` |
 | `core/ai/XiangqiAi.ets` | 154 | 中国象棋 AI：子力（车900 马420 炮450 相/仕200 兵100 将100000 过河+100~200）+ 轻量位置分（车炮控中/马位/兵推进），MVV-LVA 排序，走 NegamaxSearch | `XQ_VALUES`, `XiangqiEvaluator`, `decideXiangqiMove`, `evaluate`, `positionBonus`, `moveOrderScore`, `isTactical` |
 | `data/AiRunner.ets` | 215 | AI 异步运行器：@Concurrent aiSearchTask（TaskPool 子线程）+ AiRunner.compute（JSON 入参/出参解析与 GameMove 结构校验） | `AiTaskPayload`, `AiTaskResult`, `RawMoveJson` |
@@ -193,10 +193,10 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `core/anim/MoveEffects.ets` | 271 | 棋局动效纯逻辑：由前后局面 + 最后一手推导落点/移动/被吃提子/五子棋胜线，另导出动效时间常量 | `CapturedPiece`, `BoardEffect`, `EFFECT_MOVE_MS` |
+| `core/anim/MoveEffects.ets` | 275 | 棋局动效纯逻辑：由前后局面 + 最后一手推导落点/移动/被吃提子/五子棋胜线，另导出动效时间常量 | `CapturedPiece`, `BoardEffect`, `EFFECT_MOVE_MS` |
 | `core/model/GameMove.ets` | 43 | 走法结构与工厂函数 createPlaceMove / createStepMove | `GameMove`, `createPlaceMove`, `createStepMove` |
 | `core/model/GameRecord.ets` | 113 | 可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary（含可选 AI 字段 aiSide/aiDifficulty） | `MoveSnapshot`, `GameRecord`, `isValidAiSideValue` |
-| `core/model/GameState.ets` | 59 | 局面状态模型：BaseGameState + 五个棋种的扩展状态接口 | `BaseGameState`, `GomokuState`, `XiangqiState` |
+| `core/model/GameState.ets` | 69 | 局面状态模型：BaseGameState + 五个棋种的扩展状态接口 | `BaseGameState`, `GomokuState`, `XiangqiState` |
 | `core/model/GameTypes.ets` | 113 | 全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf | `GameType`, `GameStatus`, `MoveFlag` |
 | `core/stats/StatsCalculator.ets` | 345 | 本机战绩纯逻辑：MatchStat / GameTypeStat / StatsSummary + summarizeStats 聚合 + matchStatFromRecord 派生 | `MatchStat`, `GameTypeStat`, `StatsSummary` |
 
@@ -212,9 +212,9 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `view/board/BoardView.ets` | 1602 | Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹 + 棋局动效 | `COLOR_LAST_MOVE`, `COLOR_LEGAL_HINT`, `COLOR_SELECT`, `aboutToAppear`, `aboutToDisappear`, `theme`, `onVmChanged`, `build` |
+| `view/board/BoardView.ets` | 1604 | Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹 + 棋局动效 | `COLOR_LAST_MOVE`, `COLOR_LEGAL_HINT`, `COLOR_SELECT`, `aboutToAppear`, `aboutToDisappear`, `theme`, `onVmChanged`, `build` |
 | `view/board/MinimapView.ets` | 344 | 小地图悬浮窗：全盘缩略、强调色视口框与 L 形角标、指哪看哪、标题栏可拖动 | `MINIMAP_W`, `MINIMAP_H`, `MinimapView`, `onVmChanged`, `onBoundsChange`, `clampPos`, `build`, `locate` |
-| `view/pages/GamePage.ets` | 1450 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认（含人机思考态与 AI 难度胶囊） | `WIDE_BREAKPOINT`, `GamePage`, `CheckPill`, `build`, `aboutToAppear`, `aboutToDisappear`, `build`, `aboutToAppear` |
+| `view/pages/GamePage.ets` | 1499 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认（含人机思考态与 AI 难度胶囊） | `WIDE_BREAKPOINT`, `GamePage`, `CheckPill`, `build`, `aboutToAppear`, `aboutToDisappear`, `build`, `aboutToAppear` |
 | `view/pages/HistoryPage.ets` | 912 | 历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除 | `FilterChip`, `FILTER_CHIPS`, `HistoryPage`, `aboutToAppear`, `reload`, `statusText`, `fmtTime`, `pad` |
 | `view/pages/HomePage.ets` | 1440 | 首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet（本地双人 / 局域网 / 人机对决 + 难度执子配置）+ 本机战绩 Sheet | `HERO_TOP`, `AI_DIFF_OPTIONS`, `GameEntry`, `aboutToAppear`, `aboutToDisappear`, `refreshStats`, `refreshStatsFromArchive`, `openStatsSheet` |
 | `view/pages/LanPage.ets` | 647 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `PulseRings`, `startScan`, `stopScan`, `startPulse` |
@@ -225,7 +225,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `core/net/LanMatch.ets` | 612 | 权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport | `LanMatchEvents`, `MultiPlayerState`, `parsePayload`, `localMove`, `localUndo`, `handleMessage`, `allocateSeat`, `sendTo` |
+| `core/net/LanMatch.ets` | 655 | 权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport | `LanMatchEvents`, `MultiPlayerState`, `parsePayload`, `localMove`, `localUndo`, `applyDeadStoneRemoval`, `handleMessage`, `allocateSeat` |
 
 ### 联机传输（2）
 
@@ -247,17 +247,17 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `core/rules/IGameRules.ets` | 38 | 棋种规则插件统一契约（泛型 GameRules<S>） | `GameRules` |
 | `core/rules/RuleRegistry.ets` | 44 | 棋种注册表：init / register / get / has / list | `RuleRegistry`, `init`, `register`, `get`, `has`, `list` |
-| `core/rules/checkers/CheckersRules.ets` | 356 | 中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜 | `CK_EMPTY`, `SIDE_OFFSET`, `CheckersRules`, `pieceOf`, `sideOf`, `getPieceSide`, `validateConfig`, `createTopology` |
-| `core/rules/chess/ChessRules.ets` | 833 | 国际象棋规则：8×8、王车易位、吃过路兵、四选一升变、将杀/逼和/子力不足 | `ChessPieceType`, `CHESS_ROWS`, `CHESS_COLS`, `pieceOf`, `sideOf`, `typeOf`, `getPieceSide`, `toNode` |
-| `core/rules/go/GoRules.ets` | 482 | 围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/pass 终局 | `GO_EMPTY`, `GO_BLACK`, `GO_WHITE`, `stoneOf`, `sideOf`, `validateConfig`, `createTopology`, `createInitialState` |
-| `core/rules/gomoku/GomokuRules.ets` | 205 | 五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手 | `GomokuRules`, `validateConfig`, `createTopology`, `createInitialState`, `generateMoves`, `generateAllMoves` |
+| `core/rules/checkers/CheckersRules.ets` | 372 | 中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜 | `CK_EMPTY`, `SIDE_OFFSET`, `CheckersRules`, `pieceOf`, `sideOf`, `getPieceSide`, `validateConfig`, `createTopology` |
+| `core/rules/chess/ChessRules.ets` | 861 | 国际象棋规则：8×8、王车易位、吃过路兵、四选一升变、将杀/逼和/子力不足 | `ChessPieceType`, `CHESS_ROWS`, `CHESS_COLS`, `pieceOf`, `sideOf`, `typeOf`, `getPieceSide`, `toNode` |
+| `core/rules/go/GoRules.ets` | 718 | 围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/全局同形禁着/pass 终局 + 死子数子 | `GO_EMPTY`, `GO_BLACK`, `GO_WHITE`, `stoneOf`, `sideOf`, `neighborsOf`, `positionHashOf`, `validateConfig` |
+| `core/rules/gomoku/GomokuRules.ets` | 372 | 五子棋规则：9~19 路、连五判胜、黑棋禁手（长连/三三/四四/四三，近似实现） | `GomokuRules`, `validateConfig`, `createTopology`, `createInitialState`, `generateMoves`, `generateAllMoves` |
 | `core/rules/xiangqi/XiangqiRules.ets` | 789 | 中国象棋规则：9×10、七类棋子、蹩马腿/塞象眼/飞将、将杀/困毙/长将/重复局面 | `XqPieceType`, `XQ_ROWS`, `XQ_COLS`, `pieceOf`, `sideOf`, `typeOf`, `toNode`, `rowOf` |
 
 ### 视图模型（2）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `viewmodel/GameSessionVM.ets` | 1228 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口、联机与人机 AI 调度编排 | `GameSessionVM`, `isAi`, `humanSide`, `isAiTurn`, `isRemote`, `remoteResign` |
+| `viewmodel/GameSessionVM.ets` | 1362 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口、联机与人机 AI 调度编排 | `GameSessionVM`, `isAi`, `humanSide`, `isAiTurn`, `isRemote`, `remoteResign` |
 | `viewmodel/SessionCarrier.ets` | 14 | 跨页面静态传递 GameSessionVM 的兜底载体 | `SessionCarrier`, `set`, `get` |
 
 ## 6. 已知技术债 / 剩余风险

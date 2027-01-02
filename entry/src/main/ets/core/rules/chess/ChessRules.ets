@@ -822,12 +822,40 @@ export class ChessRules implements GameRules<BaseGameState> {
     return this.positionKey(s.board, s.sideToMove, s.castlingRights, s.enPassantTarget);
   }
 
+  /**
+   * 吃过路兵目标是否真实可行（FIDE 9.2.3 口径）：仅当行棋方有兵位于能立即吃过路兵的位置时，
+   * ep 目标才计入局面 key（否则同一局面按同形计重复）。
+   */
+  private epCapturable(board: number[], ep: number, side: number): boolean {
+    if (ep < 0 || ep >= board.length) {
+      return false;
+    }
+    const row: number = ChessRules.rowOf(ep);
+    const col: number = ChessRules.colOf(ep);
+    // 行棋方兵位于 ep 目标格斜后方一格（白兵从下往上吃：row+1；黑兵从上往下吃：row-1）
+    const pawnRow: number = side === CHESS_WHITE ? row + 1 : row - 1;
+    const pawnCols: number[] = [col - 1, col + 1];
+    for (let i: number = 0; i < pawnCols.length; i++) {
+      const pn: number = ChessRules.toNode(pawnRow, pawnCols[i]);
+      if (pn >= 0) {
+        const p: number = board[pn];
+        if (p !== CHESS_EMPTY && ChessRules.sideOf(p) === side
+          && ChessRules.typeOf(p) === ChessPieceType.PAWN) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   private positionKey(board: number[], side: number, rights: number, ep: number): string {
     let key: string = '';
     for (let i: number = 0; i < board.length; i++) {
       const p: number = board[i];
       key += p === CHESS_EMPTY ? '.' : String.fromCharCode(97 + p);
     }
-    return `${key}|${side}|${rights}|${ep}`;
+    // ep 目标仅在该吃过路兵真实可行时入 key（FIDE 9.2.3：无实际吃子可能的同形按同一局面计）
+    const epField: number = this.epCapturable(board, ep, side) ? ep : -1;
+    return `${key}|${side}|${rights}|${epField}`;
   }
 }

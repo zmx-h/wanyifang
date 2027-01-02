@@ -13,7 +13,7 @@
 
 import type { BaseGameState, CheckersState } from '../../model/GameState';
 import type { GameMove } from '../../model/GameMove';
-import { GameStatus, GameType, MoveFlag } from '../../model/GameTypes';
+import { GameStatus, GameType, MoveFlag, winStatusOf } from '../../model/GameTypes';
 import type { GameConfig, GameResult, ValidationResult } from '../../model/GameTypes';
 import type { GameRules } from '../IGameRules';
 import type { IBoardTopology } from '../../topology/IBoardTopology';
@@ -243,6 +243,13 @@ export class CheckersRules implements GameRules<BaseGameState> {
     }
     if (next.finishedOrder.length > 0) {
       next.status = CheckersRules.statusOfOrder(next.finishedOrder[0]);
+      return next;
+    }
+    // 无子可动判负（通行跳棋约定；仅 2 人局启用，多人局名次规则另行处理、保持现状）
+    if (s.playerCount === 2 && this.generateAllMoves(next).length === 0) {
+      next.endReason = 'blocked';
+      next.blockedSide = nextSide;
+      next.status = winStatusOf(GameType.CHINESE_CHECKERS, mover);
     }
     return next;
   }
@@ -302,6 +309,15 @@ export class CheckersRules implements GameRules<BaseGameState> {
     const s: CheckersState = state as CheckersState;
     if (s.status === GameStatus.PLAYING) {
       return null;
+    }
+    // 无子可动判负（2 人局）：无子可动的一方负
+    if (s.endReason === 'blocked' && s.blockedSide !== undefined) {
+      const winner: number = 1 - s.blockedSide;
+      const result2: GameResult = {
+        status: s.status, winner: winner, reason: 'blocked',
+        detail: `玩家${s.blockedSide + 1} 无子可动，判负`
+      };
+      return result2;
     }
     let winner: number = -1;
     let detail: string = '';

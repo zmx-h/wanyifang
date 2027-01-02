@@ -50,7 +50,7 @@ export struct HomePage {
   @Consume('pathStack') pathStack: NavPathStack;
   private mainEntry: GameEntry = {
     gameType: GameType.GOMOKU, title: '五子棋', subtitle: '经典连珠 · 先手黑棋 · 15 路棋盘',
-    emoji: '⚫', chip: '15 路', extraChip: '可选禁手'
+    emoji: '⚫', chip: '15 路', extraChip: '黑棋禁手·近似'
   };
   private sideEntries: GameEntry[] = [
     { gameType: GameType.XIANGQI, title: '中国象棋', subtitle: '将杀 · 困毙', emoji: '🀄', chip: '红先', extraChip: '' },

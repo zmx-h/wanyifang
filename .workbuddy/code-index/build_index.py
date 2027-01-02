@@ -45,7 +45,7 @@ ROLES = {
     'viewmodel/GameSessionVM.ets': {
         'layer': '视图模型', 'role': '对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口、联机与人机 AI 调度编排',
         'tags': ['核心VM', 'onTapNode', 'commitMove', 'stateStack', 'undo', 'redo', 'replay', '视口', '联机', '人机', 'aiToken', 'scheduleAiMoveIfNeeded', 'startAiGame', 'restartGame', 'cancelAiPending'],
-        'note': '规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。'
+        'note': '规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。批次 1：围棋数子确认（scoringActive/deadNodes/enterScoring/toggleDeadGroup/scoringPreview/confirmScoring；commitMove 对围棋二手 pass 提前拦截进数子阶段，联机主机确认经 LanMatchHost.applyDeadStoneRemoval，数子阶段不随存档持久化）。'
     },
     'core/model/GameTypes.ets': {
         'layer': '核心模型', 'role': '全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf',
@@ -55,7 +55,7 @@ ROLES = {
     'core/model/GameState.ets': {
         'layer': '核心模型', 'role': '局面状态模型：BaseGameState + 五个棋种的扩展状态接口',
         'tags': ['BaseGameState', 'positionHistory', 'GomokuState', 'forbiddenEnabled', 'XiangqiState', 'ChessState', 'GoState', 'CheckersState'],
-        'note': 'board 为长度 = topology.nodeCount 的一维数组，-1 表示空；GomokuState.forbiddenEnabled 随配置进入局面，保证 applyMove 纯函数性。'
+        'note': 'board 为长度 = topology.nodeCount 的一维数组，-1 表示空；GomokuState.forbiddenEnabled 随配置进入局面，保证 applyMove 纯函数性。批次 1：GoState 增可选 deadNodes（死子标记）与 positionHashes（superko 局面哈希，pass 记 -1 对齐）；GomokuState 增可选 forbiddenType；CheckersState 增可选 endReason/blockedSide（无子可动判负）。'
     },
     'core/model/GameMove.ets': {
         'layer': '核心模型', 'role': '走法结构与工厂函数 createPlaceMove / createStepMove',
@@ -110,7 +110,7 @@ ROLES = {
     'core/ai/GomokuAi.ets': {
         'layer': '本地 AI', 'role': '五子棋 AI：邻域候选（距棋子 Chebyshev<=2）+ 9 格线串模式分（成五/活四/冲四/活三/眠三/活二/眠二）+ 攻防综合启发 + negamax/alpha-beta 迭代加深 + 黑棋长连禁手过滤',
         'tags': ['GomokuAi', 'decideGomokuMove', 'GomokuSearch', 'attackScore', 'forbiddenEnabled', '活三', '禁手'],
-        'note': '所有档位必走立即成五（黑棋避开长连禁手）并封堵对手下一步成五；禁手开启时黑棋过滤 >=6 长连落点；空盘取中心，候选限前 36；静态评估为全部 5 窗口权重和；EASY 必杀/必挡之外按 blunderRate 随机次优，NORMAL 起基本不失误。'
+        'note': '所有档位必走立即成五（黑棋避开禁手）并封堵对手下一步成五；禁手开启时根候选用 GomokuRules.isForbiddenMove 过滤长连/双四/双三/四三全部禁手落点（内部搜索保留长连近似）；空盘取中心，候选限前 36；静态评估为全部 5 窗口权重和；EASY 必杀/必挡之外按 blunderRate 随机次优，NORMAL 起基本不失误。'
     },
     'core/ai/XiangqiAi.ets': {
         'layer': '本地 AI', 'role': '中国象棋 AI：子力（车900 马420 炮450 相/仕200 兵100 将100000 过河+100~200）+ 轻量位置分（车炮控中/马位/兵推进），MVV-LVA 排序，走 NegamaxSearch',
@@ -135,32 +135,32 @@ ROLES = {
     'core/anim/MoveEffects.ets': {
         'layer': '核心模型', 'role': '棋局动效纯逻辑：由前后局面 + 最后一手推导落点/移动/被吃提子/五子棋胜线，另导出动效时间常量',
         'tags': ['MoveEffects', 'buildBoardEffect', 'BoardEffect', 'CapturedPiece', 'winLine', 'GOMOKU_WIN_MS', 'EFFECT_MOVE_MS'],
-        'note': '不引 @kit/@ohos，仅依赖 core 类型；五子棋沿 4 方向取最长同色连线（≥5，含长连）按一端到另一端排序；围棋/移动类提子经 move.captured + 棋盘 diff（排除起点与路径节点、目标格覆盖兜底）；入参 null/越界/长度不一致不抛；时间常量：移动 260、吃子 360、围棋提子 440、五子棋胜利 1560（420 光带 + 680 消散 + 460 余晕）。'
+        'note': '不引 @kit/@ohos，仅依赖 core 类型；五子棋沿 4 方向取最长同色连线（≥5，含长连）按一端到另一端排序，且仅当落子方=胜方时返回胜线（禁手判负不再绘制负方黑线）；围棋/移动类提子经 move.captured + 棋盘 diff（排除起点与路径节点、目标格覆盖兜底）；入参 null/越界/长度不一致不抛；时间常量：移动 260、吃子 360、围棋提子 440、五子棋胜利 1560（420 光带 + 680 消散 + 460 余晕）。'
     },
     'core/rules/gomoku/GomokuRules.ets': {
-        'layer': '规则引擎', 'role': '五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手',
-        'tags': ['五子棋', 'GomokuRules', 'maxRunLength', '禁手', 'forbiddenEnabled'],
-        'note': '已移除 forbiddenEnabledStatic；createInitialState 从 config.forbiddenEnabled 初始化 state.forbiddenEnabled，applyMove/isOverlineForbidden 只读 state。'
+        'layer': '规则引擎', 'role': '五子棋规则：9~19 路、连五判胜、黑棋禁手（长连/三三/四四/四三，近似实现）',
+        'tags': ['五子棋', 'GomokuRules', 'maxRunLength', '禁手', 'isForbiddenMove', 'forbiddenEnabled', 'forbiddenType'],
+        'note': '已移除 forbiddenEnabledStatic；createInitialState 从 config.forbiddenEnabled 初始化 state.forbiddenEnabled，applyMove 只读 state。批次 1：isForbiddenMove 纯函数（长连≥6；四=一手成五点；活三=一手成活四的近似口径；双四/双三/四三组合），命中任一禁手判黑负白胜，state.forbiddenType 记录类型供 detail；假活三保守漏判。'
     },
     'core/rules/xiangqi/XiangqiRules.ets': {
         'layer': '规则引擎', 'role': '中国象棋规则：9×10、七类棋子、蹩马腿/塞象眼/飞将、将杀/困毙/长将/重复局面',
         'tags': ['象棋', 'XiangqiRules', 'XqPieceType', 'isNodeAttacked', 'isInCheck', 'hasAnyLegalMove', '连续将军'],
-        'note': '棋子编码 side*16+type；CONTINUOUS_CHECK_LIMIT=6；60 回合无吃子无兵动判和。'
+        'note': '棋子编码 side*16+type；CONTINUOUS_CHECK_LIMIT=6（长将判负为简化口径，detail/README 已注明，现实规则经待判裁定且含长捉）；60 回合无吃子无兵动判和。'
     },
     'core/rules/chess/ChessRules.ets': {
         'layer': '规则引擎', 'role': '国际象棋规则：8×8、王车易位、吃过路兵、四选一升变、将杀/逼和/子力不足',
         'tags': ['国际象棋', 'ChessRules', 'ChessPieceType', 'genCastling', 'genPawn', 'isSquareAttacked', 'isInsufficientMaterial'],
-        'note': 'castlingRights 4 位权限；positionKey 含 side|rights|enPassantTarget 用于三次重复判定。'
+        'note': 'castlingRights 4 位权限；positionKey 含 side|rights|enPassantTarget 用于三次重复判定（批次 1：ep 目标仅在该吃过路兵真实可行时计入 key，FIDE 9.2.3 口径，epCapturable 纯函数）。'
     },
     'core/rules/go/GoRules.ets': {
-        'layer': '规则引擎', 'role': '围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/pass 终局',
-        'tags': ['围棋', 'GoRules', 'group', 'koPoint', 'consecutivePasses', 'computeScore', 'finishByScoring', '贴目'],
-        'note': '连续两次 pass 触发数子；列名跳过 I；默认贴目 3.75。'
+        'layer': '规则引擎', 'role': '围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/全局同形禁着/pass 终局 + 死子数子',
+        'tags': ['围棋', 'GoRules', 'group', 'koPoint', 'superko', 'computeScore', 'computeScoreWithDead', 'suggestDeadGroups', 'groupAt', '贴目'],
+        'note': '连续两次 pass 触发数子（先按 state.deadNodes 或启发式 suggestDeadGroups 移除死子再数，中国规则数子法）；isLegal 内含 superko 全局同形检查（positionHashes 哈希粗筛 + positionHistory 前缀精确比对，pass 记 -1 哨兵对齐，空盘局面种子化）；computeScore(state) 旧签名兼容；computeScoreWithDead/withDeadMarks/groupAt/libertiesOf 为纯函数；列名跳过 I；默认贴目 3.75。'
     },
     'core/rules/checkers/CheckersRules.ets': {
         'layer': '规则引擎', 'role': '中国跳棋规则：2~6 人、单步与 DFS 连跳、10 子全部入对面角获胜',
         'tags': ['跳棋', 'CheckersRules', 'collectJumps', 'MULTI_JUMP', 'isPlayerFinished', '六人局'],
-        'note': '棋子编码 side*16+1；连跳每个落点均为可选终点；finishedOrder[0] 0/1/2 映射黑/白/红胜，>=3 保留 DRAW 且 detail 写明获胜玩家与名次。'
+        'note': '棋子编码 side*16+1；连跳每个落点均为可选终点；finishedOrder[0] 0/1/2 映射黑/白/红胜，>=3 保留 DRAW 且 detail 写明获胜玩家与名次。批次 1：2 人局 applyMove 后下一方 generateAllMoves 为空 → 判其负（endReason=blocked/blockedSide，reason=blocked，detail「无子可动判负」）；多人局保持现状。'
     },
     'core/record/MoveRecorder.ets': {
         'layer': '对局记录', 'role': '走法记录生成器（已接入 VM 落子与重放主链路）',
@@ -190,7 +190,7 @@ ROLES = {
     'core/net/LanMatch.ets': {
         'layer': '联机会话', 'role': '权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport',
         'tags': ['LanMatchHost', 'LanMatchClient', 'MemoryTransport', 'applyAndBroadcast', 'stateStack', 'UNDO_ACK', 'JOIN_REJECT', 'winStatusOf'],
-        'note': '主机保留 stateStack 真正回滚并广播权威 stateJson；满员返回 -1 并发 JOIN_REJECT；认输/终局统一 winStatusOf 映射。'
+        'note': '主机保留 stateStack 真正回滚并广播权威 stateJson；满员返回 -1 并发 JOIN_REJECT；认输/终局统一 winStatusOf 映射。批次 1：新增 applyDeadStoneRemoval（围棋数子确认：主机在权威状态上移除死子并写入 GoState.deadNodes，随终局 pass 结算广播，不新增协议字段）。'
     },
     'core/stats/StatsCalculator.ets': {
         'layer': '核心模型', 'role': '本机战绩纯逻辑：MatchStat / GameTypeStat / StatsSummary + summarizeStats 聚合 + matchStatFromRecord 派生',
@@ -250,12 +250,12 @@ ROLES = {
     'view/pages/HomePage.ets': {
         'layer': '界面', 'role': '首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet（本地双人 / 局域网 / 人机对决 + 难度执子配置）+ 本机战绩 Sheet',
         'tags': ['HomePage', 'Bento', 'ModeDialog', 'AiConfigPanel', 'StatsSheet', '本机战绩', 'Sheet', '错峰入场', '统计胶囊', 'SessionCarrier', '条件渲染', '人机对决', 'doStartAi'],
-        'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载；ModeDialog 改 Scroll + maxHeight 86% 可滚动，人机卡片点击展开难度（aiDifficultyLabel 四档）与执子（执先手/执后手）配置，doStartAi 调 vm.startAiGame（人类执先 → AI side=1，执后 → AI side=0）。'
+        'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载；ModeDialog 改 Scroll + maxHeight 86% 可滚动，人机卡片点击展开难度（aiDifficultyLabel 四档）与执子（执先手/执后手）配置，doStartAi 调 vm.startAiGame（人类执先 → AI side=1，执后 → AI side=0）。批次 1：五子棋卡片徽标改「黑棋禁手·近似」。'
     },
     'view/pages/GamePage.ets': {
         'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认（含人机思考态与 AI 难度胶囊）',
         'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'MoveListPanel', 'ExitDialog', 'moreMenuItems', '响应式', 'InviteDialog', '邀请二维码', 'onAreaChange', 'minimapUserMoved', 'AI 思考中', 'restartGame', 'cancelAiPending'],
-        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。'
+        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。批次 1：新增 ScoringBar（围棋数子确认条：预览得分 + 「点选死子，整组标记/取消」+ 确认数子按钮，宽/窄屏均接入）。'
     },
     'view/pages/HistoryPage.ets': {
         'layer': '界面', 'role': '历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除',
@@ -275,7 +275,7 @@ ROLES = {
     'view/board/BoardView.ets': {
         'layer': '界面', 'role': 'Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹 + 棋局动效',
         'tags': ['BoardView', 'Canvas', 'nodeToWorld', 'worldToScreen', 'handleTap', 'drawStones', 'drawXiangqiPieces', 'drawChessPieces', 'drawCheckersBoard', 'easeOutBack', 'buildBoardEffect', 'drawEffectWin', 'activeEffect'],
-        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。'
+        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。批次 1：围棋数子确认阶段（vm.scoringActive）死子组半透明绘制（alpha 0.35）。'
     },
     'view/board/MinimapView.ets': {
         'layer': '界面', 'role': '小地图悬浮窗：全盘缩略、强调色视口框与 L 形角标、指哪看哪、标题栏可拖动',

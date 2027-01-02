@@ -4,8 +4,8 @@
   "root": "entry/src/main/ets",
   "stats": {
     "files": 52,
-    "lines": 18462,
-    "symbols": 1018,
+    "lines": 19154,
+    "symbols": 1040,
     "layers": 13
   },
   "layers": [
@@ -1880,173 +1880,173 @@
         "活三",
         "禁手"
       ],
-      "note": "所有档位必走立即成五（黑棋避开长连禁手）并封堵对手下一步成五；禁手开启时黑棋过滤 >=6 长连落点；空盘取中心，候选限前 36；静态评估为全部 5 窗口权重和；EASY 必杀/必挡之外按 blunderRate 随机次优，NORMAL 起基本不失误。",
-      "linesCount": 666,
+      "note": "所有档位必走立即成五（黑棋避开禁手）并封堵对手下一步成五；禁手开启时根候选用 GomokuRules.isForbiddenMove 过滤长连/双四/双三/四三全部禁手落点（内部搜索保留长连近似）；空盘取中心，候选限前 36；静态评估为全部 5 窗口权重和；EASY 必杀/必挡之外按 blunderRate 随机次优，NORMAL 起基本不失误。",
+      "linesCount": 669,
       "symbols": [
         {
           "name": "GOMOKU_BLACK",
           "kind": "const",
-          "line": 19
+          "line": 20
         },
         {
           "name": "GOMOKU_WHITE",
           "kind": "const",
-          "line": 20
+          "line": 21
         },
         {
           "name": "EMPTY",
           "kind": "const",
-          "line": 21
+          "line": 22
         },
         {
           "name": "SCORE_FIVE",
           "kind": "const",
-          "line": 24
+          "line": 25
         },
         {
           "name": "SCORE_OPEN_FOUR",
           "kind": "const",
-          "line": 25
+          "line": 26
         },
         {
           "name": "SCORE_FOUR",
           "kind": "const",
-          "line": 26
+          "line": 27
         },
         {
           "name": "SCORE_OPEN_THREE",
           "kind": "const",
-          "line": 27
+          "line": 28
         },
         {
           "name": "SCORE_SLEEP_THREE",
           "kind": "const",
-          "line": 28
+          "line": 29
         },
         {
           "name": "SCORE_OPEN_TWO",
           "kind": "const",
-          "line": 29
+          "line": 30
         },
         {
           "name": "SCORE_SLEEP_TWO",
           "kind": "const",
-          "line": 30
+          "line": 31
         },
         {
           "name": "GOMOKU_MATE",
           "kind": "const",
-          "line": 32
+          "line": 33
         },
         {
           "name": "GOMOKU_INF",
           "kind": "const",
-          "line": 33
+          "line": 34
         },
         {
           "name": "MAX_ROOT_CANDIDATES",
           "kind": "const",
-          "line": 34
+          "line": 35
         },
         {
           "name": "MAX_INTERNAL_CANDIDATES",
           "kind": "const",
-          "line": 35
+          "line": 36
         },
         {
           "name": "DIRS",
           "kind": "const",
-          "line": 37
+          "line": 38
         },
         {
           "name": "OPEN_THREE_PATTERNS",
           "kind": "const",
-          "line": 39
+          "line": 40
         },
         {
           "name": "WINDOW_WEIGHTS",
           "kind": "const",
-          "line": 46
+          "line": 47
         },
         {
           "name": "GomokuCand",
           "kind": "interface",
-          "line": 48
+          "line": 49
         },
         {
           "name": "GomokuSearchResult",
           "kind": "interface",
-          "line": 53
+          "line": 54
         },
         {
           "name": "buildLine9",
           "kind": "function",
-          "line": 61
+          "line": 62
         },
         {
           "name": "lineScore9",
           "kind": "function",
-          "line": 90
+          "line": 91
         },
         {
           "name": "attackScore",
           "kind": "function",
-          "line": 172
+          "line": 173
         },
         {
           "name": "runLengthWith",
           "kind": "function",
-          "line": 186
+          "line": 187
         },
         {
-          "name": "isForbiddenOverline",
+          "name": "isForbiddenRoot",
           "kind": "function",
-          "line": 211
+          "line": 212
         },
         {
           "name": "centerBonus",
           "kind": "function",
-          "line": 220
+          "line": 222
         },
         {
           "name": "collectNeighborhood",
           "kind": "function",
-          "line": 230
+          "line": 232
         },
         {
           "name": "candidateScore",
           "kind": "function",
-          "line": 265
+          "line": 267
         },
         {
           "name": "GomokuSearch",
           "kind": "class",
-          "line": 276
+          "line": 278
         },
         {
           "name": "getNodes",
           "kind": "method",
-          "line": 294
+          "line": 296
         },
         {
           "name": "tick",
           "kind": "method",
-          "line": 298
+          "line": 300
         },
         {
           "name": "evaluate",
           "kind": "method",
-          "line": 315
+          "line": 317
         },
         {
           "name": "topCandidates",
           "kind": "method",
-          "line": 373
+          "line": 375
         },
         {
           "name": "decideGomokuMove",
           "kind": "function",
-          "line": 520
+          "line": 523
         }
       ],
       "imports": [
@@ -2054,7 +2054,8 @@
         "core/model/GameMove.ets",
         "core/model/GameState.ets",
         "core/model/GameTypes.ets",
-        "core/rules/IGameRules.ets"
+        "core/rules/IGameRules.ets",
+        "core/rules/gomoku/GomokuRules.ets"
       ],
       "usedBy": [
         "core/ai/AiEngine.ets"
@@ -2064,9 +2065,9 @@
         "// 位置：entry/src/main/ets/core/ai/GomokuAi.ets",
         "//",
         "// 棋子编码（读 GomokuRules 确认）：1 = 黑（side 0）、2 = 白（side 1）、-1 = 空。",
-        "// 禁手：state.forbiddenEnabled 为 true 时，黑棋（stone 1）落子形成 >=6 长连直接判负（白胜）；",
-        "//       AI 在候选阶段过滤掉所有会让黑棋长连的落点（规则层接口不动）。",
-        "// 战术保证（所有档位）：存在立即成五的落点必走（黑棋避开长连禁手）；",
+        "// 禁手：state.forbiddenEnabled 为 true 时，黑棋（stone 1）落子触发长连/双四/双三/四三禁手直接判负（白胜）；",
+        "//       AI 在根候选阶段用 GomokuRules.isForbiddenMove 过滤掉全部禁手落点（内部搜索保留长连近似判定）。",
+        "// 战术保证（所有档位）：存在立即成五的落点必走（黑棋避开禁手）；",
         "//       对手下一步能成五时必封堵（若自身能先成五则优先成五）。",
         "// 评估同时考虑己方进攻与对方防守；静态评估为全部 5 窗口模式分（己方 - 对方）。",
         "",
@@ -2075,6 +2076,7 @@
         "import { createPlaceMove } from '../model/GameMove';",
         "import type { GameConfig } from '../model/GameTypes';",
         "import type { GameRules } from '../rules/IGameRules';",
+        "import type { GomokuRules } from '../rules/gomoku/GomokuRules';",
         "import type { ResolvedAiOptions, RawDecision } from './AiTypes';",
         "import { shouldBlunder } from './AiTypes';",
         "",
@@ -2269,13 +2271,14 @@
         "  return best;",
         "}",
         "",
-        "/** 黑棋长连禁手落点：仅 forbiddenEnabled 且黑棋且连线 >= 6 */",
-        "function isForbiddenOverline(board: number[], size: number, node: number, stone: number,",
-        "  forbiddenEnabled: boolean): boolean {",
-        "  if (!forbiddenEnabled || stone !== GOMOKU_BLACK) {",
+        "/** 黑棋禁手落点（根候选过滤）：仅 forbiddenEnabled 且黑棋，覆盖长连/双四/双三/四三全部类型 */",
+        "function isForbiddenRoot(rules: GameRules<BaseGameState>, s: GomokuState, node: number,",
+        "  stone: number): boolean {",
+        "  if (stone !== GOMOKU_BLACK || s.forbiddenEnabled !== true) {",
         "    return false;",
         "  }",
-        "  return runLengthWith(board, size, node, stone) >= 6;",
+        "  const gomoku: GomokuRules = rules as GomokuRules;",
+        "  return gomoku.isForbiddenMove(s, node) !== 'none';",
         "}",
         "",
         "/** 中心权重（轻微，远离中心递减到 0） */",
@@ -2431,7 +2434,7 @@
         "    return 0;",
         "  }",
         "",
-        "  /** 节点候选：邻域内空位按启发分降序取前 limit 个（黑棋禁手点跳过） */",
+        "  /** 节点候选：邻域内空位按启发分降序取前 limit 个（黑棋长连近似禁手点跳过；根候选已用 isForbiddenMove 全量过滤） */",
         "  private topCandidates(board: number[], side: number, limit: number): GomokuCand[] {",
         "    const size: number = this.size;",
         "    const stone: number = side === 0 ? GOMOKU_BLACK : GOMOKU_WHITE;",
@@ -2440,7 +2443,8 @@
         "    const scored: GomokuCand[] = [];",
         "    for (let i: number = 0; i < pool.length; i++) {",
         "      const n: number = pool[i];",
-        "      if (isForbiddenOverline(board, size, n, stone, this.forbidden)) {",
+        "      if (this.forbidden && stone === GOMOKU_BLACK",
+        "        && runLengthWith(board, size, n, stone) >= 6) {",
         "        continue;",
         "      }",
         "      const cand: GomokuCand = { node: n, score: candidateScore(board, size, n, stone, oppStone) };",
@@ -2624,7 +2628,7 @@
         "    }",
         "  }",
         "",
-        "  // 2) 过滤黑棋长连禁手落点",
+        "  // 2) 过滤黑棋全部禁手落点（长连 / 双四 / 双三 / 四三，用规则层 isForbiddenMove 判定）",
         "  const allowedFlag: boolean[] = [];",
         "  for (let i: number = 0; i < board.length; i++) {",
         "    allowedFlag.push(false);",
@@ -2632,7 +2636,7 @@
         "  const allowed: number[] = [];",
         "  for (let i: number = 0; i < legalNodes.length; i++) {",
         "    const n: number = legalNodes[i];",
-        "    if (!isForbiddenOverline(board, size, n, stone, forbidden)) {",
+        "    if (!isForbiddenRoot(rules, s, n, stone)) {",
         "      allowedFlag[n] = true;",
         "      allowed.push(n);",
         "    }",
@@ -3407,8 +3411,8 @@
         "GOMOKU_WIN_MS",
         "EFFECT_MOVE_MS"
       ],
-      "note": "不引 @kit/@ohos，仅依赖 core 类型；五子棋沿 4 方向取最长同色连线（≥5，含长连）按一端到另一端排序；围棋/移动类提子经 move.captured + 棋盘 diff（排除起点与路径节点、目标格覆盖兜底）；入参 null/越界/长度不一致不抛；时间常量：移动 260、吃子 360、围棋提子 440、五子棋胜利 1560（420 光带 + 680 消散 + 460 余晕）。",
-      "linesCount": 271,
+      "note": "不引 @kit/@ohos，仅依赖 core 类型；五子棋沿 4 方向取最长同色连线（≥5，含长连）按一端到另一端排序，且仅当落子方=胜方时返回胜线（禁手判负不再绘制负方黑线）；围棋/移动类提子经 move.captured + 棋盘 diff（排除起点与路径节点、目标格覆盖兜底）；入参 null/越界/长度不一致不抛；时间常量：移动 260、吃子 360、围棋提子 440、五子棋胜利 1560（420 光带 + 680 消散 + 460 余晕）。",
+      "linesCount": 275,
       "symbols": [
         {
           "name": "CapturedPiece",
@@ -3706,7 +3710,8 @@
         "        }",
         "      }",
         "    }",
-        "    // 五子棋胜线：仅对局从进行中进入终局 + 合法胜方 + 落点有效",
+        "    // 五子棋胜线：仅对局从进行中进入终局 + 合法胜方 + 落点有效 + 落子方即胜方",
+        "    // （禁手判负时最后一手是负方黑棋，不高亮\"负方\"连线：winLine 置空，由提示层表达终局）",
         "    const winnerValid: boolean = nextWinner === 0 || nextWinner === 1;",
         "    if (gameType === GameType.GOMOKU && prevStatus === GameStatus.PLAYING",
         "      && nextStatus !== undefined && nextStatus !== null && nextStatus !== GameStatus.PLAYING",
@@ -3714,10 +3719,13 @@
         "      const size: number = Math.round(Math.sqrt(nextBoard.length));",
         "      if (size > 1 && size * size === nextBoard.length) {",
         "        const stone: number = nextBoard[to];",
-        "        const line: number[] = findWinLine(nextBoard, size, to, stone);",
-        "        if (line.length >= 5) {",
-        "          eff.winLine = line;",
-        "          eff.winSide = nextWinner === 0 ? 0 : 1;",
+        "        const stoneSide: number = stone === 1 ? 0 : (stone === 2 ? 1 : -1);",
+        "        if (stoneSide === nextWinner) {",
+        "          const line: number[] = findWinLine(nextBoard, size, to, stone);",
+        "          if (line.length >= 5) {",
+        "            eff.winLine = line;",
+        "            eff.winSide = nextWinner === 0 ? 0 : 1;",
+        "          }",
         "        }",
         "      }",
         "    }",
@@ -4098,8 +4106,8 @@
         "GoState",
         "CheckersState"
       ],
-      "note": "board 为长度 = topology.nodeCount 的一维数组，-1 表示空；GomokuState.forbiddenEnabled 随配置进入局面，保证 applyMove 纯函数性。",
-      "linesCount": 59,
+      "note": "board 为长度 = topology.nodeCount 的一维数组，-1 表示空；GomokuState.forbiddenEnabled 随配置进入局面，保证 applyMove 纯函数性。批次 1：GoState 增可选 deadNodes（死子标记）与 positionHashes（superko 局面哈希，pass 记 -1 对齐）；GomokuState 增可选 forbiddenType；CheckersState 增可选 endReason/blockedSide（无子可动判负）。",
+      "linesCount": 69,
       "symbols": [
         {
           "name": "BaseGameState",
@@ -4114,22 +4122,22 @@
         {
           "name": "XiangqiState",
           "kind": "interface",
-          "line": 28
+          "line": 30
         },
         {
           "name": "ChessState",
           "kind": "interface",
-          "line": 39
+          "line": 41
         },
         {
           "name": "GoState",
           "kind": "interface",
-          "line": 45
+          "line": 47
         },
         {
           "name": "CheckersState",
           "kind": "interface",
-          "line": 54
+          "line": 60
         }
       ],
       "imports": [
@@ -4182,6 +4190,8 @@
         "  stoneCount: number;",
         "  /** basic 长连禁手开关（随开局配置进入局面，保证 applyMove 纯函数性） */",
         "  forbiddenEnabled: boolean;",
+        "  /** 最后一手触发的黑棋禁手类型（'overline'/'double_four'/'double_three'/'four_three'，仅终局记录用） */",
+        "  forbiddenType?: string;",
         "}",
         "",
         "// ---- 以下棋种状态在 M3~M6 中使用，此处先占位定义 ----",
@@ -4210,6 +4220,10 @@
         "  capturedByWhite: number;",
         "  komi: number;",
         "  boardSize: number;",
+        "  /** 数子阶段标记的死子节点（双 pass 终局时由规则启发式预标或数子确认写入；数子时按已提处理） */",
+        "  deadNodes?: number[];",
+        "  /** 与 positionHistory 逐项对齐的局面哈希（落子步记录、pass 记 -1），供全局同形（superko）快速比对 */",
+        "  positionHashes?: number[];",
         "}",
         "",
         "export interface CheckersState extends BaseGameState {",
@@ -4217,6 +4231,10 @@
         "  targetCorners: number[];",
         "  playerCount: number;",
         "  finishedOrder: number[];",
+        "  /** 终局补充原因：'blocked' = 无子可动判负（仅 2 人局） */",
+        "  endReason?: string;",
+        "  /** endReason='blocked' 时无子可动的一方 */",
+        "  blockedSide?: number;",
         "}"
       ]
     },
@@ -4817,218 +4835,223 @@
         "JOIN_REJECT",
         "winStatusOf"
       ],
-      "note": "主机保留 stateStack 真正回滚并广播权威 stateJson；满员返回 -1 并发 JOIN_REJECT；认输/终局统一 winStatusOf 映射。",
-      "linesCount": 612,
+      "note": "主机保留 stateStack 真正回滚并广播权威 stateJson；满员返回 -1 并发 JOIN_REJECT；认输/终局统一 winStatusOf 映射。批次 1：新增 applyDeadStoneRemoval（围棋数子确认：主机在权威状态上移除死子并写入 GoState.deadNodes，随终局 pass 结算广播，不新增协议字段）。",
+      "linesCount": 655,
       "symbols": [
         {
           "name": "LanMatchEvents",
           "kind": "interface",
-          "line": 26
+          "line": 27
         },
         {
           "name": "MultiPlayerState",
           "kind": "interface",
-          "line": 38
+          "line": 39
         },
         {
           "name": "parsePayload",
           "kind": "function",
-          "line": 43
+          "line": 44
         },
         {
           "name": "parseStatePayload",
           "kind": "function",
-          "line": 56
+          "line": 57
         },
         {
           "name": "LanMatchHost",
           "kind": "class",
-          "line": 64
+          "line": 65
         },
         {
           "name": "localMove",
           "kind": "method",
-          "line": 96
+          "line": 97
         },
         {
           "name": "localUndo",
           "kind": "method",
-          "line": 108
+          "line": 109
+        },
+        {
+          "name": "applyDeadStoneRemoval",
+          "kind": "method",
+          "line": 118
         },
         {
           "name": "handleMessage",
           "kind": "method",
-          "line": 112
+          "line": 155
         },
         {
           "name": "allocateSeat",
           "kind": "method",
-          "line": 198
+          "line": 241
         },
         {
           "name": "sendTo",
           "kind": "method",
-          "line": 208
+          "line": 251
         },
         {
           "name": "broadcast",
-          "kind": "method",
-          "line": 213
-        },
-        {
-          "name": "rejectMove",
-          "kind": "method",
-          "line": 218
-        },
-        {
-          "name": "applyAndBroadcast",
-          "kind": "method",
-          "line": 224
-        },
-        {
-          "name": "handleUndoRequest",
           "kind": "method",
           "line": 256
         },
         {
+          "name": "rejectMove",
+          "kind": "method",
+          "line": 261
+        },
+        {
+          "name": "applyAndBroadcast",
+          "kind": "method",
+          "line": 267
+        },
+        {
+          "name": "handleUndoRequest",
+          "kind": "method",
+          "line": 299
+        },
+        {
           "name": "undoOneStep",
           "kind": "method",
-          "line": 273
+          "line": 316
         },
         {
           "name": "undoReject",
           "kind": "method",
-          "line": 286
+          "line": 329
         },
         {
           "name": "handleResign",
           "kind": "method",
-          "line": 291
+          "line": 334
         },
         {
           "name": "checkersWinnerAfterResign",
           "kind": "method",
-          "line": 315
+          "line": 358
         },
         {
           "name": "sendSync",
           "kind": "method",
-          "line": 328
+          "line": 371
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 336
+          "line": 379
         },
         {
           "name": "LanMatchClient",
           "kind": "class",
-          "line": 343
+          "line": 386
         },
         {
           "name": "constructor",
           "kind": "method",
-          "line": 356
+          "line": 399
         },
         {
           "name": "join",
           "kind": "method",
-          "line": 367
+          "line": 410
         },
         {
           "name": "sendMove",
           "kind": "method",
-          "line": 376
+          "line": 419
         },
         {
           "name": "isMyTurn",
           "kind": "method",
-          "line": 393
+          "line": 436
         },
         {
           "name": "requestUndo",
           "kind": "method",
-          "line": 400
+          "line": 443
         },
         {
           "name": "resign",
           "kind": "method",
-          "line": 408
+          "line": 451
         },
         {
           "name": "syncNeeded",
           "kind": "method",
-          "line": 417
+          "line": 460
         },
         {
           "name": "handleMessage",
           "kind": "method",
-          "line": 421
+          "line": 464
         },
         {
           "name": "setupRules",
           "kind": "method",
-          "line": 521
+          "line": 564
         },
         {
           "name": "applyStateJson",
           "kind": "method",
-          "line": 530
+          "line": 573
         },
         {
           "name": "getState",
           "kind": "method",
-          "line": 540
+          "line": 583
         },
         {
           "name": "getMySeat",
           "kind": "method",
-          "line": 544
+          "line": 587
         },
         {
           "name": "generateMoves",
           "kind": "method",
-          "line": 549
+          "line": 592
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 563
+          "line": 606
         },
         {
           "name": "MemoryTransport",
           "kind": "class",
-          "line": 570
+          "line": 613
         },
         {
           "name": "pair",
           "kind": "method",
-          "line": 576
+          "line": 619
         },
         {
           "name": "startHost",
           "kind": "method",
-          "line": 585
+          "line": 628
         },
         {
           "name": "join",
           "kind": "method",
-          "line": 589
+          "line": 632
         },
         {
           "name": "send",
           "kind": "method",
-          "line": 593
+          "line": 636
         },
         {
           "name": "broadcast",
           "kind": "method",
-          "line": 600
+          "line": 643
         },
         {
           "name": "close",
           "kind": "method",
-          "line": 608
+          "line": 651
         }
       ],
       "imports": [
@@ -5038,7 +5061,8 @@
         "core/net/LanProtocol.ets",
         "core/rules/IGameRules.ets",
         "core/rules/RuleRegistry.ets",
-        "core/rules/chess/ChessRules.ets"
+        "core/rules/chess/ChessRules.ets",
+        "core/rules/go/GoRules.ets"
       ],
       "usedBy": [
         "viewmodel/GameSessionVM.ets"
@@ -5060,7 +5084,8 @@
         "import { GameStatus, GameType, MoveFlag, winStatusOf } from '../model/GameTypes';",
         "import type { GameConfig, GameResult } from '../model/GameTypes';",
         "import { ChessRules } from '../rules/chess/ChessRules';",
-        "import type { BaseGameState } from '../model/GameState';",
+        "import { GoRules, GO_BLACK, GO_WHITE } from '../rules/go/GoRules';",
+        "import type { BaseGameState, GoState } from '../model/GameState';",
         "import type { GameMove } from '../model/GameMove';",
         "import { LanMessageType, LanProtocol } from './LanProtocol';",
         "import type {",
@@ -5153,6 +5178,48 @@
         "  /** 主机本地撤一步（回滚权威状态并清除终局标志） */",
         "  localUndo(): boolean {",
         "    return this.undoOneStep();",
+        "  }",
+        "",
+        "  /**",
+        "   * 围棋数子确认（主机）：在权威状态上按主机确认的死子标记移除死子并写入标记，",
+        "   * 随后的终局 pass 会按该标记数子并广播（客户端只收终局结果，不新增协议字段）。",
+        "   * 注意：客机先二手 pass 时由规则层启发式自动预标（见 GoRules.suggestDeadGroups）。",
+        "   */",
+        "  applyDeadStoneRemoval(nodes: number[]): void {",
+        "    if (this.finished || this.config.gameType !== GameType.GO) {",
+        "      return;",
+        "    }",
+        "    if (this.state.status !== GameStatus.PLAYING) {",
+        "      return;",
+        "    }",
+        "    const s: GoState = this.state as GoState;",
+        "    const board: number[] = s.board.slice();",
+        "    const marks: number[] = [];",
+        "    for (let i: number = 0; i < nodes.length; i++) {",
+        "      const n: number = nodes[i];",
+        "      if (n >= 0 && n < board.length && (board[n] === GO_BLACK || board[n] === GO_WHITE)) {",
+        "        board[n] = -1;",
+        "        marks.push(n);",
+        "      }",
+        "    }",
+        "    const next: GoState = {",
+        "      gameType: s.gameType,",
+        "      board: board,",
+        "      sideToMove: s.sideToMove,",
+        "      halfMoveClock: s.halfMoveClock,",
+        "      fullMoveNumber: s.fullMoveNumber,",
+        "      status: s.status,",
+        "      positionHistory: s.positionHistory.slice(),",
+        "      positionHashes: s.positionHashes !== undefined ? s.positionHashes.slice() : [],",
+        "      koPoint: s.koPoint,",
+        "      consecutivePasses: s.consecutivePasses,",
+        "      capturedByBlack: s.capturedByBlack,",
+        "      capturedByWhite: s.capturedByWhite,",
+        "      komi: s.komi,",
+        "      boardSize: s.boardSize,",
+        "      deadNodes: marks",
+        "    };",
+        "    this.state = next;",
         "  }",
         "",
         "  private handleMessage(fromSeat: number, msg: LanMessage): void {",
@@ -6828,8 +6895,8 @@
         "isPlayerFinished",
         "六人局"
       ],
-      "note": "棋子编码 side*16+1；连跳每个落点均为可选终点；finishedOrder[0] 0/1/2 映射黑/白/红胜，>=3 保留 DRAW 且 detail 写明获胜玩家与名次。",
-      "linesCount": 356,
+      "note": "棋子编码 side*16+1；连跳每个落点均为可选终点；finishedOrder[0] 0/1/2 映射黑/白/红胜，>=3 保留 DRAW 且 detail 写明获胜玩家与名次。批次 1：2 人局 applyMove 后下一方 generateAllMoves 为空 → 判其负（endReason=blocked/blockedSide，reason=blocked，detail「无子可动判负」）；多人局保持现状。",
+      "linesCount": 372,
       "symbols": [
         {
           "name": "CK_EMPTY",
@@ -6899,47 +6966,47 @@
         {
           "name": "statusOfOrder",
           "kind": "method",
-          "line": 251
+          "line": 258
         },
         {
           "name": "rankingDetail",
           "kind": "method",
-          "line": 265
+          "line": 272
         },
         {
           "name": "nextSide",
           "kind": "method",
-          "line": 277
+          "line": 284
         },
         {
           "name": "isPlayerFinished",
           "kind": "method",
-          "line": 282
+          "line": 289
         },
         {
           "name": "getStatus",
           "kind": "method",
-          "line": 297
+          "line": 304
         },
         {
           "name": "getResult",
           "kind": "method",
-          "line": 301
+          "line": 308
         },
         {
           "name": "toNotation",
           "kind": "method",
-          "line": 329
+          "line": 345
         },
         {
           "name": "getPositionKey",
           "kind": "method",
-          "line": 343
+          "line": 359
         },
         {
           "name": "positionKey",
           "kind": "method",
-          "line": 348
+          "line": 364
         }
       ],
       "imports": [
@@ -6970,7 +7037,7 @@
         "",
         "import type { BaseGameState, CheckersState } from '../../model/GameState';",
         "import type { GameMove } from '../../model/GameMove';",
-        "import { GameStatus, GameType, MoveFlag } from '../../model/GameTypes';",
+        "import { GameStatus, GameType, MoveFlag, winStatusOf } from '../../model/GameTypes';",
         "import type { GameConfig, GameResult, ValidationResult } from '../../model/GameTypes';",
         "import type { GameRules } from '../IGameRules';",
         "import type { IBoardTopology } from '../../topology/IBoardTopology';",
@@ -7200,6 +7267,13 @@
         "    }",
         "    if (next.finishedOrder.length > 0) {",
         "      next.status = CheckersRules.statusOfOrder(next.finishedOrder[0]);",
+        "      return next;",
+        "    }",
+        "    // 无子可动判负（通行跳棋约定；仅 2 人局启用，多人局名次规则另行处理、保持现状）",
+        "    if (s.playerCount === 2 && this.generateAllMoves(next).length === 0) {",
+        "      next.endReason = 'blocked';",
+        "      next.blockedSide = nextSide;",
+        "      next.status = winStatusOf(GameType.CHINESE_CHECKERS, mover);",
         "    }",
         "    return next;",
         "  }",
@@ -7259,6 +7333,15 @@
         "    const s: CheckersState = state as CheckersState;",
         "    if (s.status === GameStatus.PLAYING) {",
         "      return null;",
+        "    }",
+        "    // 无子可动判负（2 人局）：无子可动的一方负",
+        "    if (s.endReason === 'blocked' && s.blockedSide !== undefined) {",
+        "      const winner: number = 1 - s.blockedSide;",
+        "      const result2: GameResult = {",
+        "        status: s.status, winner: winner, reason: 'blocked',",
+        "        detail: `玩家${s.blockedSide + 1} 无子可动，判负`",
+        "      };",
+        "      return result2;",
         "    }",
         "    let winner: number = -1;",
         "    let detail: string = '';",
@@ -7326,8 +7409,8 @@
         "isSquareAttacked",
         "isInsufficientMaterial"
       ],
-      "note": "castlingRights 4 位权限；positionKey 含 side|rights|enPassantTarget 用于三次重复判定。",
-      "linesCount": 833,
+      "note": "castlingRights 4 位权限；positionKey 含 side|rights|enPassantTarget 用于三次重复判定（批次 1：ep 目标仅在该吃过路兵真实可行时计入 key，FIDE 9.2.3 口径，epCapturable 纯函数）。",
+      "linesCount": 861,
       "symbols": [
         {
           "name": "ChessPieceType",
@@ -7540,9 +7623,14 @@
           "line": 820
         },
         {
+          "name": "epCapturable",
+          "kind": "method",
+          "line": 829
+        },
+        {
           "name": "positionKey",
           "kind": "method",
-          "line": 825
+          "line": 851
         }
       ],
       "imports": [
@@ -8383,13 +8471,41 @@
         "    return this.positionKey(s.board, s.sideToMove, s.castlingRights, s.enPassantTarget);",
         "  }",
         "",
+        "  /**",
+        "   * 吃过路兵目标是否真实可行（FIDE 9.2.3 口径）：仅当行棋方有兵位于能立即吃过路兵的位置时，",
+        "   * ep 目标才计入局面 key（否则同一局面按同形计重复）。",
+        "   */",
+        "  private epCapturable(board: number[], ep: number, side: number): boolean {",
+        "    if (ep < 0 || ep >= board.length) {",
+        "      return false;",
+        "    }",
+        "    const row: number = ChessRules.rowOf(ep);",
+        "    const col: number = ChessRules.colOf(ep);",
+        "    // 行棋方兵位于 ep 目标格斜后方一格（白兵从下往上吃：row+1；黑兵从上往下吃：row-1）",
+        "    const pawnRow: number = side === CHESS_WHITE ? row + 1 : row - 1;",
+        "    const pawnCols: number[] = [col - 1, col + 1];",
+        "    for (let i: number = 0; i < pawnCols.length; i++) {",
+        "      const pn: number = ChessRules.toNode(pawnRow, pawnCols[i]);",
+        "      if (pn >= 0) {",
+        "        const p: number = board[pn];",
+        "        if (p !== CHESS_EMPTY && ChessRules.sideOf(p) === side",
+        "          && ChessRules.typeOf(p) === ChessPieceType.PAWN) {",
+        "          return true;",
+        "        }",
+        "      }",
+        "    }",
+        "    return false;",
+        "  }",
+        "",
         "  private positionKey(board: number[], side: number, rights: number, ep: number): string {",
         "    let key: string = '';",
         "    for (let i: number = 0; i < board.length; i++) {",
         "      const p: number = board[i];",
         "      key += p === CHESS_EMPTY ? '.' : String.fromCharCode(97 + p);",
         "    }",
-        "    return `${key}|${side}|${rights}|${ep}`;",
+        "    // ep 目标仅在该吃过路兵真实可行时入 key（FIDE 9.2.3：无实际吃子可能的同形按同一局面计）",
+        "    const epField: number = this.epCapturable(board, ep, side) ? ep : -1;",
+        "    return `${key}|${side}|${rights}|${epField}`;",
         "  }",
         "}"
       ]
@@ -8397,154 +8513,206 @@
     {
       "path": "core/rules/go/GoRules.ets",
       "layer": "规则引擎",
-      "role": "围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/pass 终局",
+      "role": "围棋规则（中国数子法）：9/13/19 路、气/提子/自杀禁着/简单打劫/全局同形禁着/pass 终局 + 死子数子",
       "tags": [
         "围棋",
         "GoRules",
         "group",
         "koPoint",
-        "consecutivePasses",
+        "superko",
         "computeScore",
-        "finishByScoring",
+        "computeScoreWithDead",
+        "suggestDeadGroups",
+        "groupAt",
         "贴目"
       ],
-      "note": "连续两次 pass 触发数子；列名跳过 I；默认贴目 3.75。",
-      "linesCount": 482,
+      "note": "连续两次 pass 触发数子（先按 state.deadNodes 或启发式 suggestDeadGroups 移除死子再数，中国规则数子法）；isLegal 内含 superko 全局同形检查（positionHashes 哈希粗筛 + positionHistory 前缀精确比对，pass 记 -1 哨兵对齐，空盘局面种子化）；computeScore(state) 旧签名兼容；computeScoreWithDead/withDeadMarks/groupAt/libertiesOf 为纯函数；列名跳过 I；默认贴目 3.75。",
+      "linesCount": 718,
       "symbols": [
         {
           "name": "GO_EMPTY",
           "kind": "const",
-          "line": 23
+          "line": 24
         },
         {
           "name": "GO_BLACK",
           "kind": "const",
-          "line": 24
+          "line": 25
         },
         {
           "name": "GO_WHITE",
           "kind": "const",
-          "line": 25
+          "line": 26
         },
         {
           "name": "GroupInfo",
           "kind": "interface",
-          "line": 27
+          "line": 28
         },
         {
           "name": "GoRules",
           "kind": "class",
-          "line": 32
+          "line": 33
         },
         {
           "name": "stoneOf",
           "kind": "method",
-          "line": 38
+          "line": 39
         },
         {
           "name": "sideOf",
           "kind": "method",
-          "line": 42
+          "line": 43
+        },
+        {
+          "name": "neighborsOf",
+          "kind": "method",
+          "line": 48
+        },
+        {
+          "name": "positionHashOf",
+          "kind": "method",
+          "line": 68
         },
         {
           "name": "validateConfig",
           "kind": "method",
-          "line": 46
+          "line": 77
         },
         {
           "name": "createTopology",
           "kind": "method",
-          "line": 56
+          "line": 87
         },
         {
           "name": "createInitialState",
           "kind": "method",
-          "line": 60
+          "line": 91
         },
         {
           "name": "sizeOf",
           "kind": "method",
-          "line": 86
+          "line": 118
         },
         {
           "name": "neighbors",
           "kind": "method",
-          "line": 90
+          "line": 122
         },
         {
           "name": "group",
           "kind": "method",
-          "line": 111
+          "line": 143
         },
         {
           "name": "generateMoves",
           "kind": "method",
-          "line": 144
+          "line": 176
         },
         {
           "name": "generateAllMoves",
           "kind": "method",
-          "line": 148
+          "line": 180
         },
         {
           "name": "getPieceSide",
           "kind": "method",
-          "line": 173
+          "line": 205
         },
         {
           "name": "isLegal",
           "kind": "method",
-          "line": 185
+          "line": 217
+        },
+        {
+          "name": "isSuperkoLegal",
+          "kind": "method",
+          "line": 280
         },
         {
           "name": "applyMove",
           "kind": "method",
-          "line": 244
+          "line": 296
         },
         {
           "name": "scoreOf",
           "kind": "method",
-          "line": 348
+          "line": 413
         },
         {
           "name": "statusOfScores",
           "kind": "method",
-          "line": 404
+          "line": 481
         },
         {
           "name": "computeScore",
           "kind": "method",
-          "line": 415
+          "line": 492
+        },
+        {
+          "name": "computeScoreWithDead",
+          "kind": "method",
+          "line": 497
+        },
+        {
+          "name": "withDeadMarks",
+          "kind": "method",
+          "line": 511
+        },
+        {
+          "name": "boardSizeOf",
+          "kind": "method",
+          "line": 526
+        },
+        {
+          "name": "groupAt",
+          "kind": "method",
+          "line": 535
+        },
+        {
+          "name": "libertiesOf",
+          "kind": "method",
+          "line": 564
+        },
+        {
+          "name": "suggestDeadGroups",
+          "kind": "method",
+          "line": 587
         },
         {
           "name": "getStatus",
           "kind": "method",
-          "line": 421
+          "line": 645
         },
         {
           "name": "getResult",
           "kind": "method",
-          "line": 425
+          "line": 649
         },
         {
           "name": "columnLetter",
           "kind": "method",
-          "line": 452
+          "line": 678
         },
         {
           "name": "toNotation",
           "kind": "method",
-          "line": 458
+          "line": 684
         },
         {
           "name": "getPositionKey",
           "kind": "method",
-          "line": 469
+          "line": 695
         },
         {
           "name": "positionKeyOf",
           "kind": "method",
-          "line": 474
+          "line": 700
+        },
+        {
+          "name": "boardSideKeyOf",
+          "kind": "method",
+          "line": 710
         }
       ],
       "imports": [
@@ -8557,7 +8725,9 @@
       ],
       "usedBy": [
         "core/ai/GoAi.ets",
-        "core/rules/RuleRegistry.ets"
+        "core/net/LanMatch.ets",
+        "core/rules/RuleRegistry.ets",
+        "viewmodel/GameSessionVM.ets"
       ],
       "lines": [
         "// [API 23+] 围棋规则引擎（中国规则 · 数子法）",
@@ -8569,9 +8739,10 @@
         "// 已实现规则：",
         "//   - 落子、气、提子（单子与整块）",
         "//   - 禁入点（自杀禁着，提子时除外）",
-        "//   - 打劫（简单劫：koPoint 禁着）",
-        "//   - pass（连续两次 pass 终局）",
+        "//   - 打劫（简单劫：koPoint 禁着）+ 全局同形禁着（superko，中国规则 2002 禁止全局同形）",
+        "//   - pass（连续两次 pass 终局；终局时若无手工死子标记则按启发式预标死子后再数子）",
         "//   - 终局数子法：黑 = 黑子 + 黑空；白 = 白子 + 白空 + 贴目（默认 3¾ 子）",
+        "//     数子前先移除死子（state.deadNodes 标记或启发式预标，详见 computeScoreWithDead）",
         "//   - 记谱（列 A~T 跳过 I，行 1~19）",
         "",
         "import type { BaseGameState, GoState } from '../../model/GameState';",
@@ -8605,6 +8776,36 @@
         "    return stone === GO_BLACK ? 0 : 1;",
         "  }",
         "",
+        "  /** 四邻节点（纯函数；越界由行列范围保证） */",
+        "  static neighborsOf(node: number, size: number): number[] {",
+        "    const row: number = Math.floor(node / size);",
+        "    const col: number = node % size;",
+        "    const result: number[] = [];",
+        "    if (row > 0) {",
+        "      result.push(node - size);",
+        "    }",
+        "    if (row < size - 1) {",
+        "      result.push(node + size);",
+        "    }",
+        "    if (col > 0) {",
+        "      result.push(node - 1);",
+        "    }",
+        "    if (col < size - 1) {",
+        "      result.push(node + 1);",
+        "    }",
+        "    return result;",
+        "  }",
+        "",
+        "  /** 局面 32 位哈希（盘面 + 行棋方；superko 粗筛用，命中后仍会做盘面前缀精确比对） */",
+        "  static positionHashOf(board: number[], side: number): number {",
+        "    let h: number = 2166136261;",
+        "    for (let i: number = 0; i < board.length; i++) {",
+        "      h = Math.imul(h ^ (board[i] + 1), 16777619);",
+        "    }",
+        "    h = Math.imul(h ^ (side + 1), 2166136261);",
+        "    return h >>> 0;",
+        "  }",
+        "",
         "  validateConfig(config: GameConfig): ValidationResult {",
         "    const size: number = config.boardSize;",
         "    if (size !== 9 && size !== 13 && size !== 19) {",
@@ -8632,7 +8833,8 @@
         "      halfMoveClock: 0,",
         "      fullMoveNumber: 1,",
         "      status: GameStatus.PLAYING,",
-        "      positionHistory: [],",
+        "      positionHistory: [this.positionKeyOf(board, config.firstPlayer, -1)],",
+        "      positionHashes: [GoRules.positionHashOf(board, config.firstPlayer)],",
         "      koPoint: -1,",
         "      consecutivePasses: 0,",
         "      capturedByBlack: 0,",
@@ -8798,6 +9000,26 @@
         "        return false;",
         "      }",
         "    }",
+        "    // 全局同形禁着（superko，中国规则 2002）：落子后不得复现任一历史局面（按盘面 + 行棋方比较，",
+        "    // koPoint 是盘面的派生信息不参与比较；pass 不产生新局面）。先用 32 位哈希粗筛再精确比对前缀。",
+        "    if (!this.isSuperkoLegal(s, next)) {",
+        "      return false;",
+        "    }",
+        "    return true;",
+        "  }",
+        "",
+        "  /** 落子后的局面（盘面 + 行棋方）是否未与历史局面同形（纯函数；入参 next 为模拟盘面） */",
+        "  private isSuperkoLegal(s: GoState, nextBoard: number[]): boolean {",
+        "    const nextSide: number = 1 - s.sideToMove;",
+        "    const sameKey: string = this.boardSideKeyOf(nextBoard, nextSide);",
+        "    const sameHash: number = GoRules.positionHashOf(nextBoard, nextSide);",
+        "    const hashes: number[] = s.positionHashes !== undefined ? s.positionHashes : [];",
+        "    const history: string[] = s.positionHistory;",
+        "    for (let i: number = 0; i < hashes.length && i < history.length; i++) {",
+        "      if (hashes[i] === sameHash && history[i].indexOf(sameKey) === 0) {",
+        "        return false; // history[i] 形如 `${盘面}|${行棋方}|${劫点}`，前缀命中即全局同形",
+        "      }",
+        "    }",
         "    return true;",
         "  }",
         "",
@@ -8816,6 +9038,8 @@
         "      const passes: number = s.consecutivePasses + 1;",
         "      const history: string[] = s.positionHistory.slice();",
         "      history.push(`pass|${nextSide}`);",
+        "      const hashes: number[] = s.positionHashes !== undefined ? s.positionHashes.slice() : [];",
+        "      hashes.push(-1); // pass 不产生新局面，哨兵值与 history 保持对齐",
         "      const next: GoState = {",
         "        gameType: GameType.GO,",
         "        board: s.board.slice(),",
@@ -8824,14 +9048,20 @@
         "        fullMoveNumber: s.fullMoveNumber + 1,",
         "        status: GameStatus.PLAYING,",
         "        positionHistory: history,",
+        "        positionHashes: hashes,",
         "        koPoint: -1,",
         "        consecutivePasses: passes,",
         "        capturedByBlack: s.capturedByBlack,",
         "        capturedByWhite: s.capturedByWhite,",
         "        komi: s.komi,",
-        "        boardSize: s.boardSize",
+        "        boardSize: s.boardSize,",
+        "        deadNodes: s.deadNodes !== undefined ? s.deadNodes.slice() : undefined",
         "      };",
         "      if (passes >= 2) {",
+        "        // 终局数子：优先使用已有死子标记（数子确认流程写入）；否则启发式预标（保守，宁漏勿误）",
+        "        if (next.deadNodes === undefined) {",
+        "          next.deadNodes = GoRules.suggestDeadGroups(next);",
+        "        }",
         "        const scores: number[] = this.scoreOf(next);",
         "        next.status = this.statusOfScores(scores[0], scores[1]);",
         "      }",
@@ -8882,6 +9112,8 @@
         "    const key: string = this.positionKeyOf(nextBoard, nextSide, koPoint);",
         "    const history: string[] = s.positionHistory.slice();",
         "    history.push(key);",
+        "    const hashes: number[] = s.positionHashes !== undefined ? s.positionHashes.slice() : [];",
+        "    hashes.push(GoRules.positionHashOf(nextBoard, nextSide));",
         "",
         "    const capturedByBlack: number = mover === 0 ? s.capturedByBlack + captured : s.capturedByBlack;",
         "    const capturedByWhite: number = mover === 1 ? s.capturedByWhite + captured : s.capturedByWhite;",
@@ -8894,38 +9126,53 @@
         "      fullMoveNumber: s.fullMoveNumber + 1,",
         "      status: GameStatus.PLAYING,",
         "      positionHistory: history,",
+        "      positionHashes: hashes,",
         "      koPoint: koPoint,",
         "      consecutivePasses: 0,",
         "      capturedByBlack: capturedByBlack,",
         "      capturedByWhite: capturedByWhite,",
         "      komi: s.komi,",
-        "      boardSize: s.boardSize",
+        "      boardSize: s.boardSize,",
+        "      deadNodes: s.deadNodes !== undefined ? s.deadNodes.slice() : undefined",
         "    };",
         "    return next;",
         "  }",
         "",
         "  // ================= 数子终局 =================",
         "",
-        "  /** 中国规则数子（纯函数）：黑 = 黑子 + 黑空；白 = 白子 + 白空 + 贴目；返回 [黑, 白] */",
+        "  /** 中国规则数子（纯函数）：黑 = 黑子 + 黑空；白 = 白子 + 白空 + 贴目；返回 [黑, 白]",
+        "   *  若 state.deadNodes 非空：死子按已提处理（先从盘面移除再数子，中国规则·数子法终局口径） */",
         "  private scoreOf(state: GoState): number[] {",
+        "    const dead: number[] = state.deadNodes !== undefined && state.deadNodes.length > 0",
+        "      ? state.deadNodes : [];",
+        "    let board: number[] = state.board;",
+        "    if (dead.length > 0) {",
+        "      board = state.board.slice();",
+        "      for (let i: number = 0; i < dead.length; i++) {",
+        "        const n: number = dead[i];",
+        "        if (n >= 0 && n < board.length) {",
+        "          board[n] = GO_EMPTY;",
+        "        }",
+        "      }",
+        "    }",
         "    let blackStones: number = 0;",
         "    let whiteStones: number = 0;",
-        "    for (let i: number = 0; i < state.board.length; i++) {",
-        "      if (state.board[i] === GO_BLACK) {",
+        "    for (let i: number = 0; i < board.length; i++) {",
+        "      if (board[i] === GO_BLACK) {",
         "        blackStones++;",
-        "      } else if (state.board[i] === GO_WHITE) {",
+        "      } else if (board[i] === GO_WHITE) {",
         "        whiteStones++;",
         "      }",
         "    }",
         "    // 空区域归属",
         "    const visited: boolean[] = [];",
-        "    for (let i: number = 0; i < state.board.length; i++) {",
+        "    for (let i: number = 0; i < board.length; i++) {",
         "      visited.push(false);",
         "    }",
         "    let blackTerritory: number = 0;",
         "    let whiteTerritory: number = 0;",
-        "    for (let node: number = 0; node < state.board.length; node++) {",
-        "      if (state.board[node] !== GO_EMPTY || visited[node]) {",
+        "    for (let node: number = 0; node < board.length; node++) {",
+        "      if (board[node] !== GO_EMPTY || visited[node]) {",
         "        continue;",
         "      }",
         "      // flood fill 空区域",
@@ -8940,7 +9187,7 @@
         "        const nbs: number[] = this.neighbors(state, cur);",
         "        for (let i: number = 0; i < nbs.length; i++) {",
         "          const nb: number = nbs[i];",
-        "          const v: number = state.board[nb];",
+        "          const v: number = board[nb];",
         "          if (v === GO_BLACK) {",
         "            touchesBlack = true;",
         "          } else if (v === GO_WHITE) {",
@@ -8973,9 +9220,156 @@
         "    return GameStatus.DRAW;",
         "  }",
         "",
-        "  /** 对外：计算当前局面数子结果（纯函数，不改变状态或规则实例） */",
+        "  /** 对外：计算当前局面数子结果（纯函数，不改变状态或规则实例；兼容旧签名，不计死子清理） */",
         "  computeScore(state: BaseGameState): number[] {",
         "    return this.scoreOf(state as GoState);",
+        "  }",
+        "",
+        "  /** 对外：按指定死子标记数子（纯函数）：先把 deadNodes 指定的整组死子从盘面移除再按中国数子法计分 */",
+        "  computeScoreWithDead(state: BaseGameState, deadNodes: number[]): number[] {",
+        "    const s: GoState = state as GoState;",
+        "    const marked: GoState = {",
+        "      gameType: s.gameType, board: s.board, sideToMove: s.sideToMove,",
+        "      halfMoveClock: s.halfMoveClock, fullMoveNumber: s.fullMoveNumber,",
+        "      status: s.status, positionHistory: s.positionHistory,",
+        "      koPoint: s.koPoint, consecutivePasses: s.consecutivePasses,",
+        "      capturedByBlack: s.capturedByBlack, capturedByWhite: s.capturedByWhite,",
+        "      komi: s.komi, boardSize: s.boardSize, deadNodes: deadNodes",
+        "    };",
+        "    return this.scoreOf(marked);",
+        "  }",
+        "",
+        "  /** 返回克隆的 GoState 并写入死子标记（纯函数；供数子确认流程把标记带入终局数子） */",
+        "  static withDeadMarks(state: GoState, deadNodes: number[]): GoState {",
+        "    const next: GoState = {",
+        "      gameType: state.gameType, board: state.board.slice(), sideToMove: state.sideToMove,",
+        "      halfMoveClock: state.halfMoveClock, fullMoveNumber: state.fullMoveNumber,",
+        "      status: state.status, positionHistory: state.positionHistory.slice(),",
+        "      koPoint: state.koPoint, consecutivePasses: state.consecutivePasses,",
+        "      capturedByBlack: state.capturedByBlack, capturedByWhite: state.capturedByWhite,",
+        "      komi: state.komi, boardSize: state.boardSize,",
+        "      deadNodes: deadNodes.slice(),",
+        "      positionHashes: state.positionHashes !== undefined ? state.positionHashes.slice() : []",
+        "    };",
+        "    return next;",
+        "  }",
+        "",
+        "  /** 棋盘尺寸（纯函数） */",
+        "  static boardSizeOf(board: number[], state: GoState): number {",
+        "    if (state.boardSize > 0) {",
+        "      return state.boardSize;",
+        "    }",
+        "    const guess: number = Math.round(Math.sqrt(board.length));",
+        "    return guess > 0 ? guess : Math.floor(Math.sqrt(board.length));",
+        "  }",
+        "",
+        "  /** 取某点所在同色连通块（纯函数，用四邻 adjacency；不区分死活） */",
+        "  static groupAt(board: number[], state: GoState, node: number): number[] {",
+        "    const size: number = GoRules.boardSizeOf(board, state);",
+        "    const stone: number = board[node];",
+        "    const result: number[] = [];",
+        "    if (stone !== GO_BLACK && stone !== GO_WHITE) {",
+        "      return result;",
+        "    }",
+        "    const visited: boolean[] = [];",
+        "    for (let i: number = 0; i < board.length; i++) {",
+        "      visited.push(false);",
+        "    }",
+        "    const stack: number[] = [node];",
+        "    visited[node] = true;",
+        "    while (stack.length > 0) {",
+        "      const cur: number = stack.pop() as number;",
+        "      result.push(cur);",
+        "      const nbs: number[] = GoRules.neighborsOf(cur, size);",
+        "      for (let i: number = 0; i < nbs.length; i++) {",
+        "        const nb: number = nbs[i];",
+        "        if (!visited[nb] && board[nb] === stone) {",
+        "          visited[nb] = true;",
+        "          stack.push(nb);",
+        "        }",
+        "      }",
+        "    }",
+        "    return result;",
+        "  }",
+        "",
+        "  /** 某棋块的全部气（空邻点去重，纯函数） */",
+        "  static libertiesOf(board: number[], state: GoState, nodes: number[]): number[] {",
+        "    const size: number = GoRules.boardSizeOf(board, state);",
+        "    const libs: number[] = [];",
+        "    for (let i: number = 0; i < nodes.length; i++) {",
+        "      const nbs: number[] = GoRules.neighborsOf(nodes[i], size);",
+        "      for (let k: number = 0; k < nbs.length; k++) {",
+        "        const nb: number = nbs[k];",
+        "        if (board[nb] === GO_EMPTY && !libs.includes(nb)) {",
+        "          libs.push(nb);",
+        "        }",
+        "      }",
+        "    }",
+        "    return libs;",
+        "  }",
+        "",
+        "  /**",
+        "   * 启发式预标死子（纯函数，保守口径：宁可漏标不可误标，供人机/本地数子确认与联机 v1 自动标记）：",
+        "   *   - 连通块气数 === 1 的块；或",
+        "   *   - 块大小 <= 2 且气数 <= 2 且每个气点均被对方/块自身紧围（无外逃空间）；或",
+        "   *   - 块大小 <= 6 且气数 === 0（仅人工构造/特殊局面可能出现的无气小块，按死子处理）。",
+        "   * 气数为 0 的大块（如满盘测试局面）无法判断，一律不标。仅作预标：人机/本地模式可在数子确认阶段",
+        "   * 手动整组调整（见 GameSessionVM.toggleDeadGroup）。",
+        "   */",
+        "  static suggestDeadGroups(state: GoState): number[] {",
+        "    const board: number[] = state.board;",
+        "    const size: number = GoRules.boardSizeOf(board, state);",
+        "    const dead: number[] = [];",
+        "    const visited: boolean[] = [];",
+        "    for (let i: number = 0; i < board.length; i++) {",
+        "      visited.push(false);",
+        "    }",
+        "    for (let node: number = 0; node < board.length; node++) {",
+        "      if (board[node] !== GO_BLACK && board[node] !== GO_WHITE) {",
+        "        continue;",
+        "      }",
+        "      if (visited[node]) {",
+        "        continue;",
+        "      }",
+        "      const nodes: number[] = GoRules.groupAt(board, state, node);",
+        "      for (let k: number = 0; k < nodes.length; k++) {",
+        "        visited[nodes[k]] = true;",
+        "      }",
+        "      const libs: number[] = GoRules.libertiesOf(board, state, nodes);",
+        "      let isDead: boolean = libs.length === 1;",
+        "      if (!isDead && libs.length === 0 && nodes.length <= 6) {",
+        "        isDead = true; // 无气小块（人工构造局面）按死子处理；大块不标（满盘等无法判断）",
+        "      }",
+        "      if (!isDead && libs.length === 2 && nodes.length <= 2",
+        "        && GoRules.libertiesAreEnclosed(board, size, libs, nodes)) {",
+        "        isDead = true;",
+        "      }",
+        "      if (isDead) {",
+        "        for (let k: number = 0; k < nodes.length; k++) {",
+        "          dead.push(nodes[k]);",
+        "        }",
+        "      }",
+        "    }",
+        "    return dead;",
+        "  }",
+        "",
+        "  /** 气点是否被紧围：气的四邻只能是该块棋子、对方棋子、边界或同块的其他气（无外逃空间） */",
+        "  private static libertiesAreEnclosed(board: number[], size: number, libs: number[],",
+        "    nodes: number[]): boolean {",
+        "    for (let i: number = 0; i < libs.length; i++) {",
+        "      const nbs: number[] = GoRules.neighborsOf(libs[i], size);",
+        "      for (let k: number = 0; k < nbs.length; k++) {",
+        "        const nb: number = nbs[k];",
+        "        const v: number = board[nb];",
+        "        if (v === GO_EMPTY && !libs.includes(nb)) {",
+        "          return false; // 气点连通到更大的空间 → 未被紧围",
+        "        }",
+        "        if (v !== GO_EMPTY && v !== board[nodes[0]] && !nodes.includes(nb)) {",
+        "          return false; // 气点紧邻同色友军 → 存在连回空间，保守不标",
+        "        }",
+        "      }",
+        "    }",
+        "    return true;",
         "  }",
         "",
         "  // ================= 状态与结果 =================",
@@ -8998,10 +9392,12 @@
         "    } else if (s.status === GameStatus.WHITE_WIN) {",
         "      winner = 1;",
         "    }",
+        "    const deadCount: number = s.deadNodes !== undefined ? s.deadNodes.length : 0;",
+        "    const deadNote: string = deadCount > 0 ? `，含移除死子 ${deadCount} 枚` : '';",
         "    const diff: number = Math.abs(black - white);",
         "    const detail: string = winner < 0",
-        "      ? `和棋（黑 ${black} : 白 ${white}）`",
-        "      : `${winner === 0 ? '黑' : '白'}胜 ${diff.toFixed(2)} 子（黑 ${black} : 白 ${white}，贴 ${s.komi}）`;",
+        "      ? `和棋（黑 ${black} : 白 ${white}${deadNote}）`",
+        "      : `${winner === 0 ? '黑' : '白'}胜 ${diff.toFixed(2)} 子（黑 ${black} : 白 ${white}，贴 ${s.komi}${deadNote}）`;",
         "    const result: GameResult = {",
         "      status: s.status, winner: winner,",
         "      reason: 'scoring', detail: detail",
@@ -9041,22 +9437,34 @@
         "    }",
         "    return `${key}|${side}|${ko}`;",
         "  }",
+        "",
+        "  /** superko 比较键：盘面 + 行棋方（劫点是盘面的派生信息，不参与全局同形比较） */",
+        "  private boardSideKeyOf(board: number[], side: number): string {",
+        "    let key: string = '';",
+        "    for (let i: number = 0; i < board.length; i++) {",
+        "      const v: number = board[i];",
+        "      key += v === GO_EMPTY ? '.' : (v === GO_BLACK ? 'b' : 'w');",
+        "    }",
+        "    return `${key}|${side}`;",
+        "  }",
         "}"
       ]
     },
     {
       "path": "core/rules/gomoku/GomokuRules.ets",
       "layer": "规则引擎",
-      "role": "五子棋规则：9~19 路、连五判胜、黑棋长连 basic 禁手",
+      "role": "五子棋规则：9~19 路、连五判胜、黑棋禁手（长连/三三/四四/四三，近似实现）",
       "tags": [
         "五子棋",
         "GomokuRules",
         "maxRunLength",
         "禁手",
-        "forbiddenEnabled"
+        "isForbiddenMove",
+        "forbiddenEnabled",
+        "forbiddenType"
       ],
-      "note": "已移除 forbiddenEnabledStatic；createInitialState 从 config.forbiddenEnabled 初始化 state.forbiddenEnabled，applyMove/isOverlineForbidden 只读 state。",
-      "linesCount": 205,
+      "note": "已移除 forbiddenEnabledStatic；createInitialState 从 config.forbiddenEnabled 初始化 state.forbiddenEnabled，applyMove 只读 state。批次 1：isForbiddenMove 纯函数（长连≥6；四=一手成五点；活三=一手成活四的近似口径；双四/双三/四三组合），命中任一禁手判黑负白胜，state.forbiddenType 记录类型供 detail；假活三保守漏判。",
+      "linesCount": 372,
       "symbols": [
         {
           "name": "GomokuRules",
@@ -9106,37 +9514,52 @@
         {
           "name": "getStatus",
           "kind": "method",
-          "line": 132
+          "line": 140
         },
         {
           "name": "getResult",
           "kind": "method",
-          "line": 136
+          "line": 144
         },
         {
           "name": "toNotation",
           "kind": "method",
-          "line": 154
+          "line": 165
         },
         {
           "name": "getPositionKey",
           "kind": "method",
-          "line": 161
+          "line": 172
         },
         {
           "name": "stoneOf",
           "kind": "method",
-          "line": 166
+          "line": 177
         },
         {
-          "name": "isOverlineForbidden",
+          "name": "isForbiddenMove",
           "kind": "method",
-          "line": 171
+          "line": 190
+        },
+        {
+          "name": "forbiddenTypeName",
+          "kind": "method",
+          "line": 247
+        },
+        {
+          "name": "lineHasFivePoint",
+          "kind": "method",
+          "line": 291
+        },
+        {
+          "name": "lineHasOpenFourPoint",
+          "kind": "method",
+          "line": 320
         },
         {
           "name": "maxRunLength",
           "kind": "method",
-          "line": 176
+          "line": 343
         }
       ],
       "imports": [
@@ -9148,14 +9571,15 @@
         "core/topology/RectTopology.ets"
       ],
       "usedBy": [
+        "core/ai/GomokuAi.ets",
         "core/rules/RuleRegistry.ets",
         "view/board/BoardView.ets"
       ],
       "lines": [
-        "// [API 23+] 五子棋规则：完整对局 + 胜负判定 + 可选长连禁手（basic 级）",
+        "// [API 23+] 五子棋规则：完整对局 + 胜负判定 + 可选黑棋禁手（连珠口径的近似实现）",
         "// 位置：entry/src/main/ets/core/rules/gomoku/GomokuRules.ets",
-        "// 禁手分级：off = 无禁手（>=5 连即胜）；basic = 黑棋长连(>=6)判负。",
-        "// 三三/四四禁手与假禁手递归判定留待 Phase 2。",
+        "// 禁手分级：off = 无禁手（>=5 连即胜）；basic = 黑棋禁手（长连 / 三三 / 四四 / 四三）判负。",
+        "//   禁手为近似实现：活三按「存在一手可成活四」的保守判定，不递归展开后续变化（README 已注明）。",
         "",
         "import type { BaseGameState, GomokuState } from '../../model/GameState';",
         "import { createPlaceMove } from '../../model/GameMove';",
@@ -9252,6 +9676,10 @@
         "      throw new Error(`非法走法: ${move.to}`);",
         "    }",
         "    const stone: number = this.stoneOf(state.sideToMove);",
+        "    const isBlack: boolean = stone === GomokuRules.BLACK;",
+        "    // 黑棋禁手（仅 forbiddenEnabled 时生效）：长连 / 双四 / 双三 / 四三，按连珠规则判黑负（白胜）",
+        "    const forbiddenType: string = isBlack && state.forbiddenEnabled",
+        "      ? this.isForbiddenMove(state, move.to) : 'none';",
         "    const next: GomokuState = {",
         "      gameType: state.gameType,",
         "      board: state.board.slice(),",
@@ -9268,15 +9696,19 @@
         "    next.positionHistory.push(this.getPositionKey(next));",
         "",
         "    const runLen: number = this.maxRunLength(next.board, move.to, stone);",
-        "    const isBlack: boolean = stone === GomokuRules.BLACK;",
         "",
         "    if (runLen >= 5) {",
-        "      if (isBlack && this.isOverlineForbidden(state, runLen)) {",
-        "        // basic 禁手：黑棋长连(>=6)判负，白胜",
+        "      if (isBlack && forbiddenType !== 'none') {",
+        "        // 黑棋禁手判负（含长连 overline），白胜",
         "        next.status = GameStatus.WHITE_WIN;",
+        "        next.forbiddenType = forbiddenType;",
         "      } else {",
         "        next.status = isBlack ? GameStatus.BLACK_WIN : GameStatus.WHITE_WIN;",
         "      }",
+        "    } else if (forbiddenType !== 'none' && isBlack) {",
+        "      // 未成五但触发的禁手（双三 / 双四 / 四三）：黑负白胜",
+        "      next.status = GameStatus.WHITE_WIN;",
+        "      next.forbiddenType = forbiddenType;",
         "    } else if (next.stoneCount >= next.board.length) {",
         "      next.status = GameStatus.DRAW;",
         "    }",
@@ -9293,6 +9725,9 @@
         "    }",
         "    const winner: number = state.status === GameStatus.BLACK_WIN ? 0",
         "      : (state.status === GameStatus.WHITE_WIN ? 1 : -1);",
+        "    const forbiddenDetail: string = state.forbiddenType !== undefined",
+        "      ? `黑棋禁手（${GomokuRules.forbiddenTypeName(state.forbiddenType)}），白方获胜`",
+        "      : '黑棋禁手，白方获胜';",
         "    const result: GameResult = {",
         "      status: state.status,",
         "      winner: winner,",
@@ -9300,7 +9735,7 @@
         "      detail: state.status === GameStatus.DRAW ? '棋盘已满，和棋'",
         "        : (state.status === GameStatus.WHITE_WIN && state.lastMoveNode >= 0",
         "          && state.board[state.lastMoveNode] === GomokuRules.BLACK",
-        "          ? '黑棋长连禁手，白方获胜' : '连成五子')",
+        "          ? forbiddenDetail : '连成五子')",
         "    };",
         "    return result;",
         "  }",
@@ -9321,9 +9756,165 @@
         "    return side === 0 ? GomokuRules.BLACK : GomokuRules.WHITE;",
         "  }",
         "",
-        "  /** 是否启用 basic 长连禁手：只读 state.forbiddenEnabled，保持 applyMove 纯函数性 */",
-        "  private isOverlineForbidden(state: GomokuState, runLen: number): boolean {",
-        "    return runLen >= 6 && state.forbiddenEnabled;",
+        "  /**",
+        "   * 黑棋禁手判定（纯函数，近似实现；仅 forbiddenEnabled=true 时对黑方生效）：",
+        "   *   - overline 长连：落子形成 >= 6 连；",
+        "   *   - double_four 双四：本手同时形成 >= 2 个「四」（四 = 该方向上存在一手成五点，含冲四与活四）；",
+        "   *   - double_three 双三：本手同时形成 >= 2 个「活三」（活三 = 存在一手可成活四 0 1111 0 的三，近似口径）；",
+        "   *   - four_three 四三：本手同时形成 >= 1 个四且 >= 1 个活三。",
+        "   * 只检查本手新形成的 4 个方向线，不递归展开后续变化；假活三等复杂场景保守漏判（宁漏勿误）。",
+        "   * 返回 'none' | 'overline' | 'double_four' | 'double_three' | 'four_three'。",
+        "   */",
+        "  isForbiddenMove(state: GomokuState, node: number): string {",
+        "    if (!state.forbiddenEnabled || state.sideToMove !== 0) {",
+        "      return 'none';",
+        "    }",
+        "    if (node < 0 || node >= state.board.length || state.board[node] !== GomokuRules.EMPTY) {",
+        "      return 'none';",
+        "    }",
+        "    const size: number = Math.round(Math.sqrt(state.board.length));",
+        "    if (size < 5 || size * size !== state.board.length) {",
+        "      return 'none';",
+        "    }",
+        "    const nextBoard: number[] = state.board.slice();",
+        "    nextBoard[node] = GomokuRules.BLACK;",
+        "    const runLen: number = this.maxRunLength(nextBoard, node, GomokuRules.BLACK);",
+        "    if (runLen >= 6) {",
+        "      return 'overline';",
+        "    }",
+        "    if (runLen === 5) {",
+        "      return 'none'; // 成五即胜，不是禁手",
+        "    }",
+        "    const dirs: number[][] = [[0, 1], [1, 0], [1, 1], [1, -1]];",
+        "    const row: number = Math.floor(node / size);",
+        "    const col: number = node % size;",
+        "    let fours: number = 0;",
+        "    let openThrees: number = 0;",
+        "    const dirIsFour: boolean[] = [false, false, false, false];",
+        "    for (let d: number = 0; d < dirs.length; d++) {",
+        "      const line: number[] = GomokuRules.buildLine(nextBoard, size, row, col,",
+        "        dirs[d][0], dirs[d][1]);",
+        "      if (GomokuRules.lineHasFivePoint(line)) {",
+        "        dirIsFour[d] = true;",
+        "        fours++;",
+        "      }",
+        "    }",
+        "    for (let d: number = 0; d < dirs.length; d++) {",
+        "      if (dirIsFour[d]) {",
+        "        continue; // 已成四的方向不再计活三",
+        "      }",
+        "      const line: number[] = GomokuRules.buildLine(nextBoard, size, row, col,",
+        "        dirs[d][0], dirs[d][1]);",
+        "      if (GomokuRules.lineHasOpenFourPoint(line)) {",
+        "        openThrees++;",
+        "      }",
+        "    }",
+        "    if (fours >= 2) {",
+        "      return 'double_four';",
+        "    }",
+        "    if (fours >= 1 && openThrees >= 1) {",
+        "      return 'four_three';",
+        "    }",
+        "    if (openThrees >= 2) {",
+        "      return 'double_three';",
+        "    }",
+        "    return 'none';",
+        "  }",
+        "",
+        "  /** 禁手类型中文名 */",
+        "  static forbiddenTypeName(type: string): string {",
+        "    if (type === 'overline') {",
+        "      return '长连';",
+        "    }",
+        "    if (type === 'double_four') {",
+        "      return '四四';",
+        "    }",
+        "    if (type === 'double_three') {",
+        "      return '三三';",
+        "    }",
+        "    if (type === 'four_three') {",
+        "      return '四三';",
+        "    }",
+        "    return type;",
+        "  }",
+        "",
+        "  /** 以 (row, col) 为中心沿 (dr, dc) 取 ±5 的线串：0 空 / 1 黑 / 2 阻挡（越界或白子） */",
+        "  private static buildLine(board: number[], size: number, row: number, col: number,",
+        "    dr: number, dc: number): number[] {",
+        "    const line: number[] = [];",
+        "    for (let k: number = -5; k <= 5; k++) {",
+        "      if (k === 0) {",
+        "        line.push(1);",
+        "        continue;",
+        "      }",
+        "      const r: number = row + dr * k;",
+        "      const c: number = col + dc * k;",
+        "      if (r < 0 || r >= size || c < 0 || c >= size) {",
+        "        line.push(2);",
+        "        continue;",
+        "      }",
+        "      const v: number = board[r * size + c];",
+        "      if (v === GomokuRules.EMPTY) {",
+        "        line.push(0);",
+        "      } else if (v === GomokuRules.BLACK) {",
+        "        line.push(1);",
+        "      } else {",
+        "        line.push(2);",
+        "      }",
+        "    }",
+        "    return line;",
+        "  }",
+        "",
+        "  /** 线串上是否存在一手成五点（即已构成「四」：某 5 窗口 4 黑 1 空，补空即五连） */",
+        "  private static lineHasFivePoint(line: number[]): boolean {",
+        "    for (let e: number = 0; e < line.length; e++) {",
+        "      if (line[e] !== 0) {",
+        "        continue;",
+        "      }",
+        "      line[e] = 1;",
+        "      let hit: boolean = false;",
+        "      for (let s: number = 0; s + 5 <= line.length; s++) {",
+        "        let all: boolean = true;",
+        "        for (let k: number = 0; k < 5; k++) {",
+        "          if (line[s + k] !== 1) {",
+        "            all = false;",
+        "            break;",
+        "          }",
+        "        }",
+        "        if (all) {",
+        "          hit = true;",
+        "          break;",
+        "        }",
+        "      }",
+        "      line[e] = 0;",
+        "      if (hit) {",
+        "        return true;",
+        "      }",
+        "    }",
+        "    return false;",
+        "  }",
+        "",
+        "  /** 线串上是否存在一手成「活四」的点（0 1 1 1 1 0，近似活三判定） */",
+        "  private static lineHasOpenFourPoint(line: number[]): boolean {",
+        "    for (let e: number = 0; e < line.length; e++) {",
+        "      if (line[e] !== 0) {",
+        "        continue;",
+        "      }",
+        "      line[e] = 1;",
+        "      let hit: boolean = false;",
+        "      for (let s: number = 0; s + 6 <= line.length; s++) {",
+        "        if (line[s] === 0 && line[s + 1] === 1 && line[s + 2] === 1",
+        "          && line[s + 3] === 1 && line[s + 4] === 1 && line[s + 5] === 0) {",
+        "          hit = true;",
+        "          break;",
+        "        }",
+        "      }",
+        "      line[e] = 0;",
+        "      if (hit) {",
+        "        return true;",
+        "      }",
+        "    }",
+        "    return false;",
         "  }",
         "",
         "  /** 以落点为中心，四方向最大连续长度 */",
@@ -9372,7 +9963,7 @@
         "hasAnyLegalMove",
         "连续将军"
       ],
-      "note": "棋子编码 side*16+type；CONTINUOUS_CHECK_LIMIT=6；60 回合无吃子无兵动判和。",
+      "note": "棋子编码 side*16+type；CONTINUOUS_CHECK_LIMIT=6（长将判负为简化口径，detail/README 已注明，现实规则经待判裁定且含长捉）；60 回合无吃子无兵动判和。",
       "linesCount": 789,
       "symbols": [
         {
@@ -10334,7 +10925,7 @@
         "        detail += '（困毙）';",
         "      } else if (s.continuousCheckCount >= CONTINUOUS_CHECK_LIMIT) {",
         "        reason = 'perpetual_check';",
-        "        detail += '（长将判负）';",
+        "        detail += '（长将判负·简化规则：连续 6 半回合将军，现实竞赛规则经待判裁定且含长捉，暂未实现）';",
         "      } else {",
         "        reason = 'checkmate';",
         "        detail += '（将杀）';",
@@ -15095,8 +15686,8 @@
         "drawEffectWin",
         "activeEffect"
       ],
-      "note": "双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。",
-      "linesCount": 1602,
+      "note": "双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。批次 1：围棋数子确认阶段（vm.scoringActive）死子组半透明绘制（alpha 0.35）。",
+      "linesCount": 1604,
       "symbols": [
         {
           "name": "COLOR_LAST_MOVE",
@@ -15306,137 +15897,137 @@
         {
           "name": "drawXiangqiPieces",
           "kind": "method",
-          "line": 815
+          "line": 817
         },
         {
           "name": "xiangqiPieceName",
           "kind": "method",
-          "line": 831
+          "line": 833
         },
         {
           "name": "drawXiangqiDecor",
           "kind": "method",
-          "line": 854
+          "line": 856
         },
         {
           "name": "drawChessBoard",
           "kind": "method",
-          "line": 879
+          "line": 881
         },
         {
           "name": "drawChessPieces",
           "kind": "method",
-          "line": 925
+          "line": 927
         },
         {
           "name": "chessGlyph",
           "kind": "method",
-          "line": 941
+          "line": 943
         },
         {
           "name": "drawCheckersBoard",
           "kind": "method",
-          "line": 998
+          "line": 1000
         },
         {
           "name": "drawLastMoveMarker",
           "kind": "method",
-          "line": 1029
+          "line": 1031
         },
         {
           "name": "drawCheckHalo",
           "kind": "method",
-          "line": 1048
+          "line": 1050
         },
         {
           "name": "effectHasWin",
           "kind": "method",
-          "line": 1089
+          "line": 1091
         },
         {
           "name": "isWinStoneHidden",
           "kind": "method",
-          "line": 1095
+          "line": 1097
         },
         {
           "name": "flightDuration",
           "kind": "method",
-          "line": 1103
+          "line": 1105
         },
         {
           "name": "isFlightTargetHidden",
           "kind": "method",
-          "line": 1118
+          "line": 1120
         },
         {
           "name": "hash01",
           "kind": "method",
-          "line": 1129
+          "line": 1131
         },
         {
           "name": "easeInOutCubic",
           "kind": "method",
-          "line": 1134
+          "line": 1136
         },
         {
           "name": "drawEffectGhosts",
           "kind": "method",
-          "line": 1166
+          "line": 1168
         },
         {
           "name": "drawEffectFlights",
           "kind": "method",
-          "line": 1243
+          "line": 1245
         },
         {
           "name": "drawEffectWin",
           "kind": "method",
-          "line": 1305
+          "line": 1307
         },
         {
           "name": "startPlaceAnim",
           "kind": "method",
-          "line": 1467
+          "line": 1469
         },
         {
           "name": "ensureLoop",
           "kind": "method",
-          "line": 1476
+          "line": 1478
         },
         {
           "name": "tickAnim",
           "kind": "method",
-          "line": 1484
+          "line": 1486
         },
         {
           "name": "animScaleFor",
           "kind": "method",
-          "line": 1514
+          "line": 1516
         },
         {
           "name": "drawPlaceRipple",
           "kind": "method",
-          "line": 1527
+          "line": 1529
         },
         {
           "name": "drawPendingMarker",
           "kind": "method",
-          "line": 1559
+          "line": 1561
         },
         {
           "name": "drawSelection",
           "kind": "method",
-          "line": 1571
+          "line": 1573
         },
         {
           "name": "PixelPos",
           "kind": "interface",
-          "line": 1592
+          "line": 1594
         },
         {
           "name": "BoardTopologyRef",
           "kind": "interface",
-          "line": 1598
+          "line": 1600
         }
       ],
       "imports": [
@@ -16209,6 +16800,7 @@
         "",
         "  private drawStones(ctx: CanvasRenderingContext2D, board: number[]): void {",
         "    const baseRadius: number = this.cellSize * 0.44;",
+        "    const scoring: boolean = this.vm.scoringActive; // 围棋数子确认：标记的死子组半透明绘制",
         "    for (let node: number = 0; node < board.length; node++) {",
         "      const stone: number = board[node];",
         "      if (stone < 0) {",
@@ -16219,7 +16811,8 @@
         "      }",
         "      const p: PixelPos = this.nodeToWorld(node);",
         "      const radius: number = baseRadius * this.animScaleFor(node);",
-        "      this.drawStoneAt(ctx, p.x, p.y, radius, stone, 1);",
+        "      const alpha: number = scoring && this.vm.deadNodes.indexOf(node) >= 0 ? 0.35 : 1;",
+        "      this.drawStoneAt(ctx, p.x, p.y, radius, stone, alpha);",
         "    }",
         "  }",
         "",
@@ -17516,8 +18109,8 @@
         "restartGame",
         "cancelAiPending"
       ],
-      "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。",
-      "linesCount": 1450,
+      "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。批次 1：新增 ScoringBar（围棋数子确认条：预览得分 + 「点选死子，整组标记/取消」+ 确认数子按钮，宽/窄屏均接入）。",
+      "linesCount": 1499,
       "symbols": [
         {
           "name": "WIDE_BREAKPOINT",
@@ -17667,87 +18260,92 @@
         {
           "name": "StatusBar",
           "kind": "builder",
-          "line": 561
+          "line": 563
         },
         {
           "name": "moreMenuItems",
           "kind": "method",
-          "line": 677
+          "line": 679
         },
         {
           "name": "zoomToggle",
           "kind": "method",
-          "line": 706
+          "line": 708
         },
         {
           "name": "ExitDialog",
           "kind": "builder",
-          "line": 718
+          "line": 720
         },
         {
           "name": "openInvite",
           "kind": "method",
-          "line": 806
+          "line": 808
         },
         {
           "name": "closeInvite",
           "kind": "method",
-          "line": 852
+          "line": 854
         },
         {
           "name": "onInviteDialogChange",
           "kind": "method",
-          "line": 857
+          "line": 859
         },
         {
           "name": "releaseQr",
           "kind": "method",
-          "line": 866
+          "line": 868
         },
         {
           "name": "releasePixelMap",
           "kind": "method",
-          "line": 873
+          "line": 875
         },
         {
           "name": "inviteInfoLine",
           "kind": "method",
-          "line": 886
+          "line": 888
         },
         {
           "name": "InviteDialog",
           "kind": "builder",
-          "line": 893
+          "line": 895
         },
         {
           "name": "RemoteBar",
           "kind": "builder",
-          "line": 979
+          "line": 981
+        },
+        {
+          "name": "ScoringBar",
+          "kind": "builder",
+          "line": 1041
         },
         {
           "name": "ConfirmBar",
           "kind": "builder",
-          "line": 1039
+          "line": 1088
         },
         {
           "name": "ReplayBar",
           "kind": "builder",
-          "line": 1074
+          "line": 1123
         },
         {
           "name": "ActionBar",
           "kind": "builder",
-          "line": 1187
+          "line": 1236
         },
         {
           "name": "MoveListPanel",
           "kind": "builder",
-          "line": 1311
+          "line": 1360
         },
         {
           "name": "RecordItem",
           "kind": "interface",
-          "line": 1446
+          "line": 1495
         }
       ],
       "imports": [
@@ -18159,6 +18757,7 @@
         "            Column({ space: 10 }) {",
         "              this.StatusBar()",
         "              this.RemoteBar()",
+        "              this.ScoringBar()",
         "              this.ConfirmBar()",
         "              this.ReplayBar()",
         "              this.ActionBar()",
@@ -18187,6 +18786,7 @@
         "        Column({ space: 10 }) {",
         "          this.StatusBar()",
         "          this.RemoteBar()",
+        "          this.ScoringBar()",
         "          this.ConfirmBar()",
         "          // 棋盘卡面：圆角裁剪 + 细描边 + 柔和阴影，让米色棋盘与深色页面有过渡",
         "          Stack({ alignContent: Alignment.Center }) {",
@@ -18797,6 +19397,53 @@
         "      .backgroundColor($r('app.color.glass_bg'))",
         "      .border({ width: 1, color: $r('app.color.glass_border') })",
         "      .shadow({ radius: 10, color: $r('app.color.shadow'), offsetY: 3 })",
+        "      .transition(",
+        "        TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })",
+        "          .combine(TransitionEffect.translate({ y: -8 }))",
+        "      )",
+        "    }",
+        "  }",
+        "",
+        "  /** 围棋数子确认条：预览得分 + 整组标记说明 + 确认按钮（双 pass 后显示） */",
+        "  @Builder",
+        "  ScoringBar() {",
+        "    if (this.vm.scoringActive) {",
+        "      Row({ space: 10 }) {",
+        "        Column({ space: 2 }) {",
+        "          Text('数子确认')",
+        "            .fontSize(13)",
+        "            .fontWeight(FontWeight.Bold)",
+        "            .fontColor($r('app.color.text_primary'))",
+        "          Text('点选死子，整组标记/取消')",
+        "            .fontSize(11)",
+        "            .fontColor($r('app.color.text_secondary'))",
+        "        }",
+        "        .alignItems(HorizontalAlign.Start)",
+        "        .layoutWeight(1)",
+        "",
+        "        Text(this.vm.scoringPreviewText())",
+        "          .fontSize(12)",
+        "          .fontFamily('monospace')",
+        "          .fontColor($r('app.color.accent'))",
+        "          .maxLines(1)",
+        "",
+        "        Button('确认数子')",
+        "          .fontSize(12)",
+        "          .height(32)",
+        "          .borderRadius(16)",
+        "          .padding({ left: 14, right: 14 })",
+        "          .backgroundColor($r('app.color.accent'))",
+        "          .fontColor($r('app.color.text_on_accent'))",
+        "          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })",
+        "          .onClick(() => {",
+        "            this.vm.confirmScoring();",
+        "          })",
+        "      }",
+        "      .width('100%')",
+        "      .padding({ left: 12, right: 8, top: 7, bottom: 7 })",
+        "      .backgroundColor($r('app.color.accent_bg'))",
+        "      .borderRadius(16)",
+        "      .border({ width: 1, color: $r('app.color.hairline') })",
         "      .transition(",
         "        TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })",
         "          .combine(TransitionEffect.translate({ y: -8 }))",
@@ -20325,7 +20972,7 @@
         "人机对决",
         "doStartAi"
       ],
-      "note": "弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载；ModeDialog 改 Scroll + maxHeight 86% 可滚动，人机卡片点击展开难度（aiDifficultyLabel 四档）与执子（执先手/执后手）配置，doStartAi 调 vm.startAiGame（人类执先 → AI side=1，执后 → AI side=0）。",
+      "note": "弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载；ModeDialog 改 Scroll + maxHeight 86% 可滚动，人机卡片点击展开难度（aiDifficultyLabel 四档）与执子（执先手/执后手）配置，doStartAi 调 vm.startAiGame（人类执先 → AI side=1，执后 → AI side=0）。批次 1：五子棋卡片徽标改「黑棋禁手·近似」。",
       "linesCount": 1440,
       "symbols": [
         {
@@ -20658,7 +21305,7 @@
         "  @Consume('pathStack') pathStack: NavPathStack;",
         "  private mainEntry: GameEntry = {",
         "    gameType: GameType.GOMOKU, title: '五子棋', subtitle: '经典连珠 · 先手黑棋 · 15 路棋盘',",
-        "    emoji: '⚫', chip: '15 路', extraChip: '可选禁手'",
+        "    emoji: '⚫', chip: '15 路', extraChip: '黑棋禁手·近似'",
         "  };",
         "  private sideEntries: GameEntry[] = [",
         "    { gameType: GameType.XIANGQI, title: '中国象棋', subtitle: '将杀 · 困毙', emoji: '🀄', chip: '红先', extraChip: '' },",
@@ -23659,313 +24306,343 @@
         "restartGame",
         "cancelAiPending"
       ],
-      "note": "规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。",
-      "linesCount": 1228,
+      "note": "规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。批次 1：围棋数子确认（scoringActive/deadNodes/enterScoring/toggleDeadGroup/scoringPreview/confirmScoring；commitMove 对围棋二手 pass 提前拦截进数子阶段，联机主机确认经 LanMatchHost.applyDeadStoneRemoval，数子阶段不随存档持久化）。",
+      "linesCount": 1362,
       "symbols": [
         {
           "name": "GameSessionVM",
           "kind": "class",
-          "line": 28
+          "line": 29
         },
         {
           "name": "isAi",
           "kind": "method",
-          "line": 117
+          "line": 124
         },
         {
           "name": "humanSide",
           "kind": "method",
-          "line": 122
+          "line": 129
         },
         {
           "name": "isAiTurn",
           "kind": "method",
-          "line": 127
+          "line": 134
         },
         {
           "name": "isRemote",
           "kind": "method",
-          "line": 138
+          "line": 148
         },
         {
           "name": "remoteResign",
           "kind": "method",
-          "line": 210
+          "line": 220
         },
         {
           "name": "closeRemote",
           "kind": "method",
-          "line": 219
+          "line": 229
         },
         {
           "name": "getLocalIp",
           "kind": "method",
-          "line": 240
+          "line": 251
         },
         {
           "name": "pushNotice",
           "kind": "method",
-          "line": 262
+          "line": 273
         },
         {
           "name": "syncRemoteState",
           "kind": "method",
-          "line": 267
+          "line": 278
         },
         {
           "name": "submitRemoteMove",
           "kind": "method",
-          "line": 280
+          "line": 291
         },
         {
           "name": "startNewGame",
           "kind": "method",
-          "line": 299
+          "line": 310
         },
         {
           "name": "restartGame",
           "kind": "method",
-          "line": 353
+          "line": 366
         },
         {
           "name": "cancelAiPending",
           "kind": "method",
-          "line": 368
+          "line": 381
         },
         {
           "name": "clearAiWatchdog",
           "kind": "method",
-          "line": 381
+          "line": 394
         },
         {
           "name": "scheduleAiMoveIfNeeded",
           "kind": "method",
-          "line": 389
+          "line": 402
         },
         {
           "name": "onAiSearchDone",
           "kind": "method",
-          "line": 432
+          "line": 445
         },
         {
           "name": "applyAiDecision",
           "kind": "method",
-          "line": 467
+          "line": 480
         },
         {
           "name": "isLegalAiMove",
           "kind": "method",
-          "line": 506
+          "line": 519
         },
         {
           "name": "cloneStateForAi",
           "kind": "method",
-          "line": 518
+          "line": 531
         },
         {
           "name": "onTapNode",
           "kind": "method",
-          "line": 531
+          "line": 544
         },
         {
           "name": "clearPending",
           "kind": "method",
-          "line": 598
+          "line": 616
         },
         {
           "name": "clearPendingPublic",
           "kind": "method",
-          "line": 604
+          "line": 622
         },
         {
           "name": "isLegalPlacement",
           "kind": "method",
-          "line": 608
+          "line": 626
         },
         {
           "name": "enterReplay",
           "kind": "method",
-          "line": 621
+          "line": 639
         },
         {
           "name": "buildReplayRecord",
           "kind": "method",
-          "line": 657
+          "line": 675
         },
         {
           "name": "exitReplay",
           "kind": "method",
-          "line": 687
+          "line": 705
         },
         {
           "name": "replayFirst",
           "kind": "method",
-          "line": 698
+          "line": 716
         },
         {
           "name": "replayLast",
           "kind": "method",
-          "line": 705
+          "line": 723
         },
         {
           "name": "replayPrev",
           "kind": "method",
-          "line": 712
+          "line": 730
         },
         {
           "name": "replayNext",
           "kind": "method",
-          "line": 721
+          "line": 739
         },
         {
           "name": "replaySeek",
           "kind": "method",
-          "line": 734
+          "line": 752
         },
         {
           "name": "getReplayTotal",
           "kind": "method",
-          "line": 742
+          "line": 760
         },
         {
           "name": "getDisplayState",
           "kind": "method",
-          "line": 748
+          "line": 766
         },
         {
           "name": "getDisplayLastMove",
           "kind": "method",
-          "line": 759
+          "line": 777
         },
         {
           "name": "passTurn",
           "kind": "method",
-          "line": 774
+          "line": 792
         },
         {
-          "name": "canUndo",
+          "name": "enterScoring",
           "kind": "method",
-          "line": 790
+          "line": 814
         },
         {
-          "name": "undo",
+          "name": "exitScoring",
           "kind": "method",
-          "line": 797
+          "line": 835
         },
         {
-          "name": "undoAiRound",
+          "name": "toggleDeadGroup",
           "kind": "method",
           "line": 841
         },
         {
+          "name": "scoringPreview",
+          "kind": "method",
+          "line": 867
+        },
+        {
+          "name": "scoringPreviewText",
+          "kind": "method",
+          "line": 875
+        },
+        {
+          "name": "confirmScoring",
+          "kind": "method",
+          "line": 881
+        },
+        {
+          "name": "canUndo",
+          "kind": "method",
+          "line": 904
+        },
+        {
+          "name": "undo",
+          "kind": "method",
+          "line": 911
+        },
+        {
+          "name": "undoAiRound",
+          "kind": "method",
+          "line": 957
+        },
+        {
           "name": "canRedo",
           "kind": "method",
-          "line": 894
+          "line": 1010
         },
         {
           "name": "redo",
           "kind": "method",
-          "line": 900
+          "line": 1016
         },
         {
           "name": "resign",
           "kind": "method",
-          "line": 916
+          "line": 1032
         },
         {
           "name": "sideName",
           "kind": "method",
-          "line": 930
+          "line": 1047
         },
         {
           "name": "getRemainingUndo",
           "kind": "method",
-          "line": 949
+          "line": 1066
         },
         {
           "name": "rememberViewport",
           "kind": "method",
-          "line": 960
+          "line": 1077
         },
         {
           "name": "restoreViewport",
           "kind": "method",
-          "line": 968
+          "line": 1085
         },
         {
           "name": "setViewport",
           "kind": "method",
-          "line": 980
+          "line": 1097
         },
         {
           "name": "centerViewportOn",
           "kind": "method",
-          "line": 996
+          "line": 1113
         },
         {
           "name": "resetViewport",
           "kind": "method",
-          "line": 1001
+          "line": 1118
         },
         {
           "name": "toggleMinimap",
           "kind": "method",
-          "line": 1008
+          "line": 1125
         },
         {
           "name": "toggleFullscreen",
           "kind": "method",
-          "line": 1012
+          "line": 1129
         },
         {
           "name": "isZoomed",
           "kind": "method",
-          "line": 1017
+          "line": 1134
         },
         {
           "name": "notifyAutosave",
           "kind": "method",
-          "line": 1024
+          "line": 1141
         },
         {
           "name": "loadFromRecord",
           "kind": "method",
-          "line": 1031
+          "line": 1148
         },
         {
           "name": "isPlacementGame",
           "kind": "method",
-          "line": 1114
+          "line": 1235
         },
         {
           "name": "isOwnPiece",
           "kind": "method",
-          "line": 1119
+          "line": 1240
         },
         {
           "name": "tryPlace",
           "kind": "method",
-          "line": 1126
+          "line": 1247
         },
         {
           "name": "tryMove",
           "kind": "method",
-          "line": 1144
+          "line": 1265
         },
         {
           "name": "commitMove",
           "kind": "method",
-          "line": 1162
+          "line": 1283
         },
         {
           "name": "refreshStatusText",
           "kind": "method",
-          "line": 1200
+          "line": 1330
         },
         {
           "name": "currentlyInCheck",
           "kind": "method",
-          "line": 1216
+          "line": 1350
         }
       ],
       "imports": [
@@ -23981,6 +24658,7 @@
         "core/replay/ReplayEngine.ets",
         "core/rules/IGameRules.ets",
         "core/rules/RuleRegistry.ets",
+        "core/rules/go/GoRules.ets",
         "core/topology/IBoardTopology.ets",
         "data/AiRunner.ets",
         "data/LanTransport.ets"
@@ -24002,7 +24680,7 @@
         "// 不持有任何 UI 引用，可被任意组件 @ObjectLink。",
         "",
         "import { BaseGameState } from '../core/model/GameState';",
-        "import type { XiangqiState, ChessState } from '../core/model/GameState';",
+        "import type { XiangqiState, ChessState, GoState } from '../core/model/GameState';",
         "import { GameMove } from '../core/model/GameMove';",
         "import { GameStatus, GameType, MoveFlag, winStatusOf } from '../core/model/GameTypes';",
         "import type { GameConfig, GameResult, MoveRecord } from '../core/model/GameTypes';",
@@ -24017,6 +24695,7 @@
         "import { ReplayEngine } from '../core/replay/ReplayEngine';",
         "import { GameRules } from '../core/rules/IGameRules';",
         "import { RuleRegistry } from '../core/rules/RuleRegistry';",
+        "import { GoRules } from '../core/rules/go/GoRules';",
         "import { IBoardTopology } from '../core/topology/IBoardTopology';",
         "import { LanTcpTransport, LanDiscovery, LAN_TCP_PORT } from '../data/LanTransport';",
         "import { LanMatchHost, LanMatchClient, LanMatchEvents } from '../core/net/LanMatch';",
@@ -24059,6 +24738,12 @@
         "  public moveConfirmEnabled: boolean = false;",
         "  public pendingFrom: number = -1;",
         "  public pendingTo: number = -1;",
+        "",
+        "  // ---- 围棋数子确认（终局死子处理：双 pass 后先标记死子再结算） ----",
+        "  /** 数子确认阶段进行中（仅围棋；期间棋盘点击 = 整组标记/取消死子） */",
+        "  public scoringActive: boolean = false;",
+        "  /** 当前标记的死子节点（整组连通块） */",
+        "  public deadNodes: number[] = [];",
         "",
         "  // ---- 复盘模式（D7：只读游标，不消耗撤销、不改棋谱） ----",
         "  public replayActive: boolean = false;",
@@ -24125,6 +24810,9 @@
         "  public isAiTurn(): boolean {",
         "    if (!this.aiEnabled || this.isRemote() || this.replayActive || this.state === null) {",
         "      return false;",
+        "    }",
+        "    if (this.scoringActive) {",
+        "      return false; // 数子确认阶段无走法，终局确认由人类完成",
         "    }",
         "    if (this.state.status !== GameStatus.PLAYING) {",
         "      return false;",
@@ -24216,6 +24904,7 @@
         "  /** 关闭联机会话：停 UDP 广播 + 断 TCP（退出对局页时调用） */",
         "  closeRemote(): void {",
         "    this.cancelAiPending();",
+        "    this.exitScoring(); // 退出页面/关闭联机时清理数子确认状态",
         "    if (!this.isRemote()) {",
         "      return;",
         "    }",
@@ -24312,6 +25001,8 @@
         "    this.replayEngine = null;",
         "    this.replayStates = [];",
         "    this.replayCursor = 0;",
+        "    this.scoringActive = false;",
+        "    this.deadNodes = [];",
         "    this.topology = this.rules.createTopology(config);",
         "    this.state = this.rules.createInitialState(config);",
         "    this.stateStack = [];",
@@ -24532,6 +25223,11 @@
         "    }",
         "    if (this.replayActive) {",
         "      return; // 复盘只读，不允许落子",
+        "    }",
+        "    // 数子确认阶段：点棋子 = 整组标记/取消死子（不落子）",
+        "    if (this.scoringActive) {",
+        "      this.toggleDeadGroup(node);",
+        "      return;",
         "    }",
         "    if (this.state.status !== GameStatus.PLAYING) {",
         "      return;",
@@ -24773,6 +25469,9 @@
         "    if (this.rules === null || this.state === null) {",
         "      return;",
         "    }",
+        "    if (this.scoringActive) {",
+        "      return; // 数子确认阶段：先确认结算或撤销，不再接受弃一手",
+        "    }",
         "    if (this.aiEnabled && (this.aiThinking || this.state.sideToMove === this.aiSide)) {",
         "      return; // AI 回合/思考中禁止人工弃一手",
         "    }",
@@ -24783,6 +25482,99 @@
         "      return;",
         "    }",
         "    this.commitMove(move);",
+        "  }",
+        "",
+        "  // ---- 围棋数子确认（终局死子处理；核心规则：GoRules.computeScoreWithDead / suggestDeadGroups） ----",
+        "",
+        "  /** 进入数子确认阶段：双 pass 后调用；用启发式预标死子（人机/本地可手动整组调整） */",
+        "  public enterScoring(): void {",
+        "    if (this.rules === null || this.state === null || this.gameType !== GameType.GO) {",
+        "      return;",
+        "    }",
+        "    if (this.scoringActive || this.state.status !== GameStatus.PLAYING) {",
+        "      return;",
+        "    }",
+        "    const gs: GoState = this.state as GoState;",
+        "    if (gs.consecutivePasses < 1) {",
+        "      return; // 仅双 pass 终局流程",
+        "    }",
+        "    this.cancelAiPending();",
+        "    this.scoringActive = true;",
+        "    this.deadNodes = GoRules.suggestDeadGroups(gs);",
+        "    this.clearPending();",
+        "    this.selectedNode = -1;",
+        "    this.legalTargets = [];",
+        "    this.refreshStatusText();",
+        "  }",
+        "",
+        "  /** 退出数子确认阶段（撤销 / 认输 / 关闭联机时清理；不动对局状态） */",
+        "  public exitScoring(): void {",
+        "    this.scoringActive = false;",
+        "    this.deadNodes = [];",
+        "  }",
+        "",
+        "  /** 点选棋子：把该子所在同色连通块整组加入 / 移出死子标记 */",
+        "  public toggleDeadGroup(node: number): void {",
+        "    if (!this.scoringActive || this.state === null || this.gameType !== GameType.GO) {",
+        "      return;",
+        "    }",
+        "    const gs: GoState = this.state as GoState;",
+        "    const board: number[] = gs.board;",
+        "    if (node < 0 || node >= board.length || board[node] < 0) {",
+        "      return;",
+        "    }",
+        "    const group: number[] = GoRules.groupAt(board, gs, node);",
+        "    const isMarked: boolean = this.deadNodes.indexOf(node) >= 0;",
+        "    const next: number[] = this.deadNodes.slice();",
+        "    for (let i: number = 0; i < group.length; i++) {",
+        "      const n: number = group[i];",
+        "      const idx: number = next.indexOf(n);",
+        "      if (isMarked && idx >= 0) {",
+        "        next.splice(idx, 1);",
+        "      } else if (!isMarked && idx < 0) {",
+        "        next.push(n);",
+        "      }",
+        "    }",
+        "    this.deadNodes = next;",
+        "    this.refreshStatusText();",
+        "  }",
+        "",
+        "  /** 当前死子标记下的双方得分预览 [黑, 白]（数子口径与终局结算一致） */",
+        "  public scoringPreview(): number[] {",
+        "    if (this.state === null || this.rules === null) {",
+        "      return [0, 0];",
+        "    }",
+        "    return GoRules.computeScoreWithDead(this.state, this.deadNodes);",
+        "  }",
+        "",
+        "  /** 数子确认条文案：预览得分 + 移除死子数 */",
+        "  public scoringPreviewText(): string {",
+        "    const scores: number[] = this.scoringPreview();",
+        "    return `黑 ${scores[0]} : 白 ${scores[1]}（移除 ${this.deadNodes.length} 子）`;",
+        "  }",
+        "",
+        "  /** 确认数子：写入死子标记并提交终局 pass，走既有终局链路（记谱/自动保存/战绩/联机广播） */",
+        "  public confirmScoring(): void {",
+        "    if (!this.scoringActive || this.state === null || this.rules === null) {",
+        "      return;",
+        "    }",
+        "    if (this.gameType !== GameType.GO || this.state.status !== GameStatus.PLAYING) {",
+        "      this.exitScoring();",
+        "      return;",
+        "    }",
+        "    const marks: number[] = this.deadNodes.slice();",
+        "    if (this.remoteRole === 'host' && this.hostSession !== null) {",
+        "      // 联机（主机确认）：把死子移除写入权威状态，随终局 pass 一并结算与广播",
+        "      this.hostSession.applyDeadStoneRemoval(marks);",
+        "    } else if (!this.isRemote()) {",
+        "      // 本地 / 人机：把死子标记写入当前局面，最终 pass 数子按标记结算",
+        "      this.state = GoRules.withDeadMarks(this.state as GoState, marks);",
+        "    }",
+        "    this.exitScoring();",
+        "    const pass: GameMove = {",
+        "      from: -1, to: -1, path: [], captured: [], promotion: 0, flags: MoveFlag.PASS",
+        "    };",
+        "    this.commitMove(pass);",
         "  }",
         "",
         "  public canUndo(): boolean {",
@@ -24796,6 +25588,8 @@
         "    if (!this.canUndo() || this.state === null || this.undoManager === null || this.recorder === null) {",
         "      return false;",
         "    }",
+        "    // 数子确认阶段撤销：先退出数子，再按既有语义回退到 pass 前",
+        "    this.exitScoring();",
         "    // 四栈一致性：stateStack 与 moves 长度应严格同步，先校验再 pop，避免半途失败造成两栈错位",
         "    if (this.stateStack.length !== this.moves.length) {",
         "      return false;",
@@ -24915,6 +25709,7 @@
         "    if (this.state === null || this.state.status !== GameStatus.PLAYING) {",
         "      return;",
         "    }",
+        "    this.exitScoring();",
         "    this.cancelAiPending();",
         "    const winner: number = 1 - side;",
         "    const gameType: GameType = this.config !== null ? this.config.gameType : GameType.GOMOKU;",
@@ -25044,6 +25839,10 @@
         "    this.replayEngine = null;",
         "    this.replayStates = [];",
         "    this.replayCursor = 0;",
+        "    // 数子确认阶段不随存档持久化：恢复后按既有流程走（再次双 pass 时重新进入数子确认，",
+        "    // 等价于「降级为启发式预标 + 手动确认」，避免存档 schema 复杂化）",
+        "    this.scoringActive = false;",
+        "    this.deadNodes = [];",
         "    this.topology = rules.createTopology(record.config);",
         "    let st: BaseGameState = rules.createInitialState(record.config);",
         "    this.stateStack = [];",
@@ -25161,6 +25960,15 @@
         "    if (this.rules === null || this.state === null || this.recorder === null || this.undoManager === null) {",
         "      return;",
         "    }",
+        "    // 围棋数子确认：二手 pass 不直接终局，先进入数子阶段（本地/人机双方、联机主机；客机照常提交）。",
+        "    // 仅提前拦截，不改变下方既有的赋值顺序。",
+        "    if ((move.flags & MoveFlag.PASS) !== 0 && this.gameType === GameType.GO",
+        "      && !this.scoringActive && this.state.status === GameStatus.PLAYING",
+        "      && (this.state as GoState).consecutivePasses >= 1",
+        "      && (!this.isRemote() || this.remoteRole === 'host')) {",
+        "      this.enterScoring();",
+        "      return;",
+        "    }",
         "    // 联机：走法提交到会话（host 校验/广播；client 转发）",
         "    if (this.isRemote()) {",
         "      this.submitRemoteMove(move);",
@@ -25198,6 +26006,10 @@
         "  private refreshStatusText(): void {",
         "    if (this.state === null) {",
         "      this.statusText = '';",
+        "      return;",
+        "    }",
+        "    if (this.scoringActive) {",
+        "      this.statusText = '数子确认 · 点选死子整组标记/取消';",
         "      return;",
         "    }",
         "    if (this.state.status !== GameStatus.PLAYING) {",

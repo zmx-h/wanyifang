@@ -21,6 +21,8 @@ export interface GomokuState extends BaseGameState {
   stoneCount: number;
   /** basic 长连禁手开关（随开局配置进入局面，保证 applyMove 纯函数性） */
   forbiddenEnabled: boolean;
+  /** 最后一手触发的黑棋禁手类型（'overline'/'double_four'/'double_three'/'four_three'，仅终局记录用） */
+  forbiddenType?: string;
 }
 
 // ---- 以下棋种状态在 M3~M6 中使用，此处先占位定义 ----
@@ -49,6 +51,10 @@ export interface GoState extends BaseGameState {
   capturedByWhite: number;
   komi: number;
   boardSize: number;
+  /** 数子阶段标记的死子节点（双 pass 终局时由规则启发式预标或数子确认写入；数子时按已提处理） */
+  deadNodes?: number[];
+  /** 与 positionHistory 逐项对齐的局面哈希（落子步记录、pass 记 -1），供全局同形（superko）快速比对 */
+  positionHashes?: number[];
 }
 
 export interface CheckersState extends BaseGameState {
@@ -56,4 +62,8 @@ export interface CheckersState extends BaseGameState {
   targetCorners: number[];
   playerCount: number;
   finishedOrder: number[];
+  /** 终局补充原因：'blocked' = 无子可动判负（仅 2 人局） */
+  endReason?: string;
+  /** endReason='blocked' 时无子可动的一方 */
+  blockedSide?: number;
 }

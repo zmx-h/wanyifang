@@ -718,7 +718,7 @@ export class XiangqiRules implements GameRules<BaseGameState> {
         detail += '（困毙）';
       } else if (s.continuousCheckCount >= CONTINUOUS_CHECK_LIMIT) {
         reason = 'perpetual_check';
-        detail += '（长将判负）';
+        detail += '（长将判负·简化规则：连续 6 半回合将军，现实竞赛规则经待判裁定且含长捉，暂未实现）';
       } else {
         reason = 'checkmate';
         detail += '（将杀）';

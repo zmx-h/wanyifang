@@ -755,6 +755,7 @@ export struct BoardView {
 
   private drawStones(ctx: CanvasRenderingContext2D, board: number[]): void {
     const baseRadius: number = this.cellSize * 0.44;
+    const scoring: boolean = this.vm.scoringActive; // 围棋数子确认：标记的死子组半透明绘制
     for (let node: number = 0; node < board.length; node++) {
       const stone: number = board[node];
       if (stone < 0) {
@@ -765,7 +766,8 @@ export struct BoardView {
       }
       const p: PixelPos = this.nodeToWorld(node);
       const radius: number = baseRadius * this.animScaleFor(node);
-      this.drawStoneAt(ctx, p.x, p.y, radius, stone, 1);
+      const alpha: number = scoring && this.vm.deadNodes.indexOf(node) >= 0 ? 0.35 : 1;
+      this.drawStoneAt(ctx, p.x, p.y, radius, stone, alpha);
     }
   }
 

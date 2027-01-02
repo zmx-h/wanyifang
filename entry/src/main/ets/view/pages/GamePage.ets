@@ -389,6 +389,7 @@ struct GameContent {
             Column({ space: 10 }) {
               this.StatusBar()
               this.RemoteBar()
+              this.ScoringBar()
               this.ConfirmBar()
               this.ReplayBar()
               this.ActionBar()
@@ -417,6 +418,7 @@ struct GameContent {
         Column({ space: 10 }) {
           this.StatusBar()
           this.RemoteBar()
+          this.ScoringBar()
           this.ConfirmBar()
           // 棋盘卡面：圆角裁剪 + 细描边 + 柔和阴影，让米色棋盘与深色页面有过渡
           Stack({ alignContent: Alignment.Center }) {
@@ -1027,6 +1029,53 @@ struct GameContent {
       .backgroundColor($r('app.color.glass_bg'))
       .border({ width: 1, color: $r('app.color.glass_border') })
       .shadow({ radius: 10, color: $r('app.color.shadow'), offsetY: 3 })
+      .transition(
+        TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+          .combine(TransitionEffect.translate({ y: -8 }))
+      )
+    }
+  }
+
+  /** 围棋数子确认条：预览得分 + 整组标记说明 + 确认按钮（双 pass 后显示） */
+  @Builder
+  ScoringBar() {
+    if (this.vm.scoringActive) {
+      Row({ space: 10 }) {
+        Column({ space: 2 }) {
+          Text('数子确认')
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+          Text('点选死子，整组标记/取消')
+            .fontSize(11)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        Text(this.vm.scoringPreviewText())
+          .fontSize(12)
+          .fontFamily('monospace')
+          .fontColor($r('app.color.accent'))
+          .maxLines(1)
+
+        Button('确认数子')
+          .fontSize(12)
+          .height(32)
+          .borderRadius(16)
+          .padding({ left: 14, right: 14 })
+          .backgroundColor($r('app.color.accent'))
+          .fontColor($r('app.color.text_on_accent'))
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+          .onClick(() => {
+            this.vm.confirmScoring();
+          })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 8, top: 7, bottom: 7 })
+      .backgroundColor($r('app.color.accent_bg'))
+      .borderRadius(16)
+      .border({ width: 1, color: $r('app.color.hairline') })
       .transition(
         TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
           .combine(TransitionEffect.translate({ y: -8 }))
