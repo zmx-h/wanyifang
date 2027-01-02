@@ -43,9 +43,9 @@ ROLES = {
         'note': 'pushPathByName 参数与 SessionCarrier.set 双保险，GamePage.onReady 优先取参数。'
     },
     'viewmodel/GameSessionVM.ets': {
-        'layer': '视图模型', 'role': '对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排',
-        'tags': ['核心VM', 'onTapNode', 'commitMove', 'stateStack', 'undo', 'redo', 'replay', '视口', '联机'],
-        'note': '规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。'
+        'layer': '视图模型', 'role': '对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口、联机与人机 AI 调度编排',
+        'tags': ['核心VM', 'onTapNode', 'commitMove', 'stateStack', 'undo', 'redo', 'replay', '视口', '联机', '人机', 'aiToken', 'scheduleAiMoveIfNeeded', 'startAiGame', 'restartGame', 'cancelAiPending'],
+        'note': '规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。'
     },
     'core/model/GameTypes.ets': {
         'layer': '核心模型', 'role': '全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf',
@@ -63,9 +63,9 @@ ROLES = {
         'note': 'from=-1 表示放置；path 用于跳棋连跳与国象易位；captured 为被提/被吃节点列表。'
     },
     'core/model/GameRecord.ets': {
-        'layer': '核心模型', 'role': '可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary',
-        'tags': ['棋谱', 'GameRecord', 'MoveSnapshot', 'RecordSummary', 'RECORD_SCHEMA_VERSION'],
-        'note': 'snapshot 字段预留但未写入；当前恢复靠重放 moves；提供 CONTINUE_KEY / serializeContinueRecord / parseContinueRecord 供跨设备接续。'
+        'layer': '核心模型', 'role': '可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary（含可选 AI 字段 aiSide/aiDifficulty）',
+        'tags': ['棋谱', 'GameRecord', 'MoveSnapshot', 'RecordSummary', 'RECORD_SCHEMA_VERSION', 'aiSide', 'aiDifficulty', 'isValidAiSideValue'],
+        'note': 'snapshot 字段预留但未写入；当前恢复靠重放 moves；提供 CONTINUE_KEY / serializeContinueRecord / parseContinueRecord 供跨设备接续；aiSide/aiDifficulty 为可选字段（schemaVersion 保持 1，旧档兼容），parseContinueRecord 对非法 AI 字段忽略视为本地局。'
     },
     'core/topology/IBoardTopology.ets': {
         'layer': '棋盘拓扑', 'role': '棋盘坐标与几何契约：规则层与渲染层的唯一坐标接口',
@@ -168,9 +168,9 @@ ROLES = {
         'note': 'bindRecords 绑定 @Observed VM.moves；append 生成 index/side/notation/timestamp/elapsedMs，重放存档用 pushExisting。'
     },
     'core/record/UndoManager.ets': {
-        'layer': '对局记录', 'role': '撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路）',
-        'tags': ['UndoManager', 'bindUndoStack', 'undoStack', 'redoStack', 'canUndo', '配额'],
-        'note': '撤销扣配额，重做不返还；remaining=-1 表示无限；bindUndoStack 共享 vm.moves 消除重复栈。'
+        'layer': '对局记录', 'role': '撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路；含不扣配额的单步回退供人机撤销）',
+        'tags': ['UndoManager', 'bindUndoStack', 'undoStack', 'redoStack', 'canUndo', '配额', 'undoNoQuota'],
+        'note': '撤销扣配额，重做不返还；remaining=-1 表示无限；bindUndoStack 共享 vm.moves 消除重复栈；undoNoQuota 撤销一步不扣配额（人机模式两步行撤销的第二手，仍入重做栈保持双栈一致）。'
     },
     'core/replay/ReplayEngine.ets': {
         'layer': '复盘', 'role': '棋谱复盘引擎：一次性重放缓存全部中间状态，游标 O(1) 跳转与 fork 重下',
@@ -219,8 +219,13 @@ ROLES = {
     },
     'data/ArchiveService.ets': {
         'layer': '数据持久化', 'role': '存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 + 战绩库同步（syncStats → StatsRepo.upsertMatch）',
-        'tags': ['ArchiveService', 'capture', 'restore', 'saveCurrent', 'scheduleAuto', 'discardCurrent', 'syncStats', 'StatsRepo'],
-        'note': 'Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化；saveCurrent/scheduleAuto 在 capture 后统一 syncStats（记录进行中 upsert、终局同 id 覆盖；不受 autoSave 开关影响），removeRecord/discardCurrent 同步 StatsRepo.removeMatch，统计失败不影响存档主链路。'
+        'tags': ['ArchiveService', 'capture', 'restore', 'saveCurrent', 'scheduleAuto', 'discardCurrent', 'syncStats', 'StatsRepo', 'aiSide', 'aiDifficulty', 'mode=ai'],
+        'note': 'Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化；saveCurrent/scheduleAuto 在 capture 后统一 syncStats（记录进行中 upsert、终局同 id 覆盖；不受 autoSave 开关影响），removeRecord/discardCurrent 同步 StatsRepo.removeMatch，统计失败不影响存档主链路；capture 在人机模式写入 aiSide/aiDifficulty，restore 经 loadFromRecord 恢复人机并续接 AI 调度，syncStats 的 mode 依次取 ai/remote/local。'
+    },
+    'data/AiRunner.ets': {
+        'layer': '本地 AI', 'role': 'AI 异步运行器：@Concurrent aiSearchTask（TaskPool 子线程）+ AiRunner.compute（JSON 入参/出参解析与 GameMove 结构校验）',
+        'tags': ['AiRunner', 'aiSearchTask', 'taskpool', 'Concurrent', 'TaskPool', 'JSON序列化', 'AiDecision', '异步'],
+        'note': 'aiSearchTask 仅接收一个 JSON 字符串并返回 JSON 字符串，不引用闭包/this/外部可变状态，内部只用入参、局部变量与 import 函数（chooseAiMove/parseAiDifficulty），全程 try/catch 失败返回 {"move":null}；compute 先 JSON.stringify 纯状态/配置再 new taskpool.Task + execute，返回后逐字段校验 move 结构，任何异常或非法结构返回 null（由 VM 兜底/看门狗处理）。'
     },
     'data/FeedbackService.ets': {
         'layer': '数据持久化', 'role': '触觉与短音效反馈单例：vibrator 短震（light/success/error）+ SoundPool 播放 rawfile/feedback 两个 WAV',
@@ -243,14 +248,14 @@ ROLES = {
         'note': '颜色型令牌统一使用 resources/base|dark/element/color.json 的成对键；本文件只放布局度量常量与动态纯函数映射，各页面统一引用。'
     },
     'view/pages/HomePage.ets': {
-        'layer': '界面', 'role': '首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet + 本机战绩 Sheet',
-        'tags': ['HomePage', 'Bento', 'ModeDialog', 'StatsSheet', '本机战绩', 'Sheet', '错峰入场', '统计胶囊', 'SessionCarrier', '条件渲染'],
-        'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载。'
+        'layer': '界面', 'role': '首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet（本地双人 / 局域网 / 人机对决 + 难度执子配置）+ 本机战绩 Sheet',
+        'tags': ['HomePage', 'Bento', 'ModeDialog', 'AiConfigPanel', 'StatsSheet', '本机战绩', 'Sheet', '错峰入场', '统计胶囊', 'SessionCarrier', '条件渲染', '人机对决', 'doStartAi'],
+        'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载；ModeDialog 改 Scroll + maxHeight 86% 可滚动，人机卡片点击展开难度（aiDifficultyLabel 四档）与执子（执先手/执后手）配置，doStartAi 调 vm.startAiGame（人类执先 → AI side=1，执后 → AI side=0）。'
     },
     'view/pages/GamePage.ets': {
-        'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认',
-        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'MoveListPanel', 'ExitDialog', 'moreMenuItems', '响应式', 'InviteDialog', '邀请二维码', 'onAreaChange', 'minimapUserMoved'],
-        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap。'
+        'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认（含人机思考态与 AI 难度胶囊）',
+        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'MoveListPanel', 'ExitDialog', 'moreMenuItems', '响应式', 'InviteDialog', '邀请二维码', 'onAreaChange', 'minimapUserMoved', 'AI 思考中', 'restartGame', 'cancelAiPending'],
+        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。'
     },
     'view/pages/HistoryPage.ets': {
         'layer': '界面', 'role': '历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除',
@@ -280,6 +285,8 @@ ROLES = {
 }
 
 CONCEPTS = [
+    {'name': '人机对决调度（本地 AI 接入）', 'desc': 'HomePage 人机配置 → vm.startAiGame 设 aiEnabled/aiSide/aiDifficulty → scheduleAiMoveIfNeeded（令牌 + 拟人延迟 + 看门狗）→ AiRunner.compute 经 TaskPool @Concurrent aiSearchTask 子线程 chooseAiMove → 回主线程校验令牌/局面/isLegal → commitMove 复用主链路 → 人类落子后再次调度；存档写 aiSide/aiDifficulty，restore 恢复续玩，战绩 mode=ai',
+     'files': ['view/pages/HomePage.ets', 'viewmodel/GameSessionVM.ets', 'data/AiRunner.ets', 'core/ai/AiEngine.ets', 'core/ai/AiTypes.ets', 'data/ArchiveService.ets']},
     {'name': '启动与路由', 'desc': 'UIAbility 加载 Index → 初始化规则/设置/存档/战绩库 → Navigation 栈路由 4 个子页',
      'files': ['entryability/EntryAbility.ets', 'pages/Index.ets', 'view/pages/HomePage.ets']},
     {'name': '本机战绩与扫码反馈', 'desc': 'ArchiveService.capture 后 syncStats → StatsRepo.upsertMatch（relationalStore）→ HomePage StatsSheet 展示；LanPage 扫码反馈走 FeedbackService（vibrator + SoundPool），权限拒绝引导去设置',

@@ -77,6 +77,22 @@ export class UndoManager {
     return top;
   }
 
+  /**
+   * 撤销一步但不扣配额（仍入重做栈保持双栈一致）。
+   * 供人机模式「一次撤销回退两手」的第二手使用：配额已在第一手扣除。
+   */
+  undoNoQuota(): MoveRecord | null {
+    if (this.undoStack.length === 0) {
+      return null;
+    }
+    const top: MoveRecord | undefined = this.undoStack.pop();
+    if (top === undefined) {
+      return null;
+    }
+    this.redoStack.push(top);
+    return top;
+  }
+
   /** 重做一步。成功返回该记录；失败返回 null。不返还配额 */
   redo(): MoveRecord | null {
     if (!this.canRedo()) {

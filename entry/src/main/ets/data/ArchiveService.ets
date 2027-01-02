@@ -104,6 +104,11 @@ export class ArchiveService {
       undoUsed: vm.undoUsed,
       snapshot: ''
     };
+    // 人机对局写入 AI 配置（本地/联机不写，保持旧档形态与兼容）
+    if (vm.aiEnabled) {
+      record.aiSide = vm.aiSide;
+      record.aiDifficulty = vm.aiDifficulty as number;
+    }
     return record;
   }
 
@@ -172,7 +177,10 @@ export class ArchiveService {
     return record === null ? '' : JSON.stringify(record);
   }
 
-  /** 从存档恢复对局 VM */
+  /**
+   * 从存档恢复对局 VM（含人机对局：loadFromRecord 恢复 aiSide/aiDifficulty 并继续 AI 调度）。
+   * 跨设备接续（Index）与历史继续（HistoryPage）均走此处。
+   */
   public restore(record: GameRecord): GameSessionVM | null {
     const vm: GameSessionVM = new GameSessionVM();
     if (!vm.loadFromRecord(record)) {
@@ -207,7 +215,7 @@ export class ArchiveService {
   /** 存档记录 -> 本机战绩库（单局 upsert；同一 recordId 覆盖进行中行；失败静默降级） */
   private syncStats(record: GameRecord, vm: GameSessionVM): void {
     try {
-      const mode: string = vm.isRemote() ? 'remote' : 'local';
+      const mode: string = vm.aiEnabled ? 'ai' : (vm.isRemote() ? 'remote' : 'local');
       const stat: MatchStat | null = matchStatFromRecord(record, mode);
       if (stat === null) {
         return;

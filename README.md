@@ -1,6 +1,6 @@
 # 万弈坊 · HarmonyOS 五棋合一
 
-一款鸿蒙原生（ArkTS / Stage 模型 / API 26）的五棋合一应用：**五子棋、中国象棋、国际象棋、围棋（中国数子法）、中国跳棋**，支持本地双人同屏、局域网联机、棋谱存档与断点续玩、复盘、视口缩放与小地图、跨设备接续与系统云备份。
+一款鸿蒙原生（ArkTS / Stage 模型 / API 26）的五棋合一应用：**五子棋、中国象棋、国际象棋、围棋（中国数子法）、中国跳棋**，支持本地双人同屏、人机对决（本地 AI 四档难度）、局域网联机、棋谱存档与断点续玩、复盘、视口缩放与小地图、跨设备接续与系统云备份。
 
 > 规则引擎纯逻辑离线运行，不依赖任何服务端。
 
@@ -25,6 +25,14 @@
 - **撤销 / 重做**：撤销有次数配额（设置中可调 0~50 或 `-1` 无限），重做不返还配额；新走法会清空重做栈。
 - **复盘**：对局中随时进入只读复盘，单步前后 / 首尾跳转、自动播放、点击步数列表直达某手；复盘不消耗撤销配额、不改棋谱。
 - **认输 / 弃一手**：认输直接判定负；围棋在「⋯」菜单里提供「弃一手」。
+- **人机对决（本地 AI，离线零 token）**：
+  1. 首页选棋种 → 底部 Sheet 选「人机对决」卡片展开配置（小屏可上下滑动）；
+  2. **难度四档**：入门 / 普通 / 困难 / 大师（默认普通），档位决定搜索深度、时间预算与失误率；
+  3. **执子**：可执先手或执后手（默认执先手）；执后手时 AI 先走；
+  4. 点「开始人机对局」进入对局页：轮到 AI 时状态行显示「AI 思考中…」，短暂拟人延迟后自动落子；期间棋盘点击、弃一手均被忽略，仍可认输；
+  5. **撤销**：人机模式一次撤销回到你的回合（AI 应手后撤销会同时退回 AI 与你各一手，只扣 1 次撤销配额）；人机模式不提供重做；
+  6. **新局**：保留当前 AI 难度与执子重新开局（执后手时 AI 自动先走）；**认输**按人类一方结算；
+  7. 人机对局同样支持复盘、自动保存/手动保存、历史继续（继续人机局会接着让 AI 走，AI 尚待落子时自动续走）、跨设备接续；战绩面板「最近对局」标注「人机」，战绩库 `mode='ai'`。
 - **局域网联机**：
   1. 双方连接同一 Wi-Fi，打开「局域网对战」；
   2. 一方选棋种点「创建房间」，页面自动广播房间（UDP，每 2 秒一包）；
@@ -45,7 +53,7 @@
 
 - **语言与框架**：ArkTS（严格模式）+ ArkUI 声明式 UI（`Navigation` / `NavDestination` / `Canvas` / `@Observed` / `@ObjectLink` / `@Watch`）
 - **应用模型**：Stage 模型，单 `UIAbility` + `BackupExtensionAbility` 云备份扩展
-- **系统能力**：`@kit.NetworkKit`（TCP / UDP Socket、网络信息）、`@kit.ScanKit`（二维码生成 `generateBarcode` / 扫码 `scanBarcode`）、`@kit.ImageKit`（`PixelMap`）、`@kit.ArkData`（`relationalStore` 本机战绩库 SQLite）、`@kit.SensorServiceKit`（`vibrator` 触觉反馈）、`@kit.MediaKit` + `@kit.AudioKit`（`SoundPool` 短音效）、`@ohos.data.preferences`（设置持久化）、`@ohos.file.fs`（棋谱文件）、`@kit.AbilityKit`（跨设备接续、相机权限 `abilityAccessCtrl`）、`@kit.PerformanceAnalysisKit`（`hilog`）
+- **系统能力**：`@kit.ArkTS`（`taskpool` / `@Concurrent` 本地 AI 子线程计算）、`@kit.NetworkKit`（TCP / UDP Socket、网络信息）、`@kit.ScanKit`（二维码生成 `generateBarcode` / 扫码 `scanBarcode`）、`@kit.ImageKit`（`PixelMap`）、`@kit.ArkData`（`relationalStore` 本机战绩库 SQLite）、`@kit.SensorServiceKit`（`vibrator` 触觉反馈）、`@kit.MediaKit` + `@kit.AudioKit`（`SoundPool` 短音效）、`@ohos.data.preferences`（设置持久化）、`@ohos.file.fs`（棋谱文件）、`@kit.AbilityKit`（跨设备接续、相机权限 `abilityAccessCtrl`）、`@kit.PerformanceAnalysisKit`（`hilog`）
 - **声明权限**：`INTERNET`、`GET_NETWORK_INFO`、`CAMERA`（user_grant，含 `reason` / `usedScene`）、`VIBRATE`（system_grant，扫码反馈短震动）
 - **运行环境**：`targetSdkVersion 26.0.0` / `compatibleSdkVersion 26.0.0`，HarmonyOS 设备（手机 / 平板 / 2in1）
 
@@ -96,9 +104,10 @@ entry/src/main/ets/
 │   ├── record/                     MoveRecorder · UndoManager
 │   ├── replay/                     ReplayEngine
 │   ├── anim/                       MoveEffects（棋局动效推导：胜线/提子/移动/时间常量）
+│   ├── ai/                         本地 AI 引擎：AiTypes · AiEngine · NegamaxSearch · 五棋种 AI
 │   └── net/                        LanProtocol · LanMatch
 ├── data/                           SettingsStore · RecordRepo · AutoSaveService
-│                                   · ArchiveService · LanTransport
+│                                   · ArchiveService · LanTransport · AiRunner（TaskPool）
 ├── viewmodel/                      GameSessionVM · SessionCarrier
 └── view/
     ├── pages/                      Home / Game / History / Settings / Lan
@@ -188,7 +197,16 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 - 落子动画：`easeOutBack` 回弹缩放 + 红色扩散涟漪（260ms，16ms 帧循环），定时器在组件销毁时清理。
 - **棋局动效**：纯逻辑 `core/anim/MoveEffects.buildBoardEffect` 由前后局面 + 最后一手推导 `placedNode / moveFrom / moveTo / path / captured / winLine / winSide / kind`（不修改任何游戏状态，不依赖系统 Kit）；`BoardView` 在 `moves` 恰好 +1 且非复盘时触发，与落子回弹/合法点呼吸/将军光环共用同一帧循环（`ensureLoop/tickAnim`）。绘制层在移动棋子飞行期间隐藏终点真实棋子、五子棋胜线棋子由特效层接管（避免重影），播放仍处于 world 变换内，缩放/平移下坐标正确；联机放置类棋种由 `lastMoveNode` 合成放置走法复用同一套逻辑。撤销/新局/载入记录/进入复盘/销毁时立即清理 `activeEffect`。
 
-#### ⑧ 鸿蒙系统能力接入
+#### ⑧ 本地 AI 引擎与人机调度
+
+- **纯逻辑 AI（`core/ai/`）**：`chooseAiMove(gameType, state, config, difficulty, options)` 为唯一入口，按棋种分派（五子棋模式分搜索 / 象棋·国象·跳棋 negamax+alpha-beta+quiescence / 围棋启发+2 层浅搜索）；`listLegalMoves` 以 `isLegal` 过滤伪合法走法；返回前再 `isLegal` 复核并回退合法首项；四档 `AiProfile` 决定预算/深度/失误率/思考延迟。不引系统 Kit、不修改入参、不持有静态可变状态，可 Node 直测。
+- **异步调度（`data/AiRunner.ets`）**：`@Concurrent` 顶层函数 `aiSearchTask(payloadJson: string): string` 经 `taskpool.Task` + `taskpool.execute` 在子线程计算，入参/出参只用 JSON 字符串（`state` 先在 VM 侧 `JSON.parse(JSON.stringify())` 成纯数据），函数体内不捕获 `this`/闭包/模块可变状态，全程 try/catch 失败返回 `{"move":null}`；主线程回包后 `sanitizeMove` 逐字段校验 `GameMove` 结构，任何异常返回 `null`。
+- **VM 调度（`GameSessionVM`）**：`aiEnabled / aiSide / aiDifficulty / aiThinking` + `startAiGame / restartGame / cancelAiPending / scheduleAiMoveIfNeeded / isAiTurn / humanSide`。每次开始思考递增 `aiToken`，取消（撤销/新局/认输/进复盘/读档/离页/关联机）同样递增并清定时器，旧异步结果按令牌丢弃；`thinkDelayMs` 拟人延迟后开始计算；看门狗在 `timeBudgetMs + 4500ms` 未回时作废旧令牌并同步 `chooseAiMove(..., { timeBudgetMs: 60, maxDepth: 1, blunderRate: 0.5 })` 兜底，避免永远「AI 思考中」。
+- **落子复用主链路**：AI 决策校验合法后直接 `commitMove(move)`（走法记录、撤销栈、自动保存、战绩、终局刷新全部复用）；非法/为 null 时回退 `listLegalMoves` 首项，无着可走时围棋走 pass、其它棋种判 AI 认输。人类 `commitMove` 后自动触发 AI 调度；`onTapNode / passTurn` 在 AI 回合或思考中守卫；`resign` 先取消 AI。
+- **撤销语义**：AI 模式一次撤销回到人类回合（最多回退两手），只扣 1 次配额；第二手通过 `UndoManager.undoNoQuota()` 回退（仍入重做栈保持双栈一致）；`canRedo` 在 AI 模式返回 false。AI 先手首手被撤销（历史耗尽）时自动重新调度 AI，避免轮到 AI 却无人走子。
+- **存档与战绩**：`GameRecord` 新增可选 `aiSide / aiDifficulty`（schemaVersion 仍为 1，旧档/非法值忽略视为本地局，`parseContinueRecord` 同步清洗）；`ArchiveService.capture` 在人机模式写入字段，`restore → loadFromRecord` 恢复 AI 配置并续接调度（历史继续、断点续玩、跨设备接续自动生效）；`syncStats` 的 `mode` 取 `ai / remote / local`。
+
+#### ⑨ 鸿蒙系统能力接入
 
 - **跨设备接续**：`module.json5` 开启 `continuable`；源端 `onContinue` 把当前对局序列化为 `GameRecord` JSON 写入 `wantParam`（<100KB 校验，无对局返回 `REJECT`），并关闭 Navigation 页面栈自动恢复；对端 `onCreate/onNewWant` 仅在 `CONTINUATION` 启动原因下把记录交给 `Index` 消费，自动恢复并进入对局页；补实现 `onWindowStageRestore`。
 - **应用设置**：`SettingsStore` 基于 Preferences 持久化，`Index` 启动时 `await` 加载后再消费接续记录，避免首屏读到默认值。
@@ -210,11 +228,11 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 
 ### 6. 质量保障
 
-- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端、本机战绩统计、棋局动效与回归用例；当前 **545 项断言全部通过**（静态校验 401 + 核心规则 47 + 缺陷探针 3 + 针对性回归 16 + 易错清单回归 14 + 扫码组队 20 + 本机体验 19 + 棋局动效 25）。
+- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端、本机战绩统计、棋局动效与回归用例；当前 **753 项断言全部通过**（静态校验 550 + 核心规则 47 + 缺陷探针 3 + 针对性回归 16 + 易错清单回归 14 + 扫码组队 20 + 本机体验 19 + 棋局动效 25 + 本地 AI 引擎 42 + 人机模式 17），10 组套件约 9s。
 - **项目内文档**：
-  - `.workbuddy/code-index/CODE_INDEX.md` —— 架构与符号速查（覆盖全部 43 个业务源码）
+  - `.workbuddy/code-index/CODE_INDEX.md` —— 架构与符号速查（覆盖全部 52 个业务源码）
   - `.workbuddy/code-index/code-index.html` —— 离线可搜索代码索引页（支持符号检索与源码定位）
-  - `.workbuddy/code-index/PITFALLS.md` —— 71 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势 / 扫码 / 战绩与反馈 / Canvas 棋局动效）
+  - `.workbuddy/code-index/PITFALLS.md` —— 82 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势 / 扫码 / 战绩与反馈 / Canvas 棋局动效 / 本地 AI / 人机调度与 TaskPool）
   - `.workbuddy/code-index/TEST_BASELINE.md` —— 测试基线、修复记录与复现命令
   - `.workbuddy/code-index/HARMONYOS_API_NOTES.md` —— 鸿蒙官方 API 核对笔记
 
@@ -253,6 +271,8 @@ GitHub Releases 提供各版本产物：
 - `wanyifang-v1.2.0-source.zip`：与 tag 一致的源码压缩包。
 - 历史版本：`v1.1.0`（界面与动效升级）、`v1.0.0`（首个公开版本）。
 
+**v1.3.0 更新要点**：人机对决模式接入（首页人机卡片 + 四档难度 入门/普通/困难/大师 + 执子选择；对局页「AI 思考中」与人机胶囊；TaskPool `@Concurrent` 子线程计算 + 令牌防过期 + 看门狗兜底；AI 走子复用 commitMove 主链路；人机撤销回到人类回合只扣 1 次配额、禁用重做；新局保留 AI 配置；存档 aiSide/aiDifficulty 续玩/跨设备接续、战绩 mode='ai'）。
+
 **v1.2.0 更新要点**：局域网扫码组队（主机邀请二维码 / 客机扫码进房）；本机战绩库（SQLite）与首页「本机战绩」面板；相机权限被拒引导「去设置」；扫码成功/失败震动与音效；对局页视觉重排（禁用态可读性、棋谱面板撑满余高、小地图玻璃卡片默认停靠棋盘右上角、棋盘卡面）；五棋种棋局动效（五子棋连五光带 + 棋子消散、围棋提子、象棋/国象吃子滑行、跳棋分段跳跃）。
 
 ---
@@ -263,6 +283,10 @@ GitHub Releases 提供各版本产物：
 - UDP 房间广播与 Socket 通信运行在 UI 线程，极端场景可迁移至 Worker/taskpool。
 - 跨设备接续与系统云备份依赖真机系统能力，当前按官方文档规范实现并通过静态/逻辑测试，尚需真机联调确认。
 - 扫码组队依赖相机与 `@kit.ScanKit`（部分设备 syscap 可能不支持），二维码生成/扫码失败均已降级为提示并保留 UDP 房间列表加入；真机扫码、相机权限拒绝与跨 Wi-Fi 场景尚需真机验收。
+- 人机对局 TaskPool 子线程在真机上的实际耗时/并发表现需真机验收（当前按官方 `@Concurrent` 约束实现并编译通过）；看门狗在任务池异常时以 60ms/1 层快速兜底，棋力会明显下降但不卡死。
+- AI 棋力：象棋/国象仅 1~3 层可用深度，五子棋深层受时间预算截断，围棋为启发式 + 2 层浅搜索；EASY/NORMAL 存在随机失误率，属娱乐向强度。
+- 跨设备接续人机局依赖系统接续能力（同账号/WLAN+蓝牙）；接续后若轮到 AI 会自动续走，若接续瞬间处于延迟/计算中则以恢复后的回合为准重新调度。
+- 人机模式禁用重做、撤销整回合语义与本地双人不同；AI 先手首手被撤销会自动重新思考一手。
 - 发布包需开发者自行签名；HMOS 上架所需的软著与 App 备案等资质不在代码范畴内。
 
 ---

@@ -1,8 +1,8 @@
 # 万弈坊 · 容易出错的问题清单（PITFALLS）
 
 > 适用工程：`E:/rabbish/wanyifang`（鸿蒙原生 ArkTS / API 23+，五棋合一「万弈坊」）
-> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」、第 11 类「Canvas 棋局动效」、第 12 类「本地 AI 与搜索」）　扫描范围：`entry/src/main/ets` 全部 51 个业务文件 + 7 个配置/资源文件（含 2 个反馈 WAV）
-> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性、本机战绩、扫码与 Canvas 棋局动效、本地 AI 搜索 12 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`、`ai-regression.mjs`）的依据。
+> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」、第 11 类「Canvas 棋局动效」、第 12 类「本地 AI 与搜索」与第 13 类「人机对决与 TaskPool 调度」）　扫描范围：`entry/src/main/ets` 全部 52 个业务文件 + 7 个配置/资源文件（含 2 个反馈 WAV）
+> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性、本机战绩、扫码与 Canvas 棋局动效、本地 AI 搜索、人机调度与 TaskPool 13 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`、`ai-regression.mjs`、`ai-mode-regression.mjs`）的依据。
 > 行号以本轮修复后重建的索引（`index.json`）为准；若后续重构导致行号漂移，优先按「符号名」定位。
 
 ## 目录
@@ -21,7 +21,8 @@
 | 10. 本机战绩与反馈 | P59–P65 | 7 |
 | 11. Canvas 棋局动效 | P66–P71 | 6 |
 | 12. 本地 AI 与搜索 | P72–P76 | 5 |
-| **合计** | | **76** |
+| 13. 人机对决与 TaskPool 调度 | P77–P82 | 6 |
+| **合计** | | **82** |
 
 ---
 
@@ -657,7 +658,7 @@
 - **错误表现**：调用 AI 后原局面被改动、连续两局/连续两次调用结果串味、并发或回放时状态错乱；ArkTS 编译失败（any/unknown/无类型字面量/import 非置顶）。
 - **根因**：直接改动 `state.board` 或复用模块级静态缓存数组；把节点计数/截止时间做成静态字段；ArkTS 严格模式禁用 `any/unknown`、`Object.assign`、双断言与裸对象字面量。
 - **正确做法**：AI 只读 `state`，模拟走子一律 `rules.applyMove` 返回新状态或 `board.slice()`；搜索计数/截止时间放每次调用新建的类实例（`NegamaxSearch` / `GomokuSearch`）或局部变量；对象字面量全部写显式接口类型；`core/ai` 只 import core 内部相对路径（不引系统 Kit 与 data/view/viewmodel）；注释也不出现禁用英文词。
-- **官方依据/自查**：`ai-regression.mjs`「入参 state 未被修改」「core/ai 下 8 个文件：无系统 Kit…」「AiEngine 分派五棋种入口…」；`pitfalls-regression.mjs` 全工程静态扫描（51 文件）。
+- **官方依据/自查**：`ai-regression.mjs`「入参 state 未被修改」「core/ai 下 8 个文件：无系统 Kit…」「AiEngine 分派五棋种入口…」；`pitfalls-regression.mjs` 全工程静态扫描（52 文件）。
 
 ### P75 · 五子棋禁手与围棋 pass/提子逻辑遗漏
 - **风险等级**：中
@@ -677,6 +678,58 @@
 
 ---
 
+## 13. 人机对决与 TaskPool 调度
+
+### P77 · `@Concurrent` 任务函数引用闭包/`this`/同模块非导入变量导致编译失败或子线程报错
+- **风险等级**：高
+- **典型位置**：`data/AiRunner.ets`（`aiSearchTask`）
+- **错误表现**：编译报「并发函数内不能使用闭包/this/外部变量」；或真机子线程执行时找不到同文件顶层辅助函数（`isKnownGameType` 等）。
+- **根因**：TaskPool 并发函数在子线程模块上下文中执行，只能使用入参、局部变量与 `import` 进来的函数/常量；直接读模块级辅助函数、`this`、VM 字段或闭包变量都不合法。
+- **正确做法**：`aiSearchTask` 只收一个 JSON 字符串、只返回 JSON 字符串；判断逻辑（棋种字符串、字段类型）全部内联成局部表达式，只调用 `import` 的 `chooseAiMove/parseAiDifficulty`；`try/catch` 包住全流程，异常返回 `{"move":null,"score":0,"depth":0,"nodes":0,"elapsedMs":0}`；主线程侧用 `new taskpool.Task(aiSearchTask, payloadJson)` + `taskpool.execute(task)`，不把 `@Observed` 代理直接跨线程传，先 `JSON.parse(JSON.stringify(state))` + `JSON.stringify` 成纯字符串。
+- **官方依据/自查**：`ai-mode-regression.mjs`「AiRunner：@kit.ArkTS taskpool + @Concurrent 导出任务 + try/catch + JSON 断言与字段校验」（任务体内无 `this.`、含 try/catch 与 JSON 断言）；hvigor `CompileArkTS` 通过。
+
+### P78 · 异步 AI 结果过期回写：撤销/新局/认输/复盘后旧的思考结果又落了一子
+- **风险等级**：高
+- **典型位置**：`viewmodel/GameSessionVM.ets`（`aiToken` / `scheduleAiMoveIfNeeded` / `onAiSearchDone` / `cancelAiPending`）
+- **错误表现**：用户点撤销或开新局后，几百毫秒前发出的 AI 结果回来把子落在新局/复盘盘面上，或把 `aiThinking` 误清导致后续卡死。
+- **根因**：`taskpool` 计算无法真正中断；若回主线程只判断 `aiThinking`，会被新一轮思考的 `true` 骗过；若任何取消路径不递增令牌，旧结果会被当作当前决策。
+- **正确做法**：每次 `scheduleAiMoveIfNeeded` 取 `token = ++aiToken`；`cancelAiPending()` 统一 `aiToken++` + `aiThinking=false` + 清延迟与看门狗定时器，在撤销/新局/认输/进复盘/读档/离页/关联机/重新调度处调用；回包先比 `token !== aiToken` → 直接 return（不碰任何状态），令牌一致时才复核 `aiEnabled / !isRemote / !replayActive / state.status===PLAYING / sideToMove===aiSide`，不满足仅置 `aiThinking=false`。
+- **官方依据/自查**：`ai-mode-regression.mjs`「调度链」「生命周期」断言；手工：思考中连点撤销/新局/复盘/认输，盘面无额外落子。
+
+### P79 · 定时器/看门狗未清理，或任务池异常导致永久「AI 思考中」
+- **风险等级**：高
+- **典型位置**：`viewmodel/GameSessionVM.ets`（`aiDelayTimer` / `aiWatchdog` / `onAiWatchdog`）、`view/pages/GamePage.ets`（`aboutToDisappear`）
+- **错误表现**：离开对局页后定时器仍在跑并回写 VM；页面上「AI 思考中…」永不消失、棋盘永远不能操作。
+- **根因**：拟人延迟与看门狗均为 `setTimeout`；`taskpool` 可能因任务池 busy/异常永不返回；页面销毁只停 UI 定时器（`CheckPill`/自动播放）而忘了 VM 内定时器。
+- **正确做法**：`scheduleAiMoveIfNeeded` 保存两个句柄（重置前先 `clearTimeout`），`cancelAiPending/clearAiWatchdog/applyAiDecision` 统一清零并置 `-1`；看门狗时长取 `profile.timeBudgetMs + 4500`，到点若令牌未变仍 `aiThinking` 则作废旧令牌并同步 `chooseAiMove(..., { timeBudgetMs: 60, maxDepth: 1, blunderRate: 0.5 })` 走同一 `applyAiDecision` 兜底；`GamePage.aboutToDisappear` 先 `vm.cancelAiPending()` 再 `closeRemote()`。不要在 UI 层新增会泄漏的呼吸动画定时器。
+- **官方依据/自查**：`ai-mode-regression.mjs`「startAiGame / restartGame / cancelAiPending / scheduleAiMoveIfNeeded 齐全」「调度链」；`anim-regression.mjs` 清理类断言仍通过。
+
+### P80 · AI 回合/思考中未守卫人工输入，或 AI 走子另写一套状态推进
+- **风险等级**：高
+- **典型位置**：`viewmodel/GameSessionVM.ets`（`onTapNode` / `passTurn` / `resign` / `commitMove` / `applyAiDecision`）
+- **错误表现**：AI 思考中人类还能落子造成两子连走/回合错乱；AI 落子不进走法记录或撤销栈、不触发自动保存/终局刷新/战绩；AI 认输把认输算到人类头上。
+- **根因**：`onTapNode` 只看 `sideToMove` 没看 `aiThinking`；直接写 `state = applyMove(...)` 绕过 `commitMove`；`resign(this.state.sideToMove)` 在 AI 回合时把认输方当成 AI。
+- **正确做法**：`onTapNode` 与 `passTurn` 在 `aiEnabled && (aiThinking || state.sideToMove === aiSide)` 时直接 return；`resign(side)` 开头先 `cancelAiPending()` 再改终局；`applyAiDecision` 校验合法后只调 `commitMove(move)`（复用走法记录/撤销栈/自动保存/战绩/终局），非法/为 null 回退 `listLegalMoves` 首项，无着可走时围棋走 `MoveFlag.PASS`、其它棋种 `resign(aiSide)`；人类 `commitMove` 末尾按需 `scheduleAiMoveIfNeeded()`（AI 自己提交后 `sideToMove` 已变不会重复触发）；对局页认输按 `vm.aiEnabled ? vm.humanSide() : state.sideToMove` 提交。
+- **官方依据/自查**：`ai-mode-regression.mjs`「commitMove 后触发调度…」「人工输入守卫…」。
+
+### P81 · 人机撤销配额/重做语义错乱，或 AI 先手首手撤销后死锁
+- **风险等级**：中
+- **典型位置**：`viewmodel/GameSessionVM.ets`（`undo` / `undoAiRound` / `canRedo`）、`core/record/UndoManager.ets`（`undoNoQuota`）
+- **错误表现**：撤销 AI 应手要扣 2 次配额或只退 AI 不退人类，撤销后仍轮到 AI 立刻又走；AI 模式重做让 AI 重算出现歧义；执后手时撤销 AI 首手后棋盘停住无人可走。
+- **根因**：`UndoManager.undo()` 每次调用都扣配额；`canRedo` 未排除 AI 模式；AI 先手且人类未落子时撤掉首手后 `sideToMove=aiSide` 但撤销流程约定不自动调度。
+- **正确做法**：`undo()` 在 AI 模式转 `undoAiRound()`：先 `cancelAiPending()`，第一手用 `undoManager.undo()` 扣 1 次配额；若撤的是 AI 着法且上一手为人类，再用 `undoManager.undoNoQuota()` 退第二手（不额外扣配额，仍入重做栈保持双栈一致）；`undoUsed` 仍按 `undoLimit - getRemaining()` 计算；`canRedo` 加 `!this.aiEnabled`；撤销末尾仅当 `isAiTurn()`（历史耗尽，AI 先手首手被撤）才重新 `scheduleAiMoveIfNeeded()`，其余情况轮到人类不自动触发。
+- **官方依据/自查**：`ai-mode-regression.mjs`「undoNoQuota 撤销一步不扣配额且进入重做栈」「撤销/重做：人机两步行只扣 1 次配额，canRedo 在 AI 模式禁用」；`core-baseline.mjs` UndoManager 既有断言不变。
+
+### P82 · 人机存档/旧档兼容与战绩 mode 漏接
+- **风险等级**：中
+- **典型位置**：`core/model/GameRecord.ets`（`aiSide?/aiDifficulty?`、`isValidAiSideValue/isValidAiDifficultyValue`、`parseContinueRecord`）、`data/ArchiveService.ets`（`capture/restore/syncStats`）、`viewmodel/GameSessionVM.ets`（`loadFromRecord`）
+- **错误表现**：人机局续玩后变成双人同屏（AI 不再走）；旧档无 AI 字段被误当人机或解析抛异常；战绩把联机/人机都记成 `local`；`createDefaultConfig` 之外的脏值（`aiSide=9`）导致换边。
+- **根因**：`GameRecord` 原无 AI 字段；若提升 `RECORD_SCHEMA_VERSION` 会破坏旧档解析；`syncStats` 原只有 remote/local 两分支；`restore` 只重放 moves 不恢复 AI 状态。
+- **正确做法**：字段保持可选（schema 仍为 1），`parseContinueRecord` 与 `loadFromRecord` 双端校验（`aiSide` 仅 0/1 整数、`aiDifficulty` 仅 0~3 整数，任一非法或缺省即忽略视为本地局）；`capture` 仅 `vm.aiEnabled` 时写 `record.aiSide/aiDifficulty`；`loadFromRecord` 头部先取消 AI 并复位字段，末尾合法时恢复 `aiEnabled/aiSide/aiDifficulty` 并 `scheduleAiMoveIfNeeded()`（历史继续/断点续玩/跨设备接续均经 `restore → loadFromRecord` 自动生效）；`syncStats` 用 `vm.aiEnabled ? 'ai' : (vm.isRemote() ? 'remote' : 'local')` 保留旧断言子串。
+- **官方依据/自查**：`ai-mode-regression.mjs`「AI 字段校验」「parseContinueRecord…」「ArchiveService…」；`local-exp-regression.mjs` 原 `mode`/战绩断言仍通过。
+
+---
+
 ## 自查命令（在 `E:/rabbish/wanyifang` 下执行）
 
 ```bash
@@ -690,4 +743,5 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/anim-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-mode-regression.mjs
 ```

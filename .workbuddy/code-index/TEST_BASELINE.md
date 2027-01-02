@@ -486,3 +486,72 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 - 五子棋深层搜索（HARD 4 层 / MASTER 6 层）在 15/19 路复杂局面下会被时间预算提前截断（保留已完成深度结果），战术强度依赖根启发排序；禁手仅覆盖规则层已有的黑棋长连 basic 级，三三/四四禁手待规则层 Phase 2 同步。
 - 围棋为启发式 + 2 层浅搜索（未实现蒙特卡洛/随机 rollout，`playoutLimit` 四档均为 0），19 路中后盘候选按邻域上限 90 截断，棋力与死活判断有限；`consecutivePasses>=1` 时若己方仍有气<=2 的棋块会持续落子而不 pass，极端收束阶段可能拖延终局。
 - 多人跳棋（3~6 人）仅保证「不崩溃且合法」，评估以「己方分减最强对手分」近似零和，结算由规则层 `finishedOrder` 判定，棋力未针对多人策略调优；性能只在 Node 环境测量，真机 ArkTS 运行时的实际耗时与 UI 线程占用需真机确认（建议后续放入 taskpool）。
+
+---
+
+## 13. Phase 2：人机对决模式接入（2027-01-02）
+
+### 13.1 改动范围
+
+| 文件 | 改动 |
+| --- | --- |
+| `data/AiRunner.ets`（新增） | `@Concurrent export function aiSearchTask(payloadJson: string): string`（TaskPool 子线程，只用入参/局部变量 + import 的 `chooseAiMove/parseAiDifficulty`，全程 try/catch 失败返回 `{"move":null,...}`）；`AiRunner.compute` 用 `new taskpool.Task(...)` + `taskpool.execute` 调度，回包 `sanitizeMove` 逐字段校验 `GameMove` 结构，任何异常/非法返回 null |
+| `viewmodel/GameSessionVM.ets` | 新增 `aiEnabled/aiSide/aiDifficulty/aiThinking`、`aiToken/aiWatchdog/aiDelayTimer`、`isAi/isAiTurn/humanSide/startAiGame/restartGame/cancelAiPending/scheduleAiMoveIfNeeded` 与私有 `dispatchAiSearch/onAiSearchDone/onAiWatchdog/applyAiDecision/isLegalAiMove/cloneStateForAi/undoAiRound`；AI 走子复用 `commitMove`；非法回退 `listLegalMoves` 首项 / 围棋 pass / 其它认输；`onTapNode/passTurn` AI 回合守卫；`resign/enterReplay/loadFromRecord/closeRemote/startNewGame` 取消思考；`exitReplay/commitMove` 按需调度；`undo` AI 两步行只扣 1 次配额；`canRedo` AI 模式禁用；`loadFromRecord` 恢复 AI 并续接调度 |
+| `core/record/UndoManager.ets` | 新增 `undoNoQuota()`：撤销一步不扣配额、仍入重做栈（既有契约与测试不变） |
+| `core/model/GameRecord.ets` | 可选 `aiSide?/aiDifficulty?`（schema 仍为 1）+ `isValidAiSideValue/isValidAiDifficultyValue`；`parseContinueRecord` 清洗非法/缺省 AI 字段 |
+| `data/ArchiveService.ets` | `capture` 人机模式写入 `aiSide/aiDifficulty`；`syncStats` mode 改为 `vm.aiEnabled ? 'ai' : (vm.isRemote() ? 'remote' : 'local')`；`restore` 经 `loadFromRecord` 自动恢复人机并续接（注释补充） |
+| `view/pages/HomePage.ets` | ModeDialog 改 `Scroll` + `constraintSize({ maxWidth: 640, maxHeight: '86%' })`；新增「人机对决」卡片与 `AiConfigPanel`（四档难度 `aiDifficultyLabel` 胶囊、执先手/执后手、开始人机对局按钮）、`doStartAi()` 调 `vm.startAiGame`；首页副标题与战绩副标题/最近对局更新（人机） |
+| `view/pages/GamePage.ets` | `statusLine` 思考中显示「AI 思考中…」；状态栏新增「人机 · 难度」胶囊（状态文本 layoutWeight 1 避免挤爆）；本地「新局」改 `vm.restartGame()`（仍先 `clearCurrentGame()`，联机分支原样保留）；认输按 `vm.aiEnabled ? humanSide() : sideToMove`；`aboutToDisappear` 调 `vm.cancelAiPending()` |
+| 索引/文档/测试 | `build_index.py` 补 AiRunner 角色与 VM/HomePage/GamePage/ArchiveService/GameRecord/UndoManager 说明 + 新人机调度概念链路并重建索引（52 文件）；`PITFALLS.md` 新增第 13 类 P77–P82；`README.md` 玩法/技术解析/质量保障更新；`pitfalls-regression.mjs` 索引文件数 51 → 52；新增 `.workbuddy/tests/ai-mode-regression.mjs` |
+
+未修改 `core/ai/` 算法语义（只读参考）；未执行 git 命令。
+
+### 13.2 hvigor 编译验证
+
+```bash
+cd E:/rabbish/wanyifang && DEVECO_SDK_HOME="D:/developer/DevEco Studio/sdk" "D:/developer/DevEco Studio/tools/hvigor/bin/hvigorw.bat" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+```
+
+| 任务 | 结果 |
+| --- | --- |
+| `CompileArkTS` | **通过**（0 error；`@Concurrent` / `taskpool.Task` / `taskpool.execute` 写法一次编译通过；WARN 均为 `LanPage` 既有 `showToast`/`AlertDialog` deprecated 提示） |
+| `PackageHap` | **通过**（HAP 已重新打包） |
+| `SignHap` | 失败（本机无证书 `Invalid storeFile value`，预期内） |
+
+### 13.3 复测结果（全部通过）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/anim-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-mode-regression.mjs
+```
+
+| 套件 | 结果 | 说明 |
+| --- | --- | --- |
+| 静态校验 | **550/550 通过，0 失败** | 索引重建：52 文件、229 index imports、262 src imports、7 配置 |
+| 核心基线 | **47/47 通过，0 失败** | UndoManager 既有断言不变（新增 `undoNoQuota` 不影响） |
+| 已知缺陷探针 | **3/3 修复验证通过** | FIX-1/FIX-2/FIX-3 输出一致 |
+| 针对性回归 | **16/16 通过，0 失败** | 含新增/改动文件无 any/unknown/Object.assign/双断言 |
+| 易错清单回归 | **14/14 通过，0 失败** | 索引文件数断言 51 → 52；52 文件静态扫描通过 |
+| 扫码组队回归 | **20/20 通过，0 失败** | 既有断言未改动 |
+| 本机体验回归 | **19/19 通过，0 失败** | 含 `vm.isRemote() ? 'remote' : 'local'` 子串仍保留 |
+| 棋局动效回归 | **25/25 通过，0 失败** | 既有断言未改动 |
+| 本地 AI 回归 | **42/42 通过，0 失败** | `core/ai` 未改语义，42 项全绿 |
+| 人机模式回归（新增） | **17/17 通过，0 失败** | 纯逻辑：GameRecord AI 字段校验与旧档清洗、UndoManager.undoNoQuota 配额/重做栈、五棋 aiSupportsGame + 默认配置、四档标签/profile；静态：VM 字段与调度链（令牌/延迟/看门狗/复用 commitMove/兜底）、输入守卫与认输、AI 两步行撤销与 redo 禁用、生命周期（startNewGame/loadFromRecord/enterReplay/exitReplay/closeRemote）、AiRunner @Concurrent/taskpool/JSON 校验/try-catch/无 this、ArchiveService 读写与 mode、HomePage 人机卡片/四档/执子/可滚动 Sheet、GamePage 思考中/胶囊/restartGame/cancelAiPending/认输按人类方 |
+
+**合计：753 项检查全部通过，失败 0**（550 + 47 + 3 + 16 + 14 + 20 + 19 + 25 + 42 + 17）；10 组套件合计约 9s。
+
+### 13.4 剩余风险
+
+- **真机 TaskPool 表现**：`@Concurrent`/`taskpool` 仅编译通过与 Node 侧静态/纯逻辑测试，未在真机子线程实测；若子线程拿不到规则注册表或任务池并发受限，`AiRunner.compute` 返回 null 或超时，VM 看门狗会以 60ms/1 层快速兜底（不卡死但棋力下降）。
+- **AI 耗时**：象棋/国象 MASTER 预算 2.6s、看门狗 `timeBudgetMs + 4500ms`；真机低端芯片若单线程计算超出预算会被看门狗截断，拟人延迟 + 计算总时长约 2.8~3s 上限体感。
+- **跨设备接续人机局**：依赖系统接续能力与接续后 `Index → restore → loadFromRecord` 链路；续玩若轮到 AI 会自动开始思考（当前无接续瞬间取消的额外交互），且 `GameRecord` 的 100KB 上限对长棋谱仍有效。
+- **人机语义限制**：AI 模式禁用重做、撤销为整回合；AI 先手首手撤销后会自动重新思考一手；AI 无合法着法时判 AI 认输（围棋优先 pass）。

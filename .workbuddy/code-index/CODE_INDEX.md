@@ -7,9 +7,9 @@
 
 | 指标 | 数值 |
 | --- | --- |
-| 业务源码文件 | 51 |
-| 源码总行数 | 17669 |
-| 提取符号数 | 991 |
+| 业务源码文件 | 52 |
+| 源码总行数 | 18462 |
+| 提取符号数 | 1018 |
 | 分层数 | 13 |
 
 五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；
@@ -63,73 +63,79 @@ view/pages, view/board  ──►  viewmodel/GameSessionVM  ──►  core/rule
 
 ## 4. 关键业务链路
 
-### 4.1 启动与路由
+### 4.1 人机对决调度（本地 AI 接入）
+
+HomePage 人机配置 → vm.startAiGame 设 aiEnabled/aiSide/aiDifficulty → scheduleAiMoveIfNeeded（令牌 + 拟人延迟 + 看门狗）→ AiRunner.compute 经 TaskPool @Concurrent aiSearchTask 子线程 chooseAiMove → 回主线程校验令牌/局面/isLegal → commitMove 复用主链路 → 人类落子后再次调度；存档写 aiSide/aiDifficulty，restore 恢复续玩，战绩 mode=ai
+
+入口文件：`view/pages/HomePage.ets`、`viewmodel/GameSessionVM.ets`、`data/AiRunner.ets`、`core/ai/AiEngine.ets`、`core/ai/AiTypes.ets`、`data/ArchiveService.ets`
+
+### 4.2 启动与路由
 
 UIAbility 加载 Index → 初始化规则/设置/存档/战绩库 → Navigation 栈路由 4 个子页
 
 入口文件：`entryability/EntryAbility.ets`、`pages/Index.ets`、`view/pages/HomePage.ets`
 
-### 4.2 本机战绩与扫码反馈
+### 4.3 本机战绩与扫码反馈
 
 ArchiveService.capture 后 syncStats → StatsRepo.upsertMatch（relationalStore）→ HomePage StatsSheet 展示；LanPage 扫码反馈走 FeedbackService（vibrator + SoundPool），权限拒绝引导去设置
 
 入口文件：`core/stats/StatsCalculator.ets`、`data/StatsRepo.ets`、`data/ArchiveService.ets`、`data/FeedbackService.ets`、`view/pages/HomePage.ets`、`data/QrCodeService.ets`
 
-### 4.3 棋局动效
+### 4.4 棋局动效
 
 VM 落子/移动使 moves +1 → BoardView.syncEffect 快照对比 → core/anim/MoveEffects.buildBoardEffect 推导落点/移动/被吃/五子棋胜线 → 单帧循环绘制光带、滑行、ghost 消散与粒子（撤销/新局/复盘/销毁立即清理，不改游戏状态）
 
 入口文件：`core/anim/MoveEffects.ets`、`view/board/BoardView.ets`、`viewmodel/GameSessionVM.ets`
 
-### 4.4 本地 AI 对弈
+### 4.5 本地 AI 对弈
 
 chooseAiMove → RuleRegistry 规则 → 按棋种分派（五子棋模式分搜索 / 象棋国象 negamax+alpha-beta+quiescence / 跳棋推进度搜索 / 围棋启发+2层浅搜索）→ isLegal 最终校验与兜底；纯离线、不依赖系统 Kit
 
 入口文件：`core/ai/AiEngine.ets`、`core/ai/AiTypes.ets`、`core/ai/NegamaxSearch.ets`、`core/ai/GomokuAi.ets`、`core/ai/XiangqiAi.ets`、`core/ai/ChessAi.ets`、`core/ai/CheckersAi.ets`、`core/ai/GoAi.ets`
 
-### 4.5 落子主链路
+### 4.6 落子主链路
 
 BoardView.handleTap 命中节点 → VM.onTapNode → tryMove/tryPlace → rules.isLegal → commitMove → applyMove → @Observed 刷新 Canvas
 
 入口文件：`view/board/BoardView.ets`、`viewmodel/GameSessionVM.ets`、`core/rules/IGameRules.ets`
 
-### 4.6 新增棋种
+### 4.7 新增棋种
 
 实现 GameRules<S> + 可选拓扑 → 在 RuleRegistry.init 注册 → GameType 枚举与首页卡片补充说明
 
 入口文件：`core/rules/IGameRules.ets`、`core/rules/RuleRegistry.ets`、`core/model/GameTypes.ets`
 
-### 4.7 坐标与拓扑
+### 4.8 坐标与拓扑
 
 node 编号统一索引 board 数组，IBoardTopology 提供归一化布局、邻接、跳跃、成线与角成员
 
 入口文件：`core/topology/IBoardTopology.ets`、`core/topology/RectTopology.ets`、`core/topology/StarTopology.ets`
 
-### 4.8 撤销/重做/复盘
+### 4.9 撤销/重做/复盘
 
 VM 委托 MoveRecorder/UndoManager/ReplayEngine 维护 moves/配额/重做栈/复盘状态缓存，公开字段保持 @Observed 兼容；撤销扣配额，重做不返还
 
 入口文件：`viewmodel/GameSessionVM.ets`、`view/pages/GamePage.ets`、`core/record/MoveRecorder.ets`、`core/record/UndoManager.ets`、`core/replay/ReplayEngine.ets`
 
-### 4.9 存档与自动保存
+### 4.10 存档与自动保存
 
 VM.autoSaveHook → ArchiveService.scheduleAuto → AutoSaveService 300ms 防抖 → RecordRepo 写 index.json/records/{id}.json/current.json
 
 入口文件：`data/ArchiveService.ets`、`data/AutoSaveService.ets`、`data/RecordRepo.ets`、`backup/BackupExtension.ets`
 
-### 4.10 局域网联机
+### 4.11 局域网联机
 
 LanPage UDP 发现房间 / 扫码加入（QrCodeService + JoinTicket）→ VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK；主机联机条弹出邀请二维码
 
 入口文件：`view/pages/LanPage.ets`、`data/LanTransport.ets`、`core/net/LanProtocol.ets`、`core/net/LanMatch.ets`、`core/net/JoinTicket.ets`、`data/QrCodeService.ets`
 
-### 4.11 视口与小地图
+### 4.12 视口与小地图
 
 VM 持有 viewScale/viewOffsetX/Y 并按棋种记忆；BoardView 手势更新视口；MinimapView 联动定位
 
 入口文件：`viewmodel/GameSessionVM.ets`、`view/board/BoardView.ets`、`view/board/MinimapView.ets`
 
-### 4.12 设置持久化
+### 4.13 设置持久化
 
 SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings)；VM 在 HomePage/LanPage 创建时注入
 
@@ -156,20 +162,20 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
 | `core/record/MoveRecorder.ets` | 96 | 走法记录生成器（已接入 VM 落子与重放主链路） | `MoveRecorder`, `constructor`, `bindRecords`, `pushExisting`, `syncTimer`, `getLastMoveWall` |
-| `core/record/UndoManager.ets` | 105 | 撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路） | `UndoManager`, `constructor`, `bindUndoStack`, `resetRemaining`, `getRedoRecords`, `getTotal` |
+| `core/record/UndoManager.ets` | 121 | 撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路；含不扣配额的单步回退供人机撤销） | `UndoManager`, `constructor`, `bindUndoStack`, `resetRemaining`, `getRedoRecords`, `getTotal` |
 
 ### 数据持久化（6）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `data/ArchiveService.ets` | 273 | 存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 + 战绩库同步（syncStats → StatsRepo.upsertMatch） | `ArchiveService`, `getInstance`, `init`, `capture`, `saveCurrent`, `scheduleAuto` |
+| `data/ArchiveService.ets` | 281 | 存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 + 战绩库同步（syncStats → StatsRepo.upsertMatch） | `ArchiveService`, `getInstance`, `init`, `capture`, `saveCurrent`, `scheduleAuto` |
 | `data/AutoSaveService.ets` | 79 | 自动保存服务：300ms 防抖节流、flush 落盘、cancel 放弃、finish 归档 | `DOMAIN`, `TAG`, `DEBOUNCE_MS`, `constructor`, `setEnabled`, `schedule`, `flush`, `cancel` |
 | `data/FeedbackService.ets` | 292 | 触觉与短音效反馈单例：vibrator 短震（light/success/error）+ SoundPool 播放 rawfile/feedback 两个 WAV | `DOMAIN`, `TAG`, `SOUND_SCAN_OK`, `getInstance`, `hapticLight`, `hapticSuccess`, `hapticError`, `vibrateOnce` |
 | `data/RecordRepo.ets` | 262 | 棋谱文件仓库：index.json 摘要索引 + records/{id}.json 每局独立文件 | `DOMAIN`, `TAG`, `RECORDS_DIR`, `constructor`, `ensureDir`, `indexPath`, `recordPath`, `readText` |
 | `data/SettingsStore.ets` | 160 | 应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化 | `AppSettings`, `SettingsPatch`, `DEFAULT_SETTINGS`, `getInstance`, `load`, `parsePatch`, `get`, `update` |
 | `data/StatsRepo.ets` | 341 | 本机战绩仓库单例：relationalStore（wanyifang_stats.db）建表 match_stats + 索引，upsert/listAll/summary/removeMatch/clearAll/isAvailable | `DOMAIN`, `TAG`, `DB_NAME`, `getInstance`, `init`, `isAvailable`, `upsertMatch`, `listAll` |
 
-### 本地 AI（8）
+### 本地 AI（9）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
@@ -181,6 +187,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | `core/ai/GomokuAi.ets` | 666 | 五子棋 AI：邻域候选（距棋子 Chebyshev<=2）+ 9 格线串模式分（成五/活四/冲四/活三/眠三/活二/眠二）+ 攻防综合启发 + negamax/alpha-beta 迭代加深 + 黑棋长连禁手过滤 | `GOMOKU_BLACK`, `GOMOKU_WHITE`, `EMPTY`, `getNodes`, `tick`, `evaluate`, `topCandidates` |
 | `core/ai/NegamaxSearch.ets` | 342 | 通用搜索框架：negamax + alpha-beta + 迭代加深 + 静态吃子搜索（quiescence，上限 3 层）+ 节点/时间预算中断 | `SearchEvaluator`, `SearchBudget`, `SearchOutcome`, `constructor`, `search`, `terminalScore`, `legalMoves`, `orderMoves` |
 | `core/ai/XiangqiAi.ets` | 154 | 中国象棋 AI：子力（车900 马420 炮450 相/仕200 兵100 将100000 过河+100~200）+ 轻量位置分（车炮控中/马位/兵推进），MVV-LVA 排序，走 NegamaxSearch | `XQ_VALUES`, `XiangqiEvaluator`, `decideXiangqiMove`, `evaluate`, `positionBonus`, `moveOrderScore`, `isTactical` |
+| `data/AiRunner.ets` | 215 | AI 异步运行器：@Concurrent aiSearchTask（TaskPool 子线程）+ AiRunner.compute（JSON 入参/出参解析与 GameMove 结构校验） | `AiTaskPayload`, `AiTaskResult`, `RawMoveJson` |
 
 ### 核心模型（6）
 
@@ -188,7 +195,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `core/anim/MoveEffects.ets` | 271 | 棋局动效纯逻辑：由前后局面 + 最后一手推导落点/移动/被吃提子/五子棋胜线，另导出动效时间常量 | `CapturedPiece`, `BoardEffect`, `EFFECT_MOVE_MS` |
 | `core/model/GameMove.ets` | 43 | 走法结构与工厂函数 createPlaceMove / createStepMove | `GameMove`, `createPlaceMove`, `createStepMove` |
-| `core/model/GameRecord.ets` | 88 | 可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary | `MoveSnapshot`, `GameRecord`, `RECORD_SCHEMA_VERSION` |
+| `core/model/GameRecord.ets` | 113 | 可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary（含可选 AI 字段 aiSide/aiDifficulty） | `MoveSnapshot`, `GameRecord`, `isValidAiSideValue` |
 | `core/model/GameState.ets` | 59 | 局面状态模型：BaseGameState + 五个棋种的扩展状态接口 | `BaseGameState`, `GomokuState`, `XiangqiState` |
 | `core/model/GameTypes.ets` | 113 | 全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf | `GameType`, `GameStatus`, `MoveFlag` |
 | `core/stats/StatsCalculator.ets` | 345 | 本机战绩纯逻辑：MatchStat / GameTypeStat / StatsSummary + summarizeStats 聚合 + matchStatFromRecord 派生 | `MatchStat`, `GameTypeStat`, `StatsSummary` |
@@ -207,9 +214,9 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `view/board/BoardView.ets` | 1602 | Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹 + 棋局动效 | `COLOR_LAST_MOVE`, `COLOR_LEGAL_HINT`, `COLOR_SELECT`, `aboutToAppear`, `aboutToDisappear`, `theme`, `onVmChanged`, `build` |
 | `view/board/MinimapView.ets` | 344 | 小地图悬浮窗：全盘缩略、强调色视口框与 L 形角标、指哪看哪、标题栏可拖动 | `MINIMAP_W`, `MINIMAP_H`, `MinimapView`, `onVmChanged`, `onBoundsChange`, `clampPos`, `build`, `locate` |
-| `view/pages/GamePage.ets` | 1431 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `CheckPill`, `build`, `aboutToAppear`, `aboutToDisappear`, `build`, `aboutToAppear` |
+| `view/pages/GamePage.ets` | 1450 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认（含人机思考态与 AI 难度胶囊） | `WIDE_BREAKPOINT`, `GamePage`, `CheckPill`, `build`, `aboutToAppear`, `aboutToDisappear`, `build`, `aboutToAppear` |
 | `view/pages/HistoryPage.ets` | 912 | 历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除 | `FilterChip`, `FILTER_CHIPS`, `HistoryPage`, `aboutToAppear`, `reload`, `statusText`, `fmtTime`, `pad` |
-| `view/pages/HomePage.ets` | 1261 | 首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet + 本机战绩 Sheet | `HERO_TOP`, `GameEntry`, `HeroStat`, `aboutToAppear`, `aboutToDisappear`, `refreshStats`, `refreshStatsFromArchive`, `openStatsSheet` |
+| `view/pages/HomePage.ets` | 1440 | 首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet（本地双人 / 局域网 / 人机对决 + 难度执子配置）+ 本机战绩 Sheet | `HERO_TOP`, `AI_DIFF_OPTIONS`, `GameEntry`, `aboutToAppear`, `aboutToDisappear`, `refreshStats`, `refreshStatsFromArchive`, `openStatsSheet` |
 | `view/pages/LanPage.ets` | 647 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `PulseRings`, `startScan`, `stopScan`, `startPulse` |
 | `view/pages/SettingsPage.ets` | 325 | 设置页：落子确认、撤销上限、自动保存、主题、音效振动、复盘速度 | `SettingsPage`, `ThemeOption`, `aboutToAppear`, `save`, `onPress`, `build`, `SectionTitle` |
 | `view/theme/DesignTokens.ets` | 190 | 设计令牌：圆角 / 间距 / 动效时长常量 + 按棋种渐变视觉 / 状态胶囊 / 执子方色点纯函数 | `RADIUS_CARD`, `RADIUS_CARD_LG`, `RADIUS_DIALOG` |
@@ -250,7 +257,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `viewmodel/GameSessionVM.ets` | 897 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排 | `GameSessionVM`, `isRemote`, `remoteResign`, `closeRemote`, `getLocalIp`, `pushNotice` |
+| `viewmodel/GameSessionVM.ets` | 1228 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口、联机与人机 AI 调度编排 | `GameSessionVM`, `isAi`, `humanSide`, `isAiTurn`, `isRemote`, `remoteResign` |
 | `viewmodel/SessionCarrier.ets` | 14 | 跨页面静态传递 GameSessionVM 的兜底载体 | `SessionCarrier`, `set`, `get` |
 
 ## 6. 已知技术债 / 剩余风险

@@ -14,6 +14,7 @@ import { ArchiveService } from '../../data/ArchiveService';
 import { SettingsStore } from '../../data/SettingsStore';
 import { QrCodeService } from '../../data/QrCodeService';
 import { encodeJoinTicket, type JoinTicket } from '../../core/net/JoinTicket';
+import { aiDifficultyLabel } from '../../core/ai/AiTypes';
 import { image } from '@kit.ImageKit';
 import { promptAction } from '@kit.ArkUI';
 import {
@@ -168,6 +169,8 @@ struct GameContent {
     this.releaseQr();
     this.vm.autoSaveHook = null;
     ArchiveService.getInstance().flushAuto();
+    // 离开对局页：取消挂起中的 AI 思考与定时器，避免销毁后异步回写落子
+    this.vm.cancelAiPending();
     // 联机对局：离开对局页即断开（停 UDP 广播 + 断 TCP）
     this.vm.closeRemote();
   }
@@ -313,6 +316,9 @@ struct GameContent {
   private statusLine(): string {
     if (this.vm.replayActive) {
       return `复盘 ${this.vm.replayCursor}/${this.vm.getReplayTotal()} 手`;
+    }
+    if (this.vm.aiThinking && this.vm.state !== null && this.vm.state.status === GameStatus.PLAYING) {
+      return 'AI 思考中…';
     }
     if (this.inCheckNow()) {
       return this.vm.statusText.replace(' · 将军！', '');
@@ -577,10 +583,23 @@ struct GameContent {
           Row({ space: 6 }) {
             Text(this.statusLine())
               .fontSize(12)
-              .fontColor(this.vm.state !== null && this.vm.state.status !== GameStatus.PLAYING
-                ? $r('app.color.danger') : $r('app.color.text_secondary'))
+              .fontColor(this.vm.aiThinking && this.vm.state !== null && this.vm.state.status === GameStatus.PLAYING
+                ? $r('app.color.accent')
+                : (this.vm.state !== null && this.vm.state.status !== GameStatus.PLAYING
+                  ? $r('app.color.danger') : $r('app.color.text_secondary')))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            if (this.vm.aiEnabled) {
+              Text(`人机 · ${aiDifficultyLabel(this.vm.aiDifficulty)}`)
+                .fontSize(10)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.accent'))
+                .maxLines(1)
+                .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+                .borderRadius(9)
+                .backgroundColor($r('app.color.accent_bg'))
+            }
             if (this.inCheckNow()) {
               CheckPill()
             }
@@ -1207,9 +1226,8 @@ struct GameContent {
           .onClick(() => {
             // 先清掉旧局的 current.json 断点与未落盘自动保存，避免新局未落子即退出时冷启动恢复上一局
             ArchiveService.getInstance().clearCurrentGame();
-            if (this.vm.config !== null) {
-              this.vm.startNewGame(this.vm.config, this.vm.undoLimit);
-            }
+            // 人机模式保留 AI 设置重新开局（AI 先手会自动开始思考），其余模式等价 startNewGame
+            this.vm.restartGame();
           })
       }
       Button('撤销')
@@ -1277,7 +1295,8 @@ struct GameContent {
           if (this.vm.isRemote()) {
             this.vm.remoteResign();
           } else if (this.vm.state !== null) {
-            this.vm.resign(this.vm.state.sideToMove);
+            // 人机模式由人类认输（AI 思考中轮次在 AI 侧时也不能把认输算到 AI 头上）
+            this.vm.resign(this.vm.aiEnabled ? this.vm.humanSide() : this.vm.state.sideToMove);
           }
         })
     }

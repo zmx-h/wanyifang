@@ -9,7 +9,11 @@ import { GameMove } from '../core/model/GameMove';
 import { GameStatus, GameType, MoveFlag, winStatusOf } from '../core/model/GameTypes';
 import type { GameConfig, GameResult, MoveRecord } from '../core/model/GameTypes';
 import type { GameRecord, MoveSnapshot } from '../core/model/GameRecord';
-import { RECORD_SCHEMA_VERSION } from '../core/model/GameRecord';
+import { RECORD_SCHEMA_VERSION, isValidAiSideValue, isValidAiDifficultyValue } from '../core/model/GameRecord';
+import { AiDifficulty, aiProfileOf, parseAiDifficulty } from '../core/ai/AiTypes';
+import type { AiDecision, AiSearchOptions } from '../core/ai/AiTypes';
+import { chooseAiMove, listLegalMoves } from '../core/ai/AiEngine';
+import { AiRunner } from '../data/AiRunner';
 import { MoveRecorder } from '../core/record/MoveRecorder';
 import { UndoManager } from '../core/record/UndoManager';
 import { ReplayEngine } from '../core/replay/ReplayEngine';
@@ -92,6 +96,43 @@ export class GameSessionVM {
   private hostSession: LanMatchHost | null = null;
   private clientSession: LanMatchClient | null = null;
   private discovery: LanDiscovery | null = null;
+
+  // ---- 人机对战（本地 AI）----
+  /** 是否人机模式 */
+  public aiEnabled: boolean = false;
+  /** AI 所执 side（0/1），人类为另一方 */
+  public aiSide: number = 1;
+  /** AI 难度档位 */
+  public aiDifficulty: AiDifficulty = AiDifficulty.NORMAL;
+  /** AI 正在思考（含拟人延迟与异步计算）*/
+  public aiThinking: boolean = false;
+  /** AI 令牌：每次开始思考/取消都递增，旧异步结果返回时据此丢弃 */
+  private aiToken: number = 0;
+  /** 看门狗：任务池异常时同步兜底，避免永远卡在思考中 */
+  private aiWatchdog: number = -1;
+  /** 拟人延迟定时器句柄 */
+  private aiDelayTimer: number = -1;
+
+  /** 是否人机模式（联机不参与） */
+  public isAi(): boolean {
+    return this.aiEnabled && !this.isRemote();
+  }
+
+  /** 人类所执 side */
+  public humanSide(): number {
+    return 1 - this.aiSide;
+  }
+
+  /** 当前是否轮到 AI 走子（可触发调度） */
+  public isAiTurn(): boolean {
+    if (!this.aiEnabled || this.isRemote() || this.replayActive || this.state === null) {
+      return false;
+    }
+    if (this.state.status !== GameStatus.PLAYING) {
+      return false;
+    }
+    return this.state.sideToMove === this.aiSide;
+  }
 
   /** 是否有远端对手（联机中） */
   isRemote(): boolean {
@@ -176,6 +217,7 @@ export class GameSessionVM {
 
   /** 关闭联机会话：停 UDP 广播 + 断 TCP（退出对局页时调用） */
   closeRemote(): void {
+    this.cancelAiPending();
     if (!this.isRemote()) {
       return;
     }
@@ -255,6 +297,11 @@ export class GameSessionVM {
   private lastMoveTime: number = 0;
 
   public startNewGame(config: GameConfig, undoLimit: number): void {
+    // 复位人机配置与挂起思考（startAiGame 随后重新写入 AI 配置）
+    this.cancelAiPending();
+    this.aiEnabled = false;
+    this.aiSide = 1;
+    this.aiDifficulty = AiDifficulty.NORMAL;
     RuleRegistry.init();
     this.rules = RuleRegistry.get(config.gameType);
     this.config = config;
@@ -289,6 +336,197 @@ export class GameSessionVM {
     this.refreshStatusText();
   }
 
+  /** 开始人机对局：aiSide = AI 所执 side（0 先手 / 1 后手），人类执另一方 */
+  public startAiGame(config: GameConfig, undoLimit: number, aiSide: number,
+    difficulty: AiDifficulty): void {
+    this.startNewGame(config, undoLimit);
+    this.aiEnabled = true;
+    this.aiSide = aiSide === 0 ? 0 : 1;
+    this.aiDifficulty = parseAiDifficulty(difficulty);
+    this.aiThinking = false;
+    this.refreshStatusText();
+    // 若 AI 先手立即开始思考；人类先手则等待人类落子后由 commitMove 触发
+    this.scheduleAiMoveIfNeeded();
+  }
+
+  /** 对局页「新局」：人机模式保留 AI 设置重新开局（AI 先手会自动开始思考） */
+  public restartGame(): void {
+    if (this.config === null) {
+      return;
+    }
+    if (this.aiEnabled) {
+      this.startAiGame(this.config, this.undoLimit, this.aiSide, this.aiDifficulty);
+    } else {
+      this.startNewGame(this.config, this.undoLimit);
+    }
+  }
+
+  /**
+   * 取消挂起中的 AI 思考：令牌递增使旧异步结果失效 + 清定时器。
+   * 只取消不提交，不改变 aiEnabled / aiSide / aiDifficulty。
+   */
+  public cancelAiPending(): void {
+    this.aiToken++;
+    this.aiThinking = false;
+    if (this.aiWatchdog >= 0) {
+      clearTimeout(this.aiWatchdog);
+      this.aiWatchdog = -1;
+    }
+    if (this.aiDelayTimer >= 0) {
+      clearTimeout(this.aiDelayTimer);
+      this.aiDelayTimer = -1;
+    }
+  }
+
+  private clearAiWatchdog(): void {
+    if (this.aiWatchdog >= 0) {
+      clearTimeout(this.aiWatchdog);
+      this.aiWatchdog = -1;
+    }
+  }
+
+  /** 轮到 AI 且未在思考时调度：拟人延迟后异步计算，带令牌与看门狗 */
+  public scheduleAiMoveIfNeeded(): void {
+    if (!this.isAiTurn() || this.aiThinking) {
+      return;
+    }
+    if (this.rules === null || this.state === null || this.config === null) {
+      return;
+    }
+    this.aiThinking = true;
+    const token: number = ++this.aiToken;
+    const stateCopy: BaseGameState = this.cloneStateForAi(this.state);
+    const cfg: GameConfig = this.config;
+    const gameType: GameType = cfg.gameType;
+    const difficulty: AiDifficulty = this.aiDifficulty;
+    const profile = aiProfileOf(gameType, difficulty);
+    const delayMs: number = profile.thinkDelayMs > 0 ? profile.thinkDelayMs : 0;
+    const watchdogMs: number = profile.timeBudgetMs + 4500;
+    this.clearAiWatchdog();
+    if (this.aiDelayTimer >= 0) {
+      clearTimeout(this.aiDelayTimer);
+      this.aiDelayTimer = -1;
+    }
+    this.aiWatchdog = setTimeout(() => {
+      this.onAiWatchdog(token, gameType, stateCopy, cfg, difficulty);
+    }, watchdogMs);
+    this.aiDelayTimer = setTimeout(() => {
+      this.aiDelayTimer = -1;
+      if (token !== this.aiToken) {
+        return; // 延迟期间被取消
+      }
+      this.dispatchAiSearch(token, gameType, stateCopy, cfg, difficulty);
+    }, delayMs);
+    this.refreshStatusText();
+  }
+
+  private dispatchAiSearch(token: number, gameType: GameType, state: BaseGameState,
+    cfg: GameConfig, difficulty: AiDifficulty): void {
+    AiRunner.compute(gameType, state, cfg, difficulty).then((decision: AiDecision | null) => {
+      this.onAiSearchDone(token, decision);
+    }).catch(() => {
+      this.onAiSearchDone(token, null);
+    });
+  }
+
+  private onAiSearchDone(token: number, decision: AiDecision | null): void {
+    if (token !== this.aiToken) {
+      return; // 旧结果：已取消/被新思考取代，丢弃且不触碰当前 thinking 状态
+    }
+    if (!this.aiEnabled || this.isRemote() || this.replayActive || this.state === null
+      || this.state.status !== GameStatus.PLAYING || this.state.sideToMove !== this.aiSide) {
+      this.aiThinking = false;
+      this.clearAiWatchdog();
+      this.refreshStatusText();
+      return;
+    }
+    this.applyAiDecision(token, decision);
+  }
+
+  /** 看门狗：任务池超时未回，作废旧令牌并同步快速兜底，避免永久卡在「AI 思考中」 */
+  private onAiWatchdog(token: number, gameType: GameType, stateSnapshot: BaseGameState,
+    cfg: GameConfig, difficulty: AiDifficulty): void {
+    this.aiWatchdog = -1;
+    if (token !== this.aiToken || !this.aiThinking) {
+      return;
+    }
+    const cur: BaseGameState = this.state !== null ? this.state : stateSnapshot;
+    const opts: AiSearchOptions = { timeBudgetMs: 60, maxDepth: 1, blunderRate: 0.5 };
+    let decision: AiDecision | null = null;
+    try {
+      decision = chooseAiMove(gameType, cur, cfg, difficulty, opts);
+    } catch (e) {
+      decision = null;
+    }
+    const freshToken: number = ++this.aiToken;
+    this.aiThinking = true;
+    this.applyAiDecision(freshToken, decision);
+  }
+
+  /** 提交 AI 决策：校验合法后复用 commitMove 主链路；非法/为空走合法列表兜底或 pass/认输 */
+  private applyAiDecision(token: number, decision: AiDecision | null): void {
+    if (token !== this.aiToken) {
+      return;
+    }
+    this.clearAiWatchdog();
+    this.aiThinking = false;
+    if (this.state === null || this.rules === null || this.config === null) {
+      return;
+    }
+    if (!this.aiEnabled || this.isRemote() || this.replayActive) {
+      this.refreshStatusText();
+      return;
+    }
+    if (this.state.status !== GameStatus.PLAYING || this.state.sideToMove !== this.aiSide) {
+      this.refreshStatusText();
+      return;
+    }
+    const move: GameMove | null = decision !== null ? decision.move : null;
+    if (move !== null && this.isLegalAiMove(move)) {
+      this.commitMove(move);
+      return;
+    }
+    const gameType: GameType = this.state.gameType;
+    const legal: GameMove[] = listLegalMoves(gameType, this.state);
+    if (legal.length > 0 && this.isLegalAiMove(legal[0])) {
+      this.commitMove(legal[0]);
+      return;
+    }
+    // 无可用着法：围棋走 pass（同 passTurn 形状），其余棋种判 AI 认输
+    const passMove: GameMove = {
+      from: -1, to: -1, path: [], captured: [], promotion: 0, flags: MoveFlag.PASS
+    };
+    if (gameType === GameType.GO && this.isLegalAiMove(passMove)) {
+      this.commitMove(passMove);
+      return;
+    }
+    this.resign(this.aiSide);
+  }
+
+  private isLegalAiMove(move: GameMove): boolean {
+    if (this.rules === null || this.state === null) {
+      return false;
+    }
+    try {
+      return this.rules.isLegal(this.state, move);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** 跨线程传入纯数据副本（避免 @Observed 代理/方法无法序列化） */
+  private cloneStateForAi(state: BaseGameState): BaseGameState {
+    try {
+      const pure: BaseGameState = JSON.parse(JSON.stringify(state)) as BaseGameState;
+      if (pure === null || pure === undefined || typeof pure !== 'object' || !Array.isArray(pure.board)) {
+        return state;
+      }
+      return pure;
+    } catch (e) {
+      return state;
+    }
+  }
+
   /** 棋盘点击入口：node = 命中的节点 ID */
   public onTapNode(node: number): void {
     if (this.state === null || this.rules === null) {
@@ -298,6 +536,10 @@ export class GameSessionVM {
       return; // 复盘只读，不允许落子
     }
     if (this.state.status !== GameStatus.PLAYING) {
+      return;
+    }
+    // 人机模式：AI 思考中或轮到 AI 时拒绝人工输入
+    if (this.aiEnabled && (this.aiThinking || this.state.sideToMove === this.aiSide)) {
       return;
     }
     // 落子确认：pending 已设且再次点击同一目标 → 确认执行
@@ -377,6 +619,7 @@ export class GameSessionVM {
 
   /** 进入复盘：由 ReplayEngine 重放缓存全部中间状态，游标停在末尾 */
   public enterReplay(): void {
+    this.cancelAiPending();
     if (this.moves.length === 0 || this.state === null || this.config === null || this.isRemote()) {
       return;
     }
@@ -447,6 +690,9 @@ export class GameSessionVM {
     this.replayEngine = null;
     this.replayStates = [];
     this.refreshStatusText();
+    if (this.aiEnabled) {
+      this.scheduleAiMoveIfNeeded();
+    }
   }
 
   public replayFirst(): void {
@@ -529,6 +775,9 @@ export class GameSessionVM {
     if (this.rules === null || this.state === null) {
       return;
     }
+    if (this.aiEnabled && (this.aiThinking || this.state.sideToMove === this.aiSide)) {
+      return; // AI 回合/思考中禁止人工弃一手
+    }
     const move: GameMove = {
       from: -1, to: -1, path: [], captured: [], promotion: 0, flags: MoveFlag.PASS
     };
@@ -552,6 +801,10 @@ export class GameSessionVM {
     // 四栈一致性：stateStack 与 moves 长度应严格同步，先校验再 pop，避免半途失败造成两栈错位
     if (this.stateStack.length !== this.moves.length) {
       return false;
+    }
+    // 人机模式：一次撤销回到人类回合（最多回退两手，只扣 1 次配额）
+    if (this.aiEnabled && !this.isRemote() && !this.replayActive) {
+      return this.undoAiRound();
     }
     // UndoManager 共享 vm.moves 数组：内部完成 pop + 重做栈入栈 + 配额扣减
     const undone: MoveRecord | null = this.undoManager.undo();
@@ -579,9 +832,67 @@ export class GameSessionVM {
     return true;
   }
 
+  /**
+   * 人机模式撤销：回到人类回合（只扣 1 次配额，可回退 AI + 人类两手）。
+   * - 人类刚走/AI 思考中：撤销人类那一手（取消 AI，不自动重走）
+   * - AI 已应手：撤销 AI 那手 + 人类上一手（第二手不额外扣配额）
+   * - AI 先手且人类未走过：仅撤销 AI 首手，随后让 AI 重新走，避免死锁
+   */
+  private undoAiRound(): boolean {
+    if (this.state === null || this.undoManager === null || this.recorder === null) {
+      return false;
+    }
+    if (this.stateStack.length !== this.moves.length) {
+      return false;
+    }
+    this.cancelAiPending();
+    const first: MoveRecord | null = this.undoManager.undo();
+    if (first === null) {
+      return false;
+    }
+    const prev1: BaseGameState | undefined = this.stateStack.pop();
+    if (prev1 === undefined) {
+      return false;
+    }
+    let target: BaseGameState = prev1;
+    if (first.side === this.aiSide) {
+      const lastIdx: number = this.moves.length - 1;
+      if (lastIdx >= 0 && this.moves[lastIdx].side === this.humanSide()) {
+        const second: MoveRecord | null = this.undoManager.undoNoQuota();
+        if (second !== null) {
+          const prev2: BaseGameState | undefined = this.stateStack.pop();
+          if (prev2 !== undefined) {
+            target = prev2;
+          }
+        }
+      }
+    }
+    this.recorder.syncTimer();
+    this.lastMoveTime = this.recorder.getLastMoveWall();
+    if (this.undoLimit < 0) {
+      this.undoUsed++;
+    } else {
+      this.undoUsed = Math.max(0, this.undoLimit - this.undoManager.getRemaining());
+    }
+    this.state = target;
+    this.pendingFrom = -1;
+    this.pendingTo = -1;
+    this.selectedNode = -1;
+    this.legalTargets = [];
+    const lastIdx: number = this.moves.length - 1;
+    this.lastMoveNode = lastIdx >= 0 ? this.moves[lastIdx].to : -1;
+    this.refreshStatusText();
+    this.notifyAutosave();
+    // 通常撤销后轮到人类；仅当历史耗尽（AI 先手首手被撤）仍需 AI 走时重新调度
+    if (this.isAiTurn()) {
+      this.scheduleAiMoveIfNeeded();
+    }
+    return true;
+  }
+
   /** 重做：重新执行最近被撤销的走法（不返还撤销配额） */
   public canRedo(): boolean {
-    return !this.replayActive && !this.isRemote() && this.undoManager !== null
+    return !this.replayActive && !this.isRemote() && !this.aiEnabled && this.undoManager !== null
       && this.undoManager.canRedo() && this.state !== null
       && this.state.status === GameStatus.PLAYING;
   }
@@ -606,6 +917,7 @@ export class GameSessionVM {
     if (this.state === null || this.state.status !== GameStatus.PLAYING) {
       return;
     }
+    this.cancelAiPending();
     const winner: number = 1 - side;
     const gameType: GameType = this.config !== null ? this.config.gameType : GameType.GOMOKU;
     this.state.status = winStatusOf(gameType, winner);
@@ -717,6 +1029,10 @@ export class GameSessionVM {
 
   /** 从存档恢复整局：重放走法重建状态栈，保留原始记谱与用时 */
   public loadFromRecord(record: GameRecord): boolean {
+    this.cancelAiPending();
+    this.aiEnabled = false;
+    this.aiSide = 1;
+    this.aiDifficulty = AiDifficulty.NORMAL;
     RuleRegistry.init();
     const rules: GameRules<BaseGameState> = RuleRegistry.get(record.config.gameType);
     this.rules = rules;
@@ -779,8 +1095,19 @@ export class GameSessionVM {
     this.displayName = rules.displayName;
     this.restoreViewport();
     this.refreshStatusText();
+    // 旧档兼容：仅当 aiSide/aiDifficulty 同时合法时恢复人机对局，否则视为本地局
+    if (record.aiSide !== undefined && record.aiDifficulty !== undefined
+      && isValidAiSideValue(record.aiSide) && isValidAiDifficultyValue(record.aiDifficulty)) {
+      this.aiEnabled = true;
+      this.aiSide = record.aiSide === 0 ? 0 : 1;
+      this.aiDifficulty = parseAiDifficulty(record.aiDifficulty);
+      this.refreshStatusText();
+      // 续玩时若正轮到 AI（存档时 AI 尚未落子），继续自动走子
+      this.scheduleAiMoveIfNeeded();
+    }
     console.info(`WYF_DEBUG: loadFromRecord id=${record.id} type=${record.config.gameType}`
-      + ` moves=${record.moves.length} status=${this.state.status} inCheck=${this.currentlyInCheck()}`);
+      + ` moves=${record.moves.length} status=${this.state.status} inCheck=${this.currentlyInCheck()}`
+      + ` ai=${this.aiEnabled ? this.aiSide : -1}`);
     return true;
   }
 
@@ -864,6 +1191,10 @@ export class GameSessionVM {
     }
     this.refreshStatusText();
     this.notifyAutosave();
+    // 人类走完轮到 AI：自动调度（AI 自己落子后 sideToMove 已变，此处不会重复触发）
+    if (this.aiEnabled && !this.isRemote()) {
+      this.scheduleAiMoveIfNeeded();
+    }
   }
 
   private refreshStatusText(): void {

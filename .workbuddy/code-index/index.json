@@ -3,9 +3,9 @@
   "bundleName": "com.ruoan.wanyifang",
   "root": "entry/src/main/ets",
   "stats": {
-    "files": 51,
-    "lines": 17669,
-    "symbols": 991,
+    "files": 52,
+    "lines": 18462,
+    "symbols": 1018,
     "layers": 13
   },
   "layers": [
@@ -176,7 +176,10 @@
         "core/rules/IGameRules.ets",
         "core/rules/RuleRegistry.ets"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "data/AiRunner.ets",
+        "viewmodel/GameSessionVM.ets"
+      ],
       "lines": [
         "// [API 23+] 本地 AI 唯一对外入口：分派五种棋 AI、合法性兜底校验与异常兜底",
         "// 位置：entry/src/main/ets/core/ai/AiEngine.ets",
@@ -472,7 +475,11 @@
         "core/ai/ChessAi.ets",
         "core/ai/GoAi.ets",
         "core/ai/GomokuAi.ets",
-        "core/ai/XiangqiAi.ets"
+        "core/ai/XiangqiAi.ets",
+        "data/AiRunner.ets",
+        "view/pages/GamePage.ets",
+        "view/pages/HomePage.ets",
+        "viewmodel/GameSessionVM.ets"
       ],
       "lines": [
         "// [API 23+] 本地 AI 公共类型：难度、档位参数、搜索选项、随机数与决策结果",
@@ -3827,6 +3834,7 @@
         "core/rules/go/GoRules.ets",
         "core/rules/gomoku/GomokuRules.ets",
         "core/rules/xiangqi/XiangqiRules.ets",
+        "data/AiRunner.ets",
         "view/board/BoardView.ets",
         "viewmodel/GameSessionVM.ets"
       ],
@@ -3879,16 +3887,19 @@
     {
       "path": "core/model/GameRecord.ets",
       "layer": "核心模型",
-      "role": "可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary",
+      "role": "可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary（含可选 AI 字段 aiSide/aiDifficulty）",
       "tags": [
         "棋谱",
         "GameRecord",
         "MoveSnapshot",
         "RecordSummary",
-        "RECORD_SCHEMA_VERSION"
+        "RECORD_SCHEMA_VERSION",
+        "aiSide",
+        "aiDifficulty",
+        "isValidAiSideValue"
       ],
-      "note": "snapshot 字段预留但未写入；当前恢复靠重放 moves；提供 CONTINUE_KEY / serializeContinueRecord / parseContinueRecord 供跨设备接续。",
-      "linesCount": 88,
+      "note": "snapshot 字段预留但未写入；当前恢复靠重放 moves；提供 CONTINUE_KEY / serializeContinueRecord / parseContinueRecord 供跨设备接续；aiSide/aiDifficulty 为可选字段（schemaVersion 保持 1，旧档兼容），parseContinueRecord 对非法 AI 字段忽略视为本地局。",
+      "linesCount": 113,
       "symbols": [
         {
           "name": "MoveSnapshot",
@@ -3901,34 +3912,44 @@
           "line": 20
         },
         {
+          "name": "isValidAiSideValue",
+          "kind": "function",
+          "line": 42
+        },
+        {
+          "name": "isValidAiDifficultyValue",
+          "kind": "function",
+          "line": 47
+        },
+        {
           "name": "RECORD_SCHEMA_VERSION",
           "kind": "const",
-          "line": 37
+          "line": 51
         },
         {
           "name": "CONTINUE_KEY",
           "kind": "const",
-          "line": 39
+          "line": 53
         },
         {
           "name": "CONTINUE_MAX_BYTES",
           "kind": "const",
-          "line": 41
+          "line": 55
         },
         {
           "name": "serializeContinueRecord",
           "kind": "function",
-          "line": 44
+          "line": 58
         },
         {
           "name": "parseContinueRecord",
           "kind": "function",
-          "line": 50
+          "line": 64
         },
         {
           "name": "RecordSummary",
           "kind": "interface",
-          "line": 76
+          "line": 101
         }
       ],
       "imports": [
@@ -3982,6 +4003,20 @@
         "  undoUsed: number;",
         "  /** 当前进度快照（序列化的 BaseGameState JSON），用于免重放恢复 */",
         "  snapshot: string;",
+        "  /** 人机对局：AI 所执 side（0/1）；缺省或非法视为本地局 */",
+        "  aiSide?: number;",
+        "  /** 人机对局：AI 难度档位（0~3）；缺省或非法视为本地局 */",
+        "  aiDifficulty?: number;",
+        "}",
+        "",
+        "/** 合法 AI 执子侧：仅 0/1 整数 */",
+        "export function isValidAiSideValue(v: number | undefined): boolean {",
+        "  return typeof v === 'number' && Number.isInteger(v) && (v === 0 || v === 1);",
+        "}",
+        "",
+        "/** 合法 AI 难度档位：仅 0~3 整数 */",
+        "export function isValidAiDifficultyValue(v: number | undefined): boolean {",
+        "  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 3;",
         "}",
         "",
         "export const RECORD_SCHEMA_VERSION: number = 1;",
@@ -4015,6 +4050,17 @@
         "    }",
         "    if (!Array.isArray(parsed.moves)) {",
         "      return null;",
+        "    }",
+        "    // 旧档兼容：AI 字段缺失/非法时忽略（视为本地局），不抛异常",
+        "    if (parsed.aiSide !== undefined && !isValidAiSideValue(parsed.aiSide)) {",
+        "      parsed.aiSide = undefined;",
+        "    }",
+        "    if (parsed.aiDifficulty !== undefined && !isValidAiDifficultyValue(parsed.aiDifficulty)) {",
+        "      parsed.aiDifficulty = undefined;",
+        "    }",
+        "    if (parsed.aiSide === undefined || parsed.aiDifficulty === undefined) {",
+        "      parsed.aiSide = undefined;",
+        "      parsed.aiDifficulty = undefined;",
         "    }",
         "    return parsed;",
         "  } catch (e) {",
@@ -4107,6 +4153,7 @@
         "core/rules/go/GoRules.ets",
         "core/rules/gomoku/GomokuRules.ets",
         "core/rules/xiangqi/XiangqiRules.ets",
+        "data/AiRunner.ets",
         "view/board/BoardView.ets",
         "view/pages/GamePage.ets",
         "viewmodel/GameSessionVM.ets"
@@ -4262,6 +4309,7 @@
         "core/rules/gomoku/GomokuRules.ets",
         "core/rules/xiangqi/XiangqiRules.ets",
         "core/stats/StatsCalculator.ets",
+        "data/AiRunner.ets",
         "data/ArchiveService.ets",
         "data/StatsRepo.ets",
         "view/board/BoardView.ets",
@@ -6100,17 +6148,18 @@
     {
       "path": "core/record/UndoManager.ets",
       "layer": "对局记录",
-      "role": "撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路）",
+      "role": "撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路；含不扣配额的单步回退供人机撤销）",
       "tags": [
         "UndoManager",
         "bindUndoStack",
         "undoStack",
         "redoStack",
         "canUndo",
-        "配额"
+        "配额",
+        "undoNoQuota"
       ],
-      "note": "撤销扣配额，重做不返还；remaining=-1 表示无限；bindUndoStack 共享 vm.moves 消除重复栈。",
-      "linesCount": 105,
+      "note": "撤销扣配额，重做不返还；remaining=-1 表示无限；bindUndoStack 共享 vm.moves 消除重复栈；undoNoQuota 撤销一步不扣配额（人机模式两步行撤销的第二手，仍入重做栈保持双栈一致）。",
+      "linesCount": 121,
       "symbols": [
         {
           "name": "UndoManager",
@@ -6168,24 +6217,29 @@
           "line": 65
         },
         {
+          "name": "undoNoQuota",
+          "kind": "method",
+          "line": 84
+        },
+        {
           "name": "redo",
-          "kind": "method",
-          "line": 81
-        },
-        {
-          "name": "clearRedo",
-          "kind": "method",
-          "line": 93
-        },
-        {
-          "name": "getRemaining",
           "kind": "method",
           "line": 97
         },
         {
+          "name": "clearRedo",
+          "kind": "method",
+          "line": 109
+        },
+        {
+          "name": "getRemaining",
+          "kind": "method",
+          "line": 113
+        },
+        {
           "name": "getCursor",
           "kind": "method",
-          "line": 102
+          "line": 118
         }
       ],
       "imports": [
@@ -6271,6 +6325,22 @@
         "    if (this.remaining > 0) {",
         "      this.remaining--;",
         "    }",
+        "    return top;",
+        "  }",
+        "",
+        "  /**",
+        "   * 撤销一步但不扣配额（仍入重做栈保持双栈一致）。",
+        "   * 供人机模式「一次撤销回退两手」的第二手使用：配额已在第一手扣除。",
+        "   */",
+        "  undoNoQuota(): MoveRecord | null {",
+        "    if (this.undoStack.length === 0) {",
+        "      return null;",
+        "    }",
+        "    const top: MoveRecord | undefined = this.undoStack.pop();",
+        "    if (top === undefined) {",
+        "      return null;",
+        "    }",
+        "    this.redoStack.push(top);",
         "    return top;",
         "  }",
         "",
@@ -11460,6 +11530,297 @@
       ]
     },
     {
+      "path": "data/AiRunner.ets",
+      "layer": "本地 AI",
+      "role": "AI 异步运行器：@Concurrent aiSearchTask（TaskPool 子线程）+ AiRunner.compute（JSON 入参/出参解析与 GameMove 结构校验）",
+      "tags": [
+        "AiRunner",
+        "aiSearchTask",
+        "taskpool",
+        "Concurrent",
+        "TaskPool",
+        "JSON序列化",
+        "AiDecision",
+        "异步"
+      ],
+      "note": "aiSearchTask 仅接收一个 JSON 字符串并返回 JSON 字符串，不引用闭包/this/外部可变状态，内部只用入参、局部变量与 import 函数（chooseAiMove/parseAiDifficulty），全程 try/catch 失败返回 {\"move\":null}；compute 先 JSON.stringify 纯状态/配置再 new taskpool.Task + execute，返回后逐字段校验 move 结构，任何异常或非法结构返回 null（由 VM 兜底/看门狗处理）。",
+      "linesCount": 215,
+      "symbols": [
+        {
+          "name": "AiTaskPayload",
+          "kind": "interface",
+          "line": 24
+        },
+        {
+          "name": "AiTaskResult",
+          "kind": "interface",
+          "line": 33
+        },
+        {
+          "name": "RawMoveJson",
+          "kind": "interface",
+          "line": 42
+        },
+        {
+          "name": "RawDecisionJson",
+          "kind": "interface",
+          "line": 51
+        },
+        {
+          "name": "isFiniteNum",
+          "kind": "function",
+          "line": 59
+        },
+        {
+          "name": "isNumArray",
+          "kind": "function",
+          "line": 63
+        },
+        {
+          "name": "sanitizeMove",
+          "kind": "function",
+          "line": 76
+        },
+        {
+          "name": "aiSearchTask",
+          "kind": "function",
+          "line": 103
+        },
+        {
+          "name": "AiRunner",
+          "kind": "class",
+          "line": 162
+        }
+      ],
+      "imports": [
+        "core/ai/AiEngine.ets",
+        "core/ai/AiTypes.ets",
+        "core/model/GameMove.ets",
+        "core/model/GameState.ets",
+        "core/model/GameTypes.ets"
+      ],
+      "usedBy": [
+        "viewmodel/GameSessionVM.ets"
+      ],
+      "lines": [
+        "// [API 23+] 本地 AI 异步运行器：TaskPool @Concurrent 任务 + JSON 序列化边界",
+        "// 位置：entry/src/main/ets/data/AiRunner.ets",
+        "//",
+        "// 职责：",
+        "//   - aiSearchTask：@Concurrent 顶层函数，仅接收/返回字符串，内部反序列化局面并调用 chooseAiMove；",
+        "//     不引用闭包、this 或外部可变状态，任何异常都返回安全的 {\"move\":null} JSON。",
+        "//   - AiRunner.compute：UI/VM 侧入口，taskpool 调度并解析结果，校验 GameMove 结构；",
+        "//     任何异常/非法结构返回 null（由 VM 走合法走法兜底/看门狗）。",
+        "//",
+        "// 约束：",
+        "//   - 入参 state / config 先在调用侧序列化为纯数据 JSON，避免 @Observed 代理或方法无法跨线程传递；",
+        "//   - 不修改 core/ai 语义；不在此层做无限等待（由 VM 看门狗兜底）。",
+        "",
+        "import { taskpool } from '@kit.ArkTS';",
+        "import type { BaseGameState } from '../core/model/GameState';",
+        "import type { GameMove } from '../core/model/GameMove';",
+        "import { GameType } from '../core/model/GameTypes';",
+        "import type { GameConfig } from '../core/model/GameTypes';",
+        "import { chooseAiMove } from '../core/ai/AiEngine';",
+        "import type { AiDifficulty, AiDecision, AiSearchOptions } from '../core/ai/AiTypes';",
+        "import { parseAiDifficulty } from '../core/ai/AiTypes';",
+        "",
+        "/** 跨线程入参：全部为可序列化基础字段/字符串 */",
+        "interface AiTaskPayload {",
+        "  gameType: string;",
+        "  stateJson: string;",
+        "  configJson: string;",
+        "  difficulty: number;",
+        "  options?: AiSearchOptions;",
+        "}",
+        "",
+        "/** 跨线程出参（JSON 结构） */",
+        "interface AiTaskResult {",
+        "  move: GameMove | null;",
+        "  score: number;",
+        "  depth: number;",
+        "  nodes: number;",
+        "  elapsedMs: number;",
+        "}",
+        "",
+        "/** 原始输出 JSON 的宽松视图（逐字段校验后才转成 GameMove） */",
+        "interface RawMoveJson {",
+        "  from?: number;",
+        "  to?: number;",
+        "  path?: number[];",
+        "  captured?: number[];",
+        "  promotion?: number;",
+        "  flags?: number;",
+        "}",
+        "",
+        "interface RawDecisionJson {",
+        "  move?: RawMoveJson | null;",
+        "  score?: number;",
+        "  depth?: number;",
+        "  nodes?: number;",
+        "  elapsedMs?: number;",
+        "}",
+        "",
+        "function isFiniteNum(v: number | undefined): boolean {",
+        "  return typeof v === 'number' && Number.isFinite(v);",
+        "}",
+        "",
+        "function isNumArray(v: number[] | undefined): boolean {",
+        "  if (!Array.isArray(v)) {",
+        "    return false;",
+        "  }",
+        "  for (let i: number = 0; i < v.length; i++) {",
+        "    if (!isFiniteNum(v[i])) {",
+        "      return false;",
+        "    }",
+        "  }",
+        "  return true;",
+        "}",
+        "",
+        "/** 校验并归一化跨线程回传的走法结构；非法返回 null */",
+        "function sanitizeMove(raw: RawMoveJson | null | undefined): GameMove | null {",
+        "  if (raw === null || raw === undefined || typeof raw !== 'object') {",
+        "    return null;",
+        "  }",
+        "  if (!isFiniteNum(raw.from) || !isFiniteNum(raw.to) || !isFiniteNum(raw.promotion)",
+        "    || !isFiniteNum(raw.flags)) {",
+        "    return null;",
+        "  }",
+        "  if (!isNumArray(raw.path) || !isNumArray(raw.captured)) {",
+        "    return null;",
+        "  }",
+        "  const move: GameMove = {",
+        "    from: Math.floor(raw.from as number),",
+        "    to: Math.floor(raw.to as number),",
+        "    path: (raw.path as number[]).slice(),",
+        "    captured: (raw.captured as number[]).slice(),",
+        "    promotion: Math.floor(raw.promotion as number),",
+        "    flags: Math.floor(raw.flags as number)",
+        "  };",
+        "  return move;",
+        "}",
+        "",
+        "/**",
+        " * [TaskPool 并发任务] 在子线程计算一手 AI 走法。",
+        " * 仅接收一个 JSON 字符串并返回 JSON 字符串；不捕获任何闭包/this/外部可变状态。",
+        " */",
+        "@Concurrent",
+        "export function aiSearchTask(payloadJson: string): string {",
+        "  const failJson: string = '{\"move\":null,\"score\":0,\"depth\":0,\"nodes\":0,\"elapsedMs\":0}';",
+        "  try {",
+        "    if (typeof payloadJson !== 'string' || payloadJson.length === 0) {",
+        "      return failJson;",
+        "    }",
+        "    const payload: AiTaskPayload = JSON.parse(payloadJson) as AiTaskPayload;",
+        "    if (payload === null || payload === undefined || typeof payload !== 'object') {",
+        "      return failJson;",
+        "    }",
+        "    // 仅使用入参/局部变量与 import 的函数（TaskPool 并发函数限制）",
+        "    if (typeof payload.gameType !== 'string') {",
+        "      return failJson;",
+        "    }",
+        "    const isKnown: boolean = payload.gameType === 'gomoku' || payload.gameType === 'xiangqi'",
+        "      || payload.gameType === 'chess' || payload.gameType === 'go' || payload.gameType === 'chinese_checkers';",
+        "    if (!isKnown) {",
+        "      return failJson;",
+        "    }",
+        "    if (typeof payload.stateJson !== 'string' || typeof payload.configJson !== 'string') {",
+        "      return failJson;",
+        "    }",
+        "    if (typeof payload.difficulty !== 'number' || !Number.isFinite(payload.difficulty)) {",
+        "      return failJson;",
+        "    }",
+        "    const state: BaseGameState = JSON.parse(payload.stateJson) as BaseGameState;",
+        "    if (state === null || state === undefined || typeof state !== 'object') {",
+        "      return failJson;",
+        "    }",
+        "    if (!Array.isArray(state.board) || typeof state.sideToMove !== 'number'",
+        "      || typeof state.status !== 'string') {",
+        "      return failJson;",
+        "    }",
+        "    const config: GameConfig = JSON.parse(payload.configJson) as GameConfig;",
+        "    if (config === null || config === undefined || typeof config !== 'object'",
+        "      || typeof config.gameType !== 'string') {",
+        "      return failJson;",
+        "    }",
+        "    const gameType: GameType = payload.gameType as GameType;",
+        "    const difficulty: AiDifficulty = parseAiDifficulty(payload.difficulty);",
+        "    let options: AiSearchOptions | undefined = undefined;",
+        "    if (payload.options !== undefined && payload.options !== null && typeof payload.options === 'object') {",
+        "      options = payload.options;",
+        "    }",
+        "    const decision: AiDecision = chooseAiMove(gameType, state, config, difficulty, options);",
+        "    const out: AiTaskResult = {",
+        "      move: decision.move,",
+        "      score: decision.score,",
+        "      depth: decision.depth,",
+        "      nodes: decision.nodes,",
+        "      elapsedMs: decision.elapsedMs",
+        "    };",
+        "    return JSON.stringify(out);",
+        "  } catch (e) {",
+        "    return failJson;",
+        "  }",
+        "}",
+        "",
+        "/** UI 侧 AI 异步调度封装：任何失败返回 null，不抛异常 */",
+        "export class AiRunner {",
+        "  static async compute(gameType: GameType, state: BaseGameState, config: GameConfig,",
+        "    difficulty: AiDifficulty, options?: AiSearchOptions): Promise<AiDecision | null> {",
+        "    let payloadJson: string = '';",
+        "    try {",
+        "      const stateJson: string = JSON.stringify(state);",
+        "      const configJson: string = JSON.stringify(config);",
+        "      const payload: AiTaskPayload = {",
+        "        gameType: gameType as string,",
+        "        stateJson: stateJson,",
+        "        configJson: configJson,",
+        "        difficulty: difficulty as number,",
+        "        options: options",
+        "      };",
+        "      payloadJson = JSON.stringify(payload);",
+        "    } catch (e) {",
+        "      return null;",
+        "    }",
+        "    if (payloadJson.length === 0) {",
+        "      return null;",
+        "    }",
+        "    let rawResult: string = '';",
+        "    try {",
+        "      const task: taskpool.Task = new taskpool.Task(aiSearchTask, payloadJson);",
+        "      const result: Object = await taskpool.execute(task);",
+        "      if (result === null || result === undefined || typeof result !== 'string') {",
+        "        return null;",
+        "      }",
+        "      rawResult = result as string;",
+        "    } catch (e) {",
+        "      return null;",
+        "    }",
+        "    try {",
+        "      const parsed: RawDecisionJson = JSON.parse(rawResult) as RawDecisionJson;",
+        "      if (parsed === null || parsed === undefined || typeof parsed !== 'object') {",
+        "        return null;",
+        "      }",
+        "      const move: GameMove | null = sanitizeMove(parsed.move);",
+        "      if (move === null) {",
+        "        return null;",
+        "      }",
+        "      const decision: AiDecision = {",
+        "        move: move,",
+        "        score: isFiniteNum(parsed.score) ? (parsed.score as number) : 0,",
+        "        depth: isFiniteNum(parsed.depth) ? (parsed.depth as number) : 0,",
+        "        nodes: isFiniteNum(parsed.nodes) ? (parsed.nodes as number) : 0,",
+        "        elapsedMs: isFiniteNum(parsed.elapsedMs) ? (parsed.elapsedMs as number) : 0",
+        "      };",
+        "      return decision;",
+        "    } catch (e) {",
+        "      return null;",
+        "    }",
+        "  }",
+        "}"
+      ]
+    },
+    {
       "path": "data/ArchiveService.ets",
       "layer": "数据持久化",
       "role": "存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 + 战绩库同步（syncStats → StatsRepo.upsertMatch）",
@@ -11471,10 +11832,13 @@
         "scheduleAuto",
         "discardCurrent",
         "syncStats",
-        "StatsRepo"
+        "StatsRepo",
+        "aiSide",
+        "aiDifficulty",
+        "mode=ai"
       ],
-      "note": "Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化；saveCurrent/scheduleAuto 在 capture 后统一 syncStats（记录进行中 upsert、终局同 id 覆盖；不受 autoSave 开关影响），removeRecord/discardCurrent 同步 StatsRepo.removeMatch，统计失败不影响存档主链路。",
-      "linesCount": 273,
+      "note": "Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化；saveCurrent/scheduleAuto 在 capture 后统一 syncStats（记录进行中 upsert、终局同 id 覆盖；不受 autoSave 开关影响），removeRecord/discardCurrent 同步 StatsRepo.removeMatch，统计失败不影响存档主链路；capture 在人机模式写入 aiSide/aiDifficulty，restore 经 loadFromRecord 恢复人机并续接 AI 调度，syncStats 的 mode 依次取 ai/remote/local。",
+      "linesCount": 281,
       "symbols": [
         {
           "name": "ArchiveService",
@@ -11499,77 +11863,77 @@
         {
           "name": "saveCurrent",
           "kind": "method",
-          "line": 111
+          "line": 116
         },
         {
           "name": "scheduleAuto",
           "kind": "method",
-          "line": 131
+          "line": 136
         },
         {
           "name": "flushAuto",
           "kind": "method",
-          "line": 154
+          "line": 159
         },
         {
           "name": "captureActiveJson",
           "kind": "method",
-          "line": 162
+          "line": 167
         },
         {
           "name": "restore",
           "kind": "method",
-          "line": 176
+          "line": 184
         },
         {
           "name": "listSummaries",
           "kind": "method",
-          "line": 185
+          "line": 193
         },
         {
           "name": "loadRecord",
           "kind": "method",
-          "line": 191
+          "line": 199
         },
         {
           "name": "removeRecord",
           "kind": "method",
-          "line": 197
+          "line": 205
         },
         {
           "name": "syncStats",
           "kind": "method",
-          "line": 208
+          "line": 216
         },
         {
           "name": "clearCurrentGame",
           "kind": "method",
-          "line": 222
+          "line": 230
         },
         {
           "name": "discardCurrent",
           "kind": "method",
-          "line": 233
+          "line": 241
         },
         {
           "name": "renameRecord",
           "kind": "method",
-          "line": 250
+          "line": 258
         },
         {
           "name": "genId",
           "kind": "method",
-          "line": 259
+          "line": 267
         },
         {
           "name": "fmtDate",
           "kind": "method",
-          "line": 263
+          "line": 271
         },
         {
           "name": "pad",
           "kind": "method",
-          "line": 270
+          "line": 278
         }
       ],
       "imports": [
@@ -11699,6 +12063,11 @@
         "      undoUsed: vm.undoUsed,",
         "      snapshot: ''",
         "    };",
+        "    // 人机对局写入 AI 配置（本地/联机不写，保持旧档形态与兼容）",
+        "    if (vm.aiEnabled) {",
+        "      record.aiSide = vm.aiSide;",
+        "      record.aiDifficulty = vm.aiDifficulty as number;",
+        "    }",
         "    return record;",
         "  }",
         "",
@@ -11767,7 +12136,10 @@
         "    return record === null ? '' : JSON.stringify(record);",
         "  }",
         "",
-        "  /** 从存档恢复对局 VM */",
+        "  /**",
+        "   * 从存档恢复对局 VM（含人机对局：loadFromRecord 恢复 aiSide/aiDifficulty 并继续 AI 调度）。",
+        "   * 跨设备接续（Index）与历史继续（HistoryPage）均走此处。",
+        "   */",
         "  public restore(record: GameRecord): GameSessionVM | null {",
         "    const vm: GameSessionVM = new GameSessionVM();",
         "    if (!vm.loadFromRecord(record)) {",
@@ -11802,7 +12174,7 @@
         "  /** 存档记录 -> 本机战绩库（单局 upsert；同一 recordId 覆盖进行中行；失败静默降级） */",
         "  private syncStats(record: GameRecord, vm: GameSessionVM): void {",
         "    try {",
-        "      const mode: string = vm.isRemote() ? 'remote' : 'local';",
+        "      const mode: string = vm.aiEnabled ? 'ai' : (vm.isRemote() ? 'remote' : 'local');",
         "      const stat: MatchStat | null = matchStatFromRecord(record, mode);",
         "      if (stat === null) {",
         "        return;",
@@ -17126,7 +17498,7 @@
     {
       "path": "view/pages/GamePage.ets",
       "layer": "界面",
-      "role": "对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认",
+      "role": "对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认（含人机思考态与 AI 难度胶囊）",
       "tags": [
         "GamePage",
         "GameContent",
@@ -17139,243 +17511,247 @@
         "InviteDialog",
         "邀请二维码",
         "onAreaChange",
-        "minimapUserMoved"
+        "minimapUserMoved",
+        "AI 思考中",
+        "restartGame",
+        "cancelAiPending"
       ],
-      "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap。",
-      "linesCount": 1431,
+      "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。",
+      "linesCount": 1450,
       "symbols": [
         {
           "name": "WIDE_BREAKPOINT",
           "kind": "const",
-          "line": 25
+          "line": 26
         },
         {
           "name": "GamePage",
           "kind": "struct",
-          "line": 28
+          "line": 29
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 34
+          "line": 35
         },
         {
           "name": "CheckPill",
           "kind": "struct",
-          "line": 89
+          "line": 90
         },
         {
           "name": "aboutToAppear",
           "kind": "method",
-          "line": 93
+          "line": 94
         },
         {
           "name": "aboutToDisappear",
           "kind": "method",
-          "line": 99
+          "line": 100
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 106
+          "line": 107
         },
         {
           "name": "GameContent",
           "kind": "struct",
-          "line": 125
+          "line": 126
         },
         {
           "name": "aboutToAppear",
           "kind": "method",
-          "line": 156
+          "line": 157
         },
         {
           "name": "aboutToDisappear",
           "kind": "method",
-          "line": 163
+          "line": 164
         },
         {
           "name": "isWide",
           "kind": "method",
-          "line": 175
+          "line": 178
         },
         {
           "name": "panelWidth",
           "kind": "method",
-          "line": 180
+          "line": 183
         },
         {
           "name": "narrowBoardSize",
           "kind": "method",
-          "line": 185
+          "line": 188
         },
         {
           "name": "clampMinimapToPage",
           "kind": "method",
-          "line": 193
+          "line": 196
         },
         {
           "name": "applyMinimapPlacement",
           "kind": "method",
-          "line": 200
+          "line": 203
         },
         {
           "name": "onBoardArea",
           "kind": "method",
-          "line": 222
+          "line": 225
         },
         {
           "name": "startAutoPlay",
           "kind": "method",
-          "line": 246
+          "line": 249
         },
         {
           "name": "stopAutoPlay",
           "kind": "method",
-          "line": 258
+          "line": 261
         },
         {
           "name": "goHome",
           "kind": "method",
-          "line": 267
+          "line": 270
         },
         {
           "name": "saveNow",
           "kind": "method",
-          "line": 280
+          "line": 283
         },
         {
           "name": "openHistory",
           "kind": "method",
-          "line": 286
+          "line": 289
         },
         {
           "name": "inCheckNow",
           "kind": "method",
-          "line": 293
+          "line": 296
         },
         {
           "name": "sideColor",
           "kind": "method",
-          "line": 307
+          "line": 310
         },
         {
           "name": "statusLine",
           "kind": "method",
-          "line": 313
+          "line": 316
         },
         {
           "name": "canResign",
           "kind": "method",
-          "line": 323
+          "line": 329
         },
         {
           "name": "canReplay",
           "kind": "method",
-          "line": 331
+          "line": 337
         },
         {
           "name": "undoLabel",
           "kind": "method",
-          "line": 335
+          "line": 341
         },
         {
           "name": "onPress",
           "kind": "method",
-          "line": 342
+          "line": 348
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 350
+          "line": 356
         },
         {
           "name": "StatusBar",
           "kind": "builder",
-          "line": 555
+          "line": 561
         },
         {
           "name": "moreMenuItems",
           "kind": "method",
-          "line": 658
+          "line": 677
         },
         {
           "name": "zoomToggle",
           "kind": "method",
-          "line": 687
+          "line": 706
         },
         {
           "name": "ExitDialog",
           "kind": "builder",
-          "line": 699
+          "line": 718
         },
         {
           "name": "openInvite",
           "kind": "method",
-          "line": 787
+          "line": 806
         },
         {
           "name": "closeInvite",
           "kind": "method",
-          "line": 833
+          "line": 852
         },
         {
           "name": "onInviteDialogChange",
           "kind": "method",
-          "line": 838
+          "line": 857
         },
         {
           "name": "releaseQr",
           "kind": "method",
-          "line": 847
+          "line": 866
         },
         {
           "name": "releasePixelMap",
           "kind": "method",
-          "line": 854
+          "line": 873
         },
         {
           "name": "inviteInfoLine",
           "kind": "method",
-          "line": 867
+          "line": 886
         },
         {
           "name": "InviteDialog",
           "kind": "builder",
-          "line": 874
+          "line": 893
         },
         {
           "name": "RemoteBar",
           "kind": "builder",
-          "line": 960
+          "line": 979
         },
         {
           "name": "ConfirmBar",
           "kind": "builder",
-          "line": 1020
+          "line": 1039
         },
         {
           "name": "ReplayBar",
           "kind": "builder",
-          "line": 1055
+          "line": 1074
         },
         {
           "name": "ActionBar",
           "kind": "builder",
-          "line": 1168
+          "line": 1187
         },
         {
           "name": "MoveListPanel",
           "kind": "builder",
-          "line": 1292
+          "line": 1311
         },
         {
           "name": "RecordItem",
           "kind": "interface",
-          "line": 1427
+          "line": 1446
         }
       ],
       "imports": [
+        "core/ai/AiTypes.ets",
         "core/model/GameState.ets",
         "core/model/GameTypes.ets",
         "core/net/JoinTicket.ets",
@@ -17408,6 +17784,7 @@
         "import { SettingsStore } from '../../data/SettingsStore';",
         "import { QrCodeService } from '../../data/QrCodeService';",
         "import { encodeJoinTicket, type JoinTicket } from '../../core/net/JoinTicket';",
+        "import { aiDifficultyLabel } from '../../core/ai/AiTypes';",
         "import { image } from '@kit.ImageKit';",
         "import { promptAction } from '@kit.ArkUI';",
         "import {",
@@ -17562,6 +17939,8 @@
         "    this.releaseQr();",
         "    this.vm.autoSaveHook = null;",
         "    ArchiveService.getInstance().flushAuto();",
+        "    // 离开对局页：取消挂起中的 AI 思考与定时器，避免销毁后异步回写落子",
+        "    this.vm.cancelAiPending();",
         "    // 联机对局：离开对局页即断开（停 UDP 广播 + 断 TCP）",
         "    this.vm.closeRemote();",
         "  }",
@@ -17707,6 +18086,9 @@
         "  private statusLine(): string {",
         "    if (this.vm.replayActive) {",
         "      return `复盘 ${this.vm.replayCursor}/${this.vm.getReplayTotal()} 手`;",
+        "    }",
+        "    if (this.vm.aiThinking && this.vm.state !== null && this.vm.state.status === GameStatus.PLAYING) {",
+        "      return 'AI 思考中…';",
         "    }",
         "    if (this.inCheckNow()) {",
         "      return this.vm.statusText.replace(' · 将军！', '');",
@@ -17971,10 +18353,23 @@
         "          Row({ space: 6 }) {",
         "            Text(this.statusLine())",
         "              .fontSize(12)",
-        "              .fontColor(this.vm.state !== null && this.vm.state.status !== GameStatus.PLAYING",
-        "                ? $r('app.color.danger') : $r('app.color.text_secondary'))",
+        "              .fontColor(this.vm.aiThinking && this.vm.state !== null && this.vm.state.status === GameStatus.PLAYING",
+        "                ? $r('app.color.accent')",
+        "                : (this.vm.state !== null && this.vm.state.status !== GameStatus.PLAYING",
+        "                  ? $r('app.color.danger') : $r('app.color.text_secondary')))",
         "              .maxLines(1)",
         "              .textOverflow({ overflow: TextOverflow.Ellipsis })",
+        "              .layoutWeight(1)",
+        "            if (this.vm.aiEnabled) {",
+        "              Text(`人机 · ${aiDifficultyLabel(this.vm.aiDifficulty)}`)",
+        "                .fontSize(10)",
+        "                .fontWeight(FontWeight.Medium)",
+        "                .fontColor($r('app.color.accent'))",
+        "                .maxLines(1)",
+        "                .padding({ left: 7, right: 7, top: 3, bottom: 3 })",
+        "                .borderRadius(9)",
+        "                .backgroundColor($r('app.color.accent_bg'))",
+        "            }",
         "            if (this.inCheckNow()) {",
         "              CheckPill()",
         "            }",
@@ -18601,9 +18996,8 @@
         "          .onClick(() => {",
         "            // 先清掉旧局的 current.json 断点与未落盘自动保存，避免新局未落子即退出时冷启动恢复上一局",
         "            ArchiveService.getInstance().clearCurrentGame();",
-        "            if (this.vm.config !== null) {",
-        "              this.vm.startNewGame(this.vm.config, this.vm.undoLimit);",
-        "            }",
+        "            // 人机模式保留 AI 设置重新开局（AI 先手会自动开始思考），其余模式等价 startNewGame",
+        "            this.vm.restartGame();",
         "          })",
         "      }",
         "      Button('撤销')",
@@ -18671,7 +19065,8 @@
         "          if (this.vm.isRemote()) {",
         "            this.vm.remoteResign();",
         "          } else if (this.vm.state !== null) {",
-        "            this.vm.resign(this.vm.state.sideToMove);",
+        "            // 人机模式由人类认输（AI 思考中轮次在 AI 侧时也不能把认输算到 AI 头上）",
+        "            this.vm.resign(this.vm.aiEnabled ? this.vm.humanSide() : this.vm.state.sideToMove);",
         "          }",
         "        })",
         "    }",
@@ -19914,269 +20309,288 @@
     {
       "path": "view/pages/HomePage.ets",
       "layer": "界面",
-      "role": "首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet + 本机战绩 Sheet",
+      "role": "首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet（本地双人 / 局域网 / 人机对决 + 难度执子配置）+ 本机战绩 Sheet",
       "tags": [
         "HomePage",
         "Bento",
         "ModeDialog",
+        "AiConfigPanel",
         "StatsSheet",
         "本机战绩",
         "Sheet",
         "错峰入场",
         "统计胶囊",
         "SessionCarrier",
-        "条件渲染"
+        "条件渲染",
+        "人机对决",
+        "doStartAi"
       ],
-      "note": "弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载。",
-      "linesCount": 1261,
+      "note": "弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载；ModeDialog 改 Scroll + maxHeight 86% 可滚动，人机卡片点击展开难度（aiDifficultyLabel 四档）与执子（执先手/执后手）配置，doStartAi 调 vm.startAiGame（人类执先 → AI side=1，执后 → AI side=0）。",
+      "linesCount": 1440,
       "symbols": [
         {
           "name": "HERO_TOP",
           "kind": "const",
-          "line": 27
+          "line": 28
+        },
+        {
+          "name": "AI_DIFF_OPTIONS",
+          "kind": "const",
+          "line": 29
         },
         {
           "name": "GameEntry",
           "kind": "interface",
-          "line": 29
+          "line": 33
         },
         {
           "name": "HeroStat",
           "kind": "interface",
-          "line": 38
+          "line": 42
         },
         {
           "name": "HomePage",
           "kind": "struct",
-          "line": 45
+          "line": 49
         },
         {
           "name": "aboutToAppear",
           "kind": "method",
-          "line": 76
+          "line": 84
         },
         {
           "name": "aboutToDisappear",
           "kind": "method",
-          "line": 91
+          "line": 99
         },
         {
           "name": "refreshStats",
           "kind": "method",
-          "line": 105
+          "line": 113
         },
         {
           "name": "refreshStatsFromArchive",
           "kind": "method",
-          "line": 129
+          "line": 137
         },
         {
           "name": "openStatsSheet",
           "kind": "method",
-          "line": 154
+          "line": 162
         },
         {
           "name": "loadStats",
           "kind": "method",
-          "line": 162
+          "line": 170
         },
         {
           "name": "fallbackSummary",
           "kind": "method",
-          "line": 180
+          "line": 188
         },
         {
           "name": "sumTotal",
           "kind": "method",
-          "line": 202
+          "line": 210
         },
         {
           "name": "sumFinished",
           "kind": "method",
-          "line": 207
+          "line": 215
         },
         {
           "name": "sumPlaying",
           "kind": "method",
-          "line": 212
+          "line": 220
         },
         {
           "name": "sumFirstWins",
           "kind": "method",
-          "line": 217
+          "line": 225
         },
         {
           "name": "sumSecondWins",
           "kind": "method",
-          "line": 222
+          "line": 230
         },
         {
           "name": "sumDraws",
           "kind": "method",
-          "line": 227
+          "line": 235
         },
         {
           "name": "sumAvgMoves",
           "kind": "method",
-          "line": 232
+          "line": 240
         },
         {
           "name": "sumAvgDurationMs",
           "kind": "method",
-          "line": 237
+          "line": 245
         },
         {
           "name": "winRateText",
           "kind": "method",
-          "line": 243
+          "line": 251
         },
         {
           "name": "typeStats",
           "kind": "method",
-          "line": 255
+          "line": 263
         },
         {
           "name": "recentList",
           "kind": "method",
-          "line": 270
+          "line": 278
         },
         {
           "name": "gameEmoji",
           "kind": "method",
-          "line": 275
+          "line": 283
         },
         {
           "name": "resultLabel",
           "kind": "method",
-          "line": 294
+          "line": 302
         },
         {
           "name": "resultTone",
           "kind": "method",
-          "line": 307
+          "line": 315
         },
         {
           "name": "pad2",
           "kind": "method",
-          "line": 312
+          "line": 320
         },
         {
           "name": "fmtRelativeTime",
           "kind": "method",
-          "line": 317
+          "line": 325
         },
         {
           "name": "fmtDuration",
           "kind": "method",
-          "line": 339
+          "line": 347
         },
         {
           "name": "heroStats",
           "kind": "method",
-          "line": 356
+          "line": 364
         },
         {
           "name": "onCardTouch",
           "kind": "method",
-          "line": 365
+          "line": 373
         },
         {
           "name": "onBtnTouch",
           "kind": "method",
-          "line": 373
+          "line": 381
         },
         {
           "name": "openEntry",
           "kind": "method",
-          "line": 381
+          "line": 389
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 388
+          "line": 397
         },
         {
           "name": "MainCard",
           "kind": "builder",
-          "line": 597
+          "line": 608
         },
         {
           "name": "GridCard",
           "kind": "builder",
-          "line": 693
+          "line": 704
         },
         {
           "name": "buildVm",
           "kind": "method",
-          "line": 766
+          "line": 777
         },
         {
           "name": "gotoGame",
           "kind": "method",
-          "line": 780
+          "line": 791
         },
         {
           "name": "startGame",
           "kind": "method",
-          "line": 785
+          "line": 796
         },
         {
           "name": "doStart",
           "kind": "method",
-          "line": 793
+          "line": 804
+        },
+        {
+          "name": "doStartAi",
+          "kind": "method",
+          "line": 821
         },
         {
           "name": "applySettings",
           "kind": "method",
-          "line": 809
+          "line": 840
         },
         {
           "name": "goLan",
           "kind": "method",
-          "line": 815
+          "line": 846
         },
         {
           "name": "ModeDialog",
           "kind": "builder",
-          "line": 822
+          "line": 853
+        },
+        {
+          "name": "AiConfigPanel",
+          "kind": "builder",
+          "line": 1035
         },
         {
           "name": "StatsSheet",
           "kind": "builder",
-          "line": 954
+          "line": 1133
         },
         {
           "name": "StatsOverview",
           "kind": "builder",
-          "line": 1051
+          "line": 1230
         },
         {
           "name": "OverviewCell",
           "kind": "builder",
-          "line": 1082
+          "line": 1261
         },
         {
           "name": "StatsByType",
           "kind": "builder",
-          "line": 1098
+          "line": 1277
         },
         {
           "name": "TypeRow",
           "kind": "builder",
-          "line": 1120
+          "line": 1299
         },
         {
           "name": "StatsRecent",
           "kind": "builder",
-          "line": 1200
+          "line": 1379
         },
         {
           "name": "RecentRow",
           "kind": "builder",
-          "line": 1223
+          "line": 1402
         }
       ],
       "imports": [
+        "core/ai/AiTypes.ets",
         "core/model/GameRecord.ets",
         "core/model/GameTypes.ets",
         "core/rules/RuleRegistry.ets",
@@ -20210,6 +20624,7 @@
         "import { GameStatus } from '../../core/model/GameTypes';",
         "import type { GameTypeStat, MatchStat, StatsSummary } from '../../core/stats/StatsCalculator';",
         "import { summarizeStats } from '../../core/stats/StatsCalculator';",
+        "import { AiDifficulty, aiDifficultyLabel } from '../../core/ai/AiTypes';",
         "import {",
         "  DUR_BASE, DUR_FAST, DUR_PRESS, DUR_SHEET, DUR_SLOW, ENTER_OFFSET_Y,",
         "  gameFullName, gameVisual, PRESS_SCALE, RADIUS_CARD, RADIUS_CARD_LG,",
@@ -20219,6 +20634,9 @@
         "",
         "",
         "const HERO_TOP: number = 22;",
+        "const AI_DIFF_OPTIONS: AiDifficulty[] = [",
+        "  AiDifficulty.EASY, AiDifficulty.NORMAL, AiDifficulty.HARD, AiDifficulty.MASTER",
+        "];",
         "",
         "interface GameEntry {",
         "  gameType: GameType;",
@@ -20251,6 +20669,10 @@
         "  @State showModeDialog: boolean = false;",
         "  @State pendingGame: GameType = GameType.GOMOKU;",
         "  @State nickInput: string = '玩家';",
+        "  /** 人机配置区展开 / 难度 / 人类是否执先手 */",
+        "  @State aiConfigOpen: boolean = false;",
+        "  @State aiDifficulty: AiDifficulty = AiDifficulty.NORMAL;",
+        "  @State humanFirst: boolean = true;",
         "  @State entered: boolean = false;",
         "  @State pressedKey: string = '';",
         "  @State pressedBtn: string = '';",
@@ -20576,6 +20998,7 @@
         "    console.info('WYF_TEST: card clicked ' + entry.title);",
         "    this.refreshStats();",
         "    this.pendingGame = entry.gameType;",
+        "    this.aiConfigOpen = false;",
         "    this.showModeDialog = true;",
         "  }",
         "",
@@ -20603,9 +21026,11 @@
         "                .fontWeight(FontWeight.Bold)",
         "                .fontColor($r('app.color.text_primary'))",
         "                .letterSpacing(1)",
-        "              Text('五种棋 · 本地同屏 · 局域网对战')",
-        "                .fontSize(13)",
+        "              Text('五种棋 · 本地双人 · 人机对决 · 联机')",
+        "                .fontSize(12)",
         "                .fontColor($r('app.color.text_secondary'))",
+        "                .maxLines(1)",
+        "                .textOverflow({ overflow: TextOverflow.Ellipsis })",
         "            }",
         "            .alignItems(HorizontalAlign.Start)",
         "            .layoutWeight(1)",
@@ -21000,6 +21425,26 @@
         "    this.gotoGame(vm);",
         "  }",
         "",
+        "  /** 开始人机对局：人类执先手 → AI 执后手(1)；人类执后手 → AI 先手(0) */",
+        "  private doStartAi(): void {",
+        "    console.info('WYF_TEST: doStart mode=ai game=' + this.pendingGame",
+        "      + ' difficulty=' + this.aiDifficulty + ' humanFirst=' + this.humanFirst);",
+        "    this.showModeDialog = false;",
+        "    this.aiConfigOpen = false;",
+        "    const config = createDefaultConfig(this.pendingGame);",
+        "    const check = RuleRegistry.get(this.pendingGame).validateConfig(config);",
+        "    if (!check.valid) {",
+        "      return;",
+        "    }",
+        "    const settings = SettingsStore.getInstance().get();",
+        "    ArchiveService.getInstance().clearCurrentGame();",
+        "    const vm: GameSessionVM = new GameSessionVM();",
+        "    const aiSide: number = this.humanFirst ? 1 : 0;",
+        "    vm.startAiGame(config, settings.undoLimit, aiSide, this.aiDifficulty);",
+        "    this.applySettings(vm, settings);",
+        "    this.gotoGame(vm);",
+        "  }",
+        "",
         "  private applySettings(vm: GameSessionVM, settings: AppSettings): void {",
         "    vm.moveConfirmEnabled = settings.moveConfirm;",
         "    vm.boardTheme = settings.boardTheme;",
@@ -21011,136 +21456,284 @@
         "    this.pathStack.pushPathByName('LanPage', this.pendingGame);",
         "  }",
         "",
-        "  /** 底部上滑 Sheet：grabber + 标题 + 昵称输入 + 两个大选项卡片 + 取消 */",
+        "  /** 底部上滑 Sheet：grabber + 标题 + 昵称输入 + 三种对局方式 + 人机配置 + 取消（超高可滚动） */",
         "  @Builder",
         "  ModeDialog() {",
-        "    Column({ space: SPACE_MD }) {",
-        "      Row() {",
-        "        Row()",
-        "          .width(40)",
-        "          .height(4)",
-        "          .borderRadius(2)",
-        "          .backgroundColor($r('app.color.hairline'))",
-        "      }",
-        "      .width('100%')",
-        "      .justifyContent(FlexAlign.Center)",
-        "      .margin({ bottom: 2 })",
-        "",
-        "      Column({ space: 4 }) {",
-        "        Text('选择对局方式')",
-        "          .fontSize(20)",
-        "          .fontWeight(FontWeight.Bold)",
-        "          .fontColor($r('app.color.text_primary'))",
-        "        Text(`${gameVisual(this.pendingGame).shortLabel} · 准备开局`)",
-        "          .fontSize(12)",
-        "          .fontColor($r('app.color.text_secondary'))",
-        "      }",
-        "      .alignItems(HorizontalAlign.Start)",
-        "      .width('100%')",
-        "",
-        "      TextInput({ placeholder: '你的昵称', text: this.nickInput })",
-        "        .onChange((v: string) => { this.nickInput = v; })",
-        "        .height(46)",
-        "        .fontSize(14)",
-        "        .fontColor($r('app.color.text_primary'))",
-        "        .placeholderColor($r('app.color.text_tertiary'))",
-        "        .backgroundColor($r('app.color.input_bg'))",
-        "        .borderRadius(RADIUS_INPUT)",
-        "        .border({ width: 1, color: $r('app.color.hairline') })",
-        "        .padding({ left: 14, right: 14 })",
-        "",
-        "      // 选项一：本地双人",
-        "      Row({ space: SPACE_MD }) {",
-        "        Stack({ alignContent: Alignment.Center }) {",
-        "          Circle({ width: 46, height: 46 })",
-        "            .fill($r('app.color.accent_bg'))",
-        "          Text('👥')",
-        "            .fontSize(22)",
+        "    Scroll() {",
+        "      Column({ space: SPACE_MD }) {",
+        "        Row() {",
+        "          Row()",
+        "            .width(40)",
+        "            .height(4)",
+        "            .borderRadius(2)",
+        "            .backgroundColor($r('app.color.hairline'))",
         "        }",
-        "        .width(46)",
-        "        .height(46)",
-        "",
-        "        Column({ space: 3 }) {",
-        "          Text('本地双人')",
-        "            .fontSize(16)",
-        "            .fontWeight(FontWeight.Medium)",
-        "            .fontColor($r('app.color.text_primary'))",
-        "          Text('同屏轮流落子，一机对弈')",
-        "            .fontSize(12)",
-        "            .fontColor($r('app.color.text_secondary'))",
-        "        }",
-        "        .alignItems(HorizontalAlign.Start)",
-        "        .layoutWeight(1)",
-        "",
-        "        Text('›')",
-        "          .fontSize(22)",
-        "          .fontWeight(FontWeight.Bold)",
-        "          .fontColor($r('app.color.text_tertiary'))",
-        "      }",
-        "      .width('100%')",
-        "      .padding(14)",
-        "      .borderRadius(RADIUS_CARD)",
-        "      .backgroundColor($r('app.color.surface_2'))",
-        "      .border({ width: 1, color: $r('app.color.hairline') })",
-        "      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })",
-        "      .onClick(() => { this.doStart('local'); })",
-        "",
-        "      // 选项二：局域网对战",
-        "      Row({ space: SPACE_MD }) {",
-        "        Stack({ alignContent: Alignment.Center }) {",
-        "          Circle({ width: 46, height: 46 })",
-        "            .fill($r('app.color.brand_blue_bg'))",
-        "          Text('📡')",
-        "            .fontSize(22)",
-        "        }",
-        "        .width(46)",
-        "        .height(46)",
-        "",
-        "        Column({ space: 3 }) {",
-        "          Text('局域网对战')",
-        "            .fontSize(16)",
-        "            .fontWeight(FontWeight.Medium)",
-        "            .fontColor($r('app.color.text_primary'))",
-        "          Text('自动扫描同 Wi-Fi 房间，点一下加入，无需输入 IP')",
-        "            .fontSize(12)",
-        "            .fontColor($r('app.color.text_secondary'))",
-        "            .maxLines(2)",
-        "            .textOverflow({ overflow: TextOverflow.Ellipsis })",
-        "        }",
-        "        .alignItems(HorizontalAlign.Start)",
-        "        .layoutWeight(1)",
-        "",
-        "        Text('›')",
-        "          .fontSize(22)",
-        "          .fontWeight(FontWeight.Bold)",
-        "          .fontColor($r('app.color.text_tertiary'))",
-        "      }",
-        "      .width('100%')",
-        "      .padding(14)",
-        "      .borderRadius(RADIUS_CARD)",
-        "      .backgroundColor($r('app.color.surface_2'))",
-        "      .border({ width: 1, color: $r('app.color.hairline') })",
-        "      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })",
-        "      .onClick(() => { this.goLan(); })",
-        "",
-        "      Button('取消')",
-        "        .fontSize(14)",
-        "        .fontColor($r('app.color.btn_plain_text'))",
-        "        .backgroundColor($r('app.color.btn_plain_bg'))",
         "        .width('100%')",
-        "        .height(44)",
-        "        .borderRadius(22)",
-        "        .margin({ top: 2 })",
-        "        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })",
-        "        .onClick(() => { this.showModeDialog = false; })",
+        "        .justifyContent(FlexAlign.Center)",
+        "        .margin({ bottom: 2 })",
+        "",
+        "        Column({ space: 4 }) {",
+        "          Text('选择对局方式')",
+        "            .fontSize(20)",
+        "            .fontWeight(FontWeight.Bold)",
+        "            .fontColor($r('app.color.text_primary'))",
+        "          Text(`${gameVisual(this.pendingGame).shortLabel} · 准备开局`)",
+        "            .fontSize(12)",
+        "            .fontColor($r('app.color.text_secondary'))",
+        "        }",
+        "        .alignItems(HorizontalAlign.Start)",
+        "        .width('100%')",
+        "",
+        "        TextInput({ placeholder: '你的昵称', text: this.nickInput })",
+        "          .onChange((v: string) => { this.nickInput = v; })",
+        "          .height(46)",
+        "          .fontSize(14)",
+        "          .fontColor($r('app.color.text_primary'))",
+        "          .placeholderColor($r('app.color.text_tertiary'))",
+        "          .backgroundColor($r('app.color.input_bg'))",
+        "          .borderRadius(RADIUS_INPUT)",
+        "          .border({ width: 1, color: $r('app.color.hairline') })",
+        "          .padding({ left: 14, right: 14 })",
+        "",
+        "        // 选项一：本地双人",
+        "        Row({ space: SPACE_MD }) {",
+        "          Stack({ alignContent: Alignment.Center }) {",
+        "            Circle({ width: 46, height: 46 })",
+        "              .fill($r('app.color.accent_bg'))",
+        "            Text('👥')",
+        "              .fontSize(22)",
+        "          }",
+        "          .width(46)",
+        "          .height(46)",
+        "",
+        "          Column({ space: 3 }) {",
+        "            Text('本地双人')",
+        "              .fontSize(16)",
+        "              .fontWeight(FontWeight.Medium)",
+        "              .fontColor($r('app.color.text_primary'))",
+        "            Text('同屏轮流落子，一机对弈')",
+        "              .fontSize(12)",
+        "              .fontColor($r('app.color.text_secondary'))",
+        "          }",
+        "          .alignItems(HorizontalAlign.Start)",
+        "          .layoutWeight(1)",
+        "",
+        "          Text('›')",
+        "            .fontSize(22)",
+        "            .fontWeight(FontWeight.Bold)",
+        "            .fontColor($r('app.color.text_tertiary'))",
+        "        }",
+        "        .width('100%')",
+        "        .padding(14)",
+        "        .borderRadius(RADIUS_CARD)",
+        "        .backgroundColor($r('app.color.surface_2'))",
+        "        .border({ width: 1, color: $r('app.color.hairline') })",
+        "        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })",
+        "        .onClick(() => { this.doStart('local'); })",
+        "",
+        "        // 选项二：局域网对战",
+        "        Row({ space: SPACE_MD }) {",
+        "          Stack({ alignContent: Alignment.Center }) {",
+        "            Circle({ width: 46, height: 46 })",
+        "              .fill($r('app.color.brand_blue_bg'))",
+        "            Text('📡')",
+        "              .fontSize(22)",
+        "          }",
+        "          .width(46)",
+        "          .height(46)",
+        "",
+        "          Column({ space: 3 }) {",
+        "            Text('局域网对战')",
+        "              .fontSize(16)",
+        "              .fontWeight(FontWeight.Medium)",
+        "              .fontColor($r('app.color.text_primary'))",
+        "            Text('自动扫描同 Wi-Fi 房间，点一下加入，无需输入 IP')",
+        "              .fontSize(12)",
+        "              .fontColor($r('app.color.text_secondary'))",
+        "              .maxLines(2)",
+        "              .textOverflow({ overflow: TextOverflow.Ellipsis })",
+        "          }",
+        "          .alignItems(HorizontalAlign.Start)",
+        "          .layoutWeight(1)",
+        "",
+        "          Text('›')",
+        "            .fontSize(22)",
+        "            .fontWeight(FontWeight.Bold)",
+        "            .fontColor($r('app.color.text_tertiary'))",
+        "        }",
+        "        .width('100%')",
+        "        .padding(14)",
+        "        .borderRadius(RADIUS_CARD)",
+        "        .backgroundColor($r('app.color.surface_2'))",
+        "        .border({ width: 1, color: $r('app.color.hairline') })",
+        "        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })",
+        "        .onClick(() => { this.goLan(); })",
+        "",
+        "        // 选项三：人机对决（点击展开难度/执子配置）",
+        "        Row({ space: SPACE_MD }) {",
+        "          Stack({ alignContent: Alignment.Center }) {",
+        "            Circle({ width: 46, height: 46 })",
+        "              .fill($r('app.color.accent_bg'))",
+        "            Text('🤖')",
+        "              .fontSize(22)",
+        "          }",
+        "          .width(46)",
+        "          .height(46)",
+        "",
+        "          Column({ space: 3 }) {",
+        "            Text('人机对决')",
+        "              .fontSize(16)",
+        "              .fontWeight(FontWeight.Medium)",
+        "              .fontColor($r('app.color.text_primary'))",
+        "            Text('与本地 AI 对弈 · 四档难度 · 离线可玩')",
+        "              .fontSize(12)",
+        "              .fontColor($r('app.color.text_secondary'))",
+        "              .maxLines(2)",
+        "              .textOverflow({ overflow: TextOverflow.Ellipsis })",
+        "          }",
+        "          .alignItems(HorizontalAlign.Start)",
+        "          .layoutWeight(1)",
+        "",
+        "          Text(this.aiConfigOpen ? '⌄' : '›')",
+        "            .fontSize(22)",
+        "            .fontWeight(FontWeight.Bold)",
+        "            .fontColor(this.aiConfigOpen ? $r('app.color.accent') : $r('app.color.text_tertiary'))",
+        "        }",
+        "        .width('100%')",
+        "        .padding(14)",
+        "        .borderRadius(RADIUS_CARD)",
+        "        .backgroundColor(this.aiConfigOpen ? $r('app.color.accent_soft') : $r('app.color.surface_2'))",
+        "        .border({ width: 1, color: this.aiConfigOpen ? $r('app.color.accent') : $r('app.color.hairline') })",
+        "        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })",
+        "        .onClick(() => { this.aiConfigOpen = !this.aiConfigOpen; })",
+        "",
+        "        if (this.aiConfigOpen) {",
+        "          this.AiConfigPanel()",
+        "        }",
+        "",
+        "        Button('取消')",
+        "          .fontSize(14)",
+        "          .fontColor($r('app.color.btn_plain_text'))",
+        "          .backgroundColor($r('app.color.btn_plain_bg'))",
+        "          .width('100%')",
+        "          .height(44)",
+        "          .borderRadius(22)",
+        "          .margin({ top: 2 })",
+        "          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })",
+        "          .onClick(() => {",
+        "            this.aiConfigOpen = false;",
+        "            this.showModeDialog = false;",
+        "          })",
+        "      }",
+        "      .width('100%')",
         "    }",
         "    .width('100%')",
-        "    .constraintSize({ maxWidth: 640 })",
+        "    .constraintSize({ maxWidth: 640, maxHeight: '86%' })",
+        "    .scrollBar(BarState.Off)",
+        "    .align(Alignment.Top)",
         "    .padding({ left: 20, right: 20, top: 10, bottom: 26 })",
         "    .borderRadius({ topLeft: RADIUS_DIALOG, topRight: RADIUS_DIALOG })",
         "    .backgroundColor($r('app.color.dialog_bg'))",
         "    .shadow({ radius: 30, color: 'rgba(0,0,0,0.28)', offsetY: -6 })",
         "    .transition(TransitionEffect.translate({ y: 420 }).animation({ duration: DUR_SHEET, curve: Curve.EaseOut }))",
+        "  }",
+        "",
+        "  /** 人机配置面板：四档难度胶囊 + 执子选择 + 开始人机对局 */",
+        "  @Builder",
+        "  AiConfigPanel() {",
+        "    Column({ space: 10 }) {",
+        "      Text('难度')",
+        "        .fontSize(12)",
+        "        .fontWeight(FontWeight.Medium)",
+        "        .fontColor($r('app.color.text_secondary'))",
+        "        .width('100%')",
+        "",
+        "      Row({ space: 8 }) {",
+        "        ForEach(AI_DIFF_OPTIONS, (d: AiDifficulty) => {",
+        "          Text(aiDifficultyLabel(d))",
+        "            .fontSize(13)",
+        "            .fontWeight(this.aiDifficulty === d ? FontWeight.Bold : FontWeight.Normal)",
+        "            .fontColor(this.aiDifficulty === d ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))",
+        "            .textAlign(TextAlign.Center)",
+        "            .layoutWeight(1)",
+        "            .height(36)",
+        "            .borderRadius(18)",
+        "            .backgroundColor(this.aiDifficulty === d ? $r('app.color.accent') : $r('app.color.surface_2'))",
+        "            .border({ width: 1, color: this.aiDifficulty === d ? $r('app.color.accent') : $r('app.color.hairline') })",
+        "            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })",
+        "            .onClick(() => {",
+        "              this.aiDifficulty = d;",
+        "            })",
+        "        }, (d: AiDifficulty): string => `ai_diff_${d}`)",
+        "      }",
+        "      .width('100%')",
+        "",
+        "      Text('执子')",
+        "        .fontSize(12)",
+        "        .fontWeight(FontWeight.Medium)",
+        "        .fontColor($r('app.color.text_secondary'))",
+        "        .width('100%')",
+        "",
+        "      Row({ space: 8 }) {",
+        "        Text('执先手')",
+        "          .fontSize(13)",
+        "          .fontWeight(this.humanFirst ? FontWeight.Bold : FontWeight.Normal)",
+        "          .fontColor(this.humanFirst ? $r('app.color.accent') : $r('app.color.text_secondary'))",
+        "          .textAlign(TextAlign.Center)",
+        "          .layoutWeight(1)",
+        "          .height(36)",
+        "          .borderRadius(18)",
+        "          .backgroundColor(this.humanFirst ? $r('app.color.accent_bg') : $r('app.color.surface_2'))",
+        "          .border({ width: 1, color: this.humanFirst ? $r('app.color.accent') : $r('app.color.hairline') })",
+        "          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })",
+        "          .onClick(() => {",
+        "            this.humanFirst = true;",
+        "          })",
+        "        Text('执后手')",
+        "          .fontSize(13)",
+        "          .fontWeight(!this.humanFirst ? FontWeight.Bold : FontWeight.Normal)",
+        "          .fontColor(!this.humanFirst ? $r('app.color.accent') : $r('app.color.text_secondary'))",
+        "          .textAlign(TextAlign.Center)",
+        "          .layoutWeight(1)",
+        "          .height(36)",
+        "          .borderRadius(18)",
+        "          .backgroundColor(!this.humanFirst ? $r('app.color.accent_bg') : $r('app.color.surface_2'))",
+        "          .border({ width: 1, color: !this.humanFirst ? $r('app.color.accent') : $r('app.color.hairline') })",
+        "          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })",
+        "          .onClick(() => {",
+        "            this.humanFirst = false;",
+        "          })",
+        "      }",
+        "      .width('100%')",
+        "",
+        "      Text(this.humanFirst ? '先手先落子：你执先手，AI 执后手' : '执后手时 AI 先走，你执后手')",
+        "        .fontSize(11)",
+        "        .fontColor($r('app.color.text_tertiary'))",
+        "        .width('100%')",
+        "",
+        "      Button('开始人机对局')",
+        "        .fontSize(15)",
+        "        .fontWeight(FontWeight.Medium)",
+        "        .fontColor($r('app.color.text_on_accent'))",
+        "        .width('100%')",
+        "        .height(46)",
+        "        .borderRadius(23)",
+        "        .backgroundColor($r('app.color.accent'))",
+        "        .linearGradient({",
+        "          angle: 135,",
+        "          colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]",
+        "        })",
+        "        .shadow({ radius: 12, color: 'rgba(31,122,54,0.28)', offsetY: 5 })",
+        "        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })",
+        "        .onClick(() => {",
+        "          this.doStartAi();",
+        "        })",
+        "    }",
+        "    .width('100%')",
+        "    .padding(14)",
+        "    .borderRadius(RADIUS_CARD)",
+        "    .backgroundColor($r('app.color.surface_2'))",
+        "    .border({ width: 1, color: $r('app.color.hairline') })",
         "  }",
         "",
         "  /** 本机战绩 Sheet：总览 + 按棋种分布 + 最近 5 局（loading 占位 / 空态） */",
@@ -21164,7 +21757,7 @@
         "            .fontSize(20)",
         "            .fontWeight(FontWeight.Bold)",
         "            .fontColor($r('app.color.text_primary'))",
-        "          Text('仅统计保存在本机的对局（本地 + 局域网）')",
+        "          Text('仅统计保存在本机的对局（本地 · 人机 · 局域网）')",
         "            .fontSize(11)",
         "            .fontColor($r('app.color.text_secondary'))",
         "        }",
@@ -21430,7 +22023,7 @@
         "          .fontSize(13)",
         "          .fontWeight(FontWeight.Medium)",
         "          .fontColor($r('app.color.text_primary'))",
-        "        Text(`${this.fmtRelativeTime(m.endedAt)} · ${m.moveCount} 手${m.mode === 'remote' ? ' · 联机' : ''}`)",
+        "        Text(`${this.fmtRelativeTime(m.endedAt)} · ${m.moveCount} 手${m.mode === 'remote' ? ' · 联机' : (m.mode === 'ai' ? ' · 人机' : '')}`)",
         "          .fontSize(11)",
         "          .fontColor($r('app.color.text_secondary'))",
         "      }",
@@ -23048,7 +23641,7 @@
     {
       "path": "viewmodel/GameSessionVM.ets",
       "layer": "视图模型",
-      "role": "对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排",
+      "role": "对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口、联机与人机 AI 调度编排",
       "tags": [
         "核心VM",
         "onTapNode",
@@ -23058,258 +23651,326 @@
         "redo",
         "replay",
         "视口",
-        "联机"
+        "联机",
+        "人机",
+        "aiToken",
+        "scheduleAiMoveIfNeeded",
+        "startAiGame",
+        "restartGame",
+        "cancelAiPending"
       ],
-      "note": "规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。",
-      "linesCount": 897,
+      "note": "规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。",
+      "linesCount": 1228,
       "symbols": [
         {
           "name": "GameSessionVM",
           "kind": "class",
-          "line": 24
+          "line": 28
+        },
+        {
+          "name": "isAi",
+          "kind": "method",
+          "line": 117
+        },
+        {
+          "name": "humanSide",
+          "kind": "method",
+          "line": 122
+        },
+        {
+          "name": "isAiTurn",
+          "kind": "method",
+          "line": 127
         },
         {
           "name": "isRemote",
           "kind": "method",
-          "line": 97
+          "line": 138
         },
         {
           "name": "remoteResign",
           "kind": "method",
-          "line": 169
+          "line": 210
         },
         {
           "name": "closeRemote",
           "kind": "method",
-          "line": 178
+          "line": 219
         },
         {
           "name": "getLocalIp",
           "kind": "method",
-          "line": 198
+          "line": 240
         },
         {
           "name": "pushNotice",
           "kind": "method",
-          "line": 220
+          "line": 262
         },
         {
           "name": "syncRemoteState",
           "kind": "method",
-          "line": 225
+          "line": 267
         },
         {
           "name": "submitRemoteMove",
           "kind": "method",
-          "line": 238
+          "line": 280
         },
         {
           "name": "startNewGame",
           "kind": "method",
-          "line": 257
+          "line": 299
+        },
+        {
+          "name": "restartGame",
+          "kind": "method",
+          "line": 353
+        },
+        {
+          "name": "cancelAiPending",
+          "kind": "method",
+          "line": 368
+        },
+        {
+          "name": "clearAiWatchdog",
+          "kind": "method",
+          "line": 381
+        },
+        {
+          "name": "scheduleAiMoveIfNeeded",
+          "kind": "method",
+          "line": 389
+        },
+        {
+          "name": "onAiSearchDone",
+          "kind": "method",
+          "line": 432
+        },
+        {
+          "name": "applyAiDecision",
+          "kind": "method",
+          "line": 467
+        },
+        {
+          "name": "isLegalAiMove",
+          "kind": "method",
+          "line": 506
+        },
+        {
+          "name": "cloneStateForAi",
+          "kind": "method",
+          "line": 518
         },
         {
           "name": "onTapNode",
           "kind": "method",
-          "line": 293
+          "line": 531
         },
         {
           "name": "clearPending",
           "kind": "method",
-          "line": 356
+          "line": 598
         },
         {
           "name": "clearPendingPublic",
           "kind": "method",
-          "line": 362
+          "line": 604
         },
         {
           "name": "isLegalPlacement",
           "kind": "method",
-          "line": 366
+          "line": 608
         },
         {
           "name": "enterReplay",
           "kind": "method",
-          "line": 379
+          "line": 621
         },
         {
           "name": "buildReplayRecord",
           "kind": "method",
-          "line": 414
+          "line": 657
         },
         {
           "name": "exitReplay",
           "kind": "method",
-          "line": 444
+          "line": 687
         },
         {
           "name": "replayFirst",
           "kind": "method",
-          "line": 452
+          "line": 698
         },
         {
           "name": "replayLast",
           "kind": "method",
-          "line": 459
+          "line": 705
         },
         {
           "name": "replayPrev",
           "kind": "method",
-          "line": 466
+          "line": 712
         },
         {
           "name": "replayNext",
           "kind": "method",
-          "line": 475
+          "line": 721
         },
         {
           "name": "replaySeek",
           "kind": "method",
-          "line": 488
+          "line": 734
         },
         {
           "name": "getReplayTotal",
           "kind": "method",
-          "line": 496
+          "line": 742
         },
         {
           "name": "getDisplayState",
           "kind": "method",
-          "line": 502
+          "line": 748
         },
         {
           "name": "getDisplayLastMove",
           "kind": "method",
-          "line": 513
+          "line": 759
         },
         {
           "name": "passTurn",
           "kind": "method",
-          "line": 528
+          "line": 774
         },
         {
           "name": "canUndo",
           "kind": "method",
-          "line": 541
+          "line": 790
         },
         {
           "name": "undo",
           "kind": "method",
-          "line": 548
+          "line": 797
+        },
+        {
+          "name": "undoAiRound",
+          "kind": "method",
+          "line": 841
         },
         {
           "name": "canRedo",
           "kind": "method",
-          "line": 583
+          "line": 894
         },
         {
           "name": "redo",
           "kind": "method",
-          "line": 589
+          "line": 900
         },
         {
           "name": "resign",
           "kind": "method",
-          "line": 605
+          "line": 916
         },
         {
           "name": "sideName",
           "kind": "method",
-          "line": 618
+          "line": 930
         },
         {
           "name": "getRemainingUndo",
           "kind": "method",
-          "line": 637
+          "line": 949
         },
         {
           "name": "rememberViewport",
           "kind": "method",
-          "line": 648
+          "line": 960
         },
         {
           "name": "restoreViewport",
           "kind": "method",
-          "line": 656
+          "line": 968
         },
         {
           "name": "setViewport",
           "kind": "method",
-          "line": 668
+          "line": 980
         },
         {
           "name": "centerViewportOn",
           "kind": "method",
-          "line": 684
+          "line": 996
         },
         {
           "name": "resetViewport",
           "kind": "method",
-          "line": 689
+          "line": 1001
         },
         {
           "name": "toggleMinimap",
           "kind": "method",
-          "line": 696
+          "line": 1008
         },
         {
           "name": "toggleFullscreen",
           "kind": "method",
-          "line": 700
+          "line": 1012
         },
         {
           "name": "isZoomed",
           "kind": "method",
-          "line": 705
+          "line": 1017
         },
         {
           "name": "notifyAutosave",
           "kind": "method",
-          "line": 712
+          "line": 1024
         },
         {
           "name": "loadFromRecord",
           "kind": "method",
-          "line": 719
+          "line": 1031
         },
         {
           "name": "isPlacementGame",
           "kind": "method",
-          "line": 787
+          "line": 1114
         },
         {
           "name": "isOwnPiece",
           "kind": "method",
-          "line": 792
+          "line": 1119
         },
         {
           "name": "tryPlace",
           "kind": "method",
-          "line": 799
+          "line": 1126
         },
         {
           "name": "tryMove",
           "kind": "method",
-          "line": 817
+          "line": 1144
         },
         {
           "name": "commitMove",
           "kind": "method",
-          "line": 835
+          "line": 1162
         },
         {
           "name": "refreshStatusText",
           "kind": "method",
-          "line": 869
+          "line": 1200
         },
         {
           "name": "currentlyInCheck",
           "kind": "method",
-          "line": 885
+          "line": 1216
         }
       ],
       "imports": [
+        "core/ai/AiEngine.ets",
+        "core/ai/AiTypes.ets",
         "core/model/GameMove.ets",
         "core/model/GameRecord.ets",
         "core/model/GameState.ets",
@@ -23321,6 +23982,7 @@
         "core/rules/IGameRules.ets",
         "core/rules/RuleRegistry.ets",
         "core/topology/IBoardTopology.ets",
+        "data/AiRunner.ets",
         "data/LanTransport.ets"
       ],
       "usedBy": [
@@ -23345,7 +24007,11 @@
         "import { GameStatus, GameType, MoveFlag, winStatusOf } from '../core/model/GameTypes';",
         "import type { GameConfig, GameResult, MoveRecord } from '../core/model/GameTypes';",
         "import type { GameRecord, MoveSnapshot } from '../core/model/GameRecord';",
-        "import { RECORD_SCHEMA_VERSION } from '../core/model/GameRecord';",
+        "import { RECORD_SCHEMA_VERSION, isValidAiSideValue, isValidAiDifficultyValue } from '../core/model/GameRecord';",
+        "import { AiDifficulty, aiProfileOf, parseAiDifficulty } from '../core/ai/AiTypes';",
+        "import type { AiDecision, AiSearchOptions } from '../core/ai/AiTypes';",
+        "import { chooseAiMove, listLegalMoves } from '../core/ai/AiEngine';",
+        "import { AiRunner } from '../data/AiRunner';",
         "import { MoveRecorder } from '../core/record/MoveRecorder';",
         "import { UndoManager } from '../core/record/UndoManager';",
         "import { ReplayEngine } from '../core/replay/ReplayEngine';",
@@ -23428,6 +24094,43 @@
         "  private hostSession: LanMatchHost | null = null;",
         "  private clientSession: LanMatchClient | null = null;",
         "  private discovery: LanDiscovery | null = null;",
+        "",
+        "  // ---- 人机对战（本地 AI）----",
+        "  /** 是否人机模式 */",
+        "  public aiEnabled: boolean = false;",
+        "  /** AI 所执 side（0/1），人类为另一方 */",
+        "  public aiSide: number = 1;",
+        "  /** AI 难度档位 */",
+        "  public aiDifficulty: AiDifficulty = AiDifficulty.NORMAL;",
+        "  /** AI 正在思考（含拟人延迟与异步计算）*/",
+        "  public aiThinking: boolean = false;",
+        "  /** AI 令牌：每次开始思考/取消都递增，旧异步结果返回时据此丢弃 */",
+        "  private aiToken: number = 0;",
+        "  /** 看门狗：任务池异常时同步兜底，避免永远卡在思考中 */",
+        "  private aiWatchdog: number = -1;",
+        "  /** 拟人延迟定时器句柄 */",
+        "  private aiDelayTimer: number = -1;",
+        "",
+        "  /** 是否人机模式（联机不参与） */",
+        "  public isAi(): boolean {",
+        "    return this.aiEnabled && !this.isRemote();",
+        "  }",
+        "",
+        "  /** 人类所执 side */",
+        "  public humanSide(): number {",
+        "    return 1 - this.aiSide;",
+        "  }",
+        "",
+        "  /** 当前是否轮到 AI 走子（可触发调度） */",
+        "  public isAiTurn(): boolean {",
+        "    if (!this.aiEnabled || this.isRemote() || this.replayActive || this.state === null) {",
+        "      return false;",
+        "    }",
+        "    if (this.state.status !== GameStatus.PLAYING) {",
+        "      return false;",
+        "    }",
+        "    return this.state.sideToMove === this.aiSide;",
+        "  }",
         "",
         "  /** 是否有远端对手（联机中） */",
         "  isRemote(): boolean {",
@@ -23512,6 +24215,7 @@
         "",
         "  /** 关闭联机会话：停 UDP 广播 + 断 TCP（退出对局页时调用） */",
         "  closeRemote(): void {",
+        "    this.cancelAiPending();",
         "    if (!this.isRemote()) {",
         "      return;",
         "    }",
@@ -23591,6 +24295,11 @@
         "  private lastMoveTime: number = 0;",
         "",
         "  public startNewGame(config: GameConfig, undoLimit: number): void {",
+        "    // 复位人机配置与挂起思考（startAiGame 随后重新写入 AI 配置）",
+        "    this.cancelAiPending();",
+        "    this.aiEnabled = false;",
+        "    this.aiSide = 1;",
+        "    this.aiDifficulty = AiDifficulty.NORMAL;",
         "    RuleRegistry.init();",
         "    this.rules = RuleRegistry.get(config.gameType);",
         "    this.config = config;",
@@ -23625,6 +24334,197 @@
         "    this.refreshStatusText();",
         "  }",
         "",
+        "  /** 开始人机对局：aiSide = AI 所执 side（0 先手 / 1 后手），人类执另一方 */",
+        "  public startAiGame(config: GameConfig, undoLimit: number, aiSide: number,",
+        "    difficulty: AiDifficulty): void {",
+        "    this.startNewGame(config, undoLimit);",
+        "    this.aiEnabled = true;",
+        "    this.aiSide = aiSide === 0 ? 0 : 1;",
+        "    this.aiDifficulty = parseAiDifficulty(difficulty);",
+        "    this.aiThinking = false;",
+        "    this.refreshStatusText();",
+        "    // 若 AI 先手立即开始思考；人类先手则等待人类落子后由 commitMove 触发",
+        "    this.scheduleAiMoveIfNeeded();",
+        "  }",
+        "",
+        "  /** 对局页「新局」：人机模式保留 AI 设置重新开局（AI 先手会自动开始思考） */",
+        "  public restartGame(): void {",
+        "    if (this.config === null) {",
+        "      return;",
+        "    }",
+        "    if (this.aiEnabled) {",
+        "      this.startAiGame(this.config, this.undoLimit, this.aiSide, this.aiDifficulty);",
+        "    } else {",
+        "      this.startNewGame(this.config, this.undoLimit);",
+        "    }",
+        "  }",
+        "",
+        "  /**",
+        "   * 取消挂起中的 AI 思考：令牌递增使旧异步结果失效 + 清定时器。",
+        "   * 只取消不提交，不改变 aiEnabled / aiSide / aiDifficulty。",
+        "   */",
+        "  public cancelAiPending(): void {",
+        "    this.aiToken++;",
+        "    this.aiThinking = false;",
+        "    if (this.aiWatchdog >= 0) {",
+        "      clearTimeout(this.aiWatchdog);",
+        "      this.aiWatchdog = -1;",
+        "    }",
+        "    if (this.aiDelayTimer >= 0) {",
+        "      clearTimeout(this.aiDelayTimer);",
+        "      this.aiDelayTimer = -1;",
+        "    }",
+        "  }",
+        "",
+        "  private clearAiWatchdog(): void {",
+        "    if (this.aiWatchdog >= 0) {",
+        "      clearTimeout(this.aiWatchdog);",
+        "      this.aiWatchdog = -1;",
+        "    }",
+        "  }",
+        "",
+        "  /** 轮到 AI 且未在思考时调度：拟人延迟后异步计算，带令牌与看门狗 */",
+        "  public scheduleAiMoveIfNeeded(): void {",
+        "    if (!this.isAiTurn() || this.aiThinking) {",
+        "      return;",
+        "    }",
+        "    if (this.rules === null || this.state === null || this.config === null) {",
+        "      return;",
+        "    }",
+        "    this.aiThinking = true;",
+        "    const token: number = ++this.aiToken;",
+        "    const stateCopy: BaseGameState = this.cloneStateForAi(this.state);",
+        "    const cfg: GameConfig = this.config;",
+        "    const gameType: GameType = cfg.gameType;",
+        "    const difficulty: AiDifficulty = this.aiDifficulty;",
+        "    const profile = aiProfileOf(gameType, difficulty);",
+        "    const delayMs: number = profile.thinkDelayMs > 0 ? profile.thinkDelayMs : 0;",
+        "    const watchdogMs: number = profile.timeBudgetMs + 4500;",
+        "    this.clearAiWatchdog();",
+        "    if (this.aiDelayTimer >= 0) {",
+        "      clearTimeout(this.aiDelayTimer);",
+        "      this.aiDelayTimer = -1;",
+        "    }",
+        "    this.aiWatchdog = setTimeout(() => {",
+        "      this.onAiWatchdog(token, gameType, stateCopy, cfg, difficulty);",
+        "    }, watchdogMs);",
+        "    this.aiDelayTimer = setTimeout(() => {",
+        "      this.aiDelayTimer = -1;",
+        "      if (token !== this.aiToken) {",
+        "        return; // 延迟期间被取消",
+        "      }",
+        "      this.dispatchAiSearch(token, gameType, stateCopy, cfg, difficulty);",
+        "    }, delayMs);",
+        "    this.refreshStatusText();",
+        "  }",
+        "",
+        "  private dispatchAiSearch(token: number, gameType: GameType, state: BaseGameState,",
+        "    cfg: GameConfig, difficulty: AiDifficulty): void {",
+        "    AiRunner.compute(gameType, state, cfg, difficulty).then((decision: AiDecision | null) => {",
+        "      this.onAiSearchDone(token, decision);",
+        "    }).catch(() => {",
+        "      this.onAiSearchDone(token, null);",
+        "    });",
+        "  }",
+        "",
+        "  private onAiSearchDone(token: number, decision: AiDecision | null): void {",
+        "    if (token !== this.aiToken) {",
+        "      return; // 旧结果：已取消/被新思考取代，丢弃且不触碰当前 thinking 状态",
+        "    }",
+        "    if (!this.aiEnabled || this.isRemote() || this.replayActive || this.state === null",
+        "      || this.state.status !== GameStatus.PLAYING || this.state.sideToMove !== this.aiSide) {",
+        "      this.aiThinking = false;",
+        "      this.clearAiWatchdog();",
+        "      this.refreshStatusText();",
+        "      return;",
+        "    }",
+        "    this.applyAiDecision(token, decision);",
+        "  }",
+        "",
+        "  /** 看门狗：任务池超时未回，作废旧令牌并同步快速兜底，避免永久卡在「AI 思考中」 */",
+        "  private onAiWatchdog(token: number, gameType: GameType, stateSnapshot: BaseGameState,",
+        "    cfg: GameConfig, difficulty: AiDifficulty): void {",
+        "    this.aiWatchdog = -1;",
+        "    if (token !== this.aiToken || !this.aiThinking) {",
+        "      return;",
+        "    }",
+        "    const cur: BaseGameState = this.state !== null ? this.state : stateSnapshot;",
+        "    const opts: AiSearchOptions = { timeBudgetMs: 60, maxDepth: 1, blunderRate: 0.5 };",
+        "    let decision: AiDecision | null = null;",
+        "    try {",
+        "      decision = chooseAiMove(gameType, cur, cfg, difficulty, opts);",
+        "    } catch (e) {",
+        "      decision = null;",
+        "    }",
+        "    const freshToken: number = ++this.aiToken;",
+        "    this.aiThinking = true;",
+        "    this.applyAiDecision(freshToken, decision);",
+        "  }",
+        "",
+        "  /** 提交 AI 决策：校验合法后复用 commitMove 主链路；非法/为空走合法列表兜底或 pass/认输 */",
+        "  private applyAiDecision(token: number, decision: AiDecision | null): void {",
+        "    if (token !== this.aiToken) {",
+        "      return;",
+        "    }",
+        "    this.clearAiWatchdog();",
+        "    this.aiThinking = false;",
+        "    if (this.state === null || this.rules === null || this.config === null) {",
+        "      return;",
+        "    }",
+        "    if (!this.aiEnabled || this.isRemote() || this.replayActive) {",
+        "      this.refreshStatusText();",
+        "      return;",
+        "    }",
+        "    if (this.state.status !== GameStatus.PLAYING || this.state.sideToMove !== this.aiSide) {",
+        "      this.refreshStatusText();",
+        "      return;",
+        "    }",
+        "    const move: GameMove | null = decision !== null ? decision.move : null;",
+        "    if (move !== null && this.isLegalAiMove(move)) {",
+        "      this.commitMove(move);",
+        "      return;",
+        "    }",
+        "    const gameType: GameType = this.state.gameType;",
+        "    const legal: GameMove[] = listLegalMoves(gameType, this.state);",
+        "    if (legal.length > 0 && this.isLegalAiMove(legal[0])) {",
+        "      this.commitMove(legal[0]);",
+        "      return;",
+        "    }",
+        "    // 无可用着法：围棋走 pass（同 passTurn 形状），其余棋种判 AI 认输",
+        "    const passMove: GameMove = {",
+        "      from: -1, to: -1, path: [], captured: [], promotion: 0, flags: MoveFlag.PASS",
+        "    };",
+        "    if (gameType === GameType.GO && this.isLegalAiMove(passMove)) {",
+        "      this.commitMove(passMove);",
+        "      return;",
+        "    }",
+        "    this.resign(this.aiSide);",
+        "  }",
+        "",
+        "  private isLegalAiMove(move: GameMove): boolean {",
+        "    if (this.rules === null || this.state === null) {",
+        "      return false;",
+        "    }",
+        "    try {",
+        "      return this.rules.isLegal(this.state, move);",
+        "    } catch (e) {",
+        "      return false;",
+        "    }",
+        "  }",
+        "",
+        "  /** 跨线程传入纯数据副本（避免 @Observed 代理/方法无法序列化） */",
+        "  private cloneStateForAi(state: BaseGameState): BaseGameState {",
+        "    try {",
+        "      const pure: BaseGameState = JSON.parse(JSON.stringify(state)) as BaseGameState;",
+        "      if (pure === null || pure === undefined || typeof pure !== 'object' || !Array.isArray(pure.board)) {",
+        "        return state;",
+        "      }",
+        "      return pure;",
+        "    } catch (e) {",
+        "      return state;",
+        "    }",
+        "  }",
+        "",
         "  /** 棋盘点击入口：node = 命中的节点 ID */",
         "  public onTapNode(node: number): void {",
         "    if (this.state === null || this.rules === null) {",
@@ -23634,6 +24534,10 @@
         "      return; // 复盘只读，不允许落子",
         "    }",
         "    if (this.state.status !== GameStatus.PLAYING) {",
+        "      return;",
+        "    }",
+        "    // 人机模式：AI 思考中或轮到 AI 时拒绝人工输入",
+        "    if (this.aiEnabled && (this.aiThinking || this.state.sideToMove === this.aiSide)) {",
         "      return;",
         "    }",
         "    // 落子确认：pending 已设且再次点击同一目标 → 确认执行",
@@ -23713,6 +24617,7 @@
         "",
         "  /** 进入复盘：由 ReplayEngine 重放缓存全部中间状态，游标停在末尾 */",
         "  public enterReplay(): void {",
+        "    this.cancelAiPending();",
         "    if (this.moves.length === 0 || this.state === null || this.config === null || this.isRemote()) {",
         "      return;",
         "    }",
@@ -23783,6 +24688,9 @@
         "    this.replayEngine = null;",
         "    this.replayStates = [];",
         "    this.refreshStatusText();",
+        "    if (this.aiEnabled) {",
+        "      this.scheduleAiMoveIfNeeded();",
+        "    }",
         "  }",
         "",
         "  public replayFirst(): void {",
@@ -23865,6 +24773,9 @@
         "    if (this.rules === null || this.state === null) {",
         "      return;",
         "    }",
+        "    if (this.aiEnabled && (this.aiThinking || this.state.sideToMove === this.aiSide)) {",
+        "      return; // AI 回合/思考中禁止人工弃一手",
+        "    }",
         "    const move: GameMove = {",
         "      from: -1, to: -1, path: [], captured: [], promotion: 0, flags: MoveFlag.PASS",
         "    };",
@@ -23888,6 +24799,10 @@
         "    // 四栈一致性：stateStack 与 moves 长度应严格同步，先校验再 pop，避免半途失败造成两栈错位",
         "    if (this.stateStack.length !== this.moves.length) {",
         "      return false;",
+        "    }",
+        "    // 人机模式：一次撤销回到人类回合（最多回退两手，只扣 1 次配额）",
+        "    if (this.aiEnabled && !this.isRemote() && !this.replayActive) {",
+        "      return this.undoAiRound();",
         "    }",
         "    // UndoManager 共享 vm.moves 数组：内部完成 pop + 重做栈入栈 + 配额扣减",
         "    const undone: MoveRecord | null = this.undoManager.undo();",
@@ -23915,9 +24830,67 @@
         "    return true;",
         "  }",
         "",
+        "  /**",
+        "   * 人机模式撤销：回到人类回合（只扣 1 次配额，可回退 AI + 人类两手）。",
+        "   * - 人类刚走/AI 思考中：撤销人类那一手（取消 AI，不自动重走）",
+        "   * - AI 已应手：撤销 AI 那手 + 人类上一手（第二手不额外扣配额）",
+        "   * - AI 先手且人类未走过：仅撤销 AI 首手，随后让 AI 重新走，避免死锁",
+        "   */",
+        "  private undoAiRound(): boolean {",
+        "    if (this.state === null || this.undoManager === null || this.recorder === null) {",
+        "      return false;",
+        "    }",
+        "    if (this.stateStack.length !== this.moves.length) {",
+        "      return false;",
+        "    }",
+        "    this.cancelAiPending();",
+        "    const first: MoveRecord | null = this.undoManager.undo();",
+        "    if (first === null) {",
+        "      return false;",
+        "    }",
+        "    const prev1: BaseGameState | undefined = this.stateStack.pop();",
+        "    if (prev1 === undefined) {",
+        "      return false;",
+        "    }",
+        "    let target: BaseGameState = prev1;",
+        "    if (first.side === this.aiSide) {",
+        "      const lastIdx: number = this.moves.length - 1;",
+        "      if (lastIdx >= 0 && this.moves[lastIdx].side === this.humanSide()) {",
+        "        const second: MoveRecord | null = this.undoManager.undoNoQuota();",
+        "        if (second !== null) {",
+        "          const prev2: BaseGameState | undefined = this.stateStack.pop();",
+        "          if (prev2 !== undefined) {",
+        "            target = prev2;",
+        "          }",
+        "        }",
+        "      }",
+        "    }",
+        "    this.recorder.syncTimer();",
+        "    this.lastMoveTime = this.recorder.getLastMoveWall();",
+        "    if (this.undoLimit < 0) {",
+        "      this.undoUsed++;",
+        "    } else {",
+        "      this.undoUsed = Math.max(0, this.undoLimit - this.undoManager.getRemaining());",
+        "    }",
+        "    this.state = target;",
+        "    this.pendingFrom = -1;",
+        "    this.pendingTo = -1;",
+        "    this.selectedNode = -1;",
+        "    this.legalTargets = [];",
+        "    const lastIdx: number = this.moves.length - 1;",
+        "    this.lastMoveNode = lastIdx >= 0 ? this.moves[lastIdx].to : -1;",
+        "    this.refreshStatusText();",
+        "    this.notifyAutosave();",
+        "    // 通常撤销后轮到人类；仅当历史耗尽（AI 先手首手被撤）仍需 AI 走时重新调度",
+        "    if (this.isAiTurn()) {",
+        "      this.scheduleAiMoveIfNeeded();",
+        "    }",
+        "    return true;",
+        "  }",
+        "",
         "  /** 重做：重新执行最近被撤销的走法（不返还撤销配额） */",
         "  public canRedo(): boolean {",
-        "    return !this.replayActive && !this.isRemote() && this.undoManager !== null",
+        "    return !this.replayActive && !this.isRemote() && !this.aiEnabled && this.undoManager !== null",
         "      && this.undoManager.canRedo() && this.state !== null",
         "      && this.state.status === GameStatus.PLAYING;",
         "  }",
@@ -23942,6 +24915,7 @@
         "    if (this.state === null || this.state.status !== GameStatus.PLAYING) {",
         "      return;",
         "    }",
+        "    this.cancelAiPending();",
         "    const winner: number = 1 - side;",
         "    const gameType: GameType = this.config !== null ? this.config.gameType : GameType.GOMOKU;",
         "    this.state.status = winStatusOf(gameType, winner);",
@@ -24053,6 +25027,10 @@
         "",
         "  /** 从存档恢复整局：重放走法重建状态栈，保留原始记谱与用时 */",
         "  public loadFromRecord(record: GameRecord): boolean {",
+        "    this.cancelAiPending();",
+        "    this.aiEnabled = false;",
+        "    this.aiSide = 1;",
+        "    this.aiDifficulty = AiDifficulty.NORMAL;",
         "    RuleRegistry.init();",
         "    const rules: GameRules<BaseGameState> = RuleRegistry.get(record.config.gameType);",
         "    this.rules = rules;",
@@ -24115,8 +25093,19 @@
         "    this.displayName = rules.displayName;",
         "    this.restoreViewport();",
         "    this.refreshStatusText();",
+        "    // 旧档兼容：仅当 aiSide/aiDifficulty 同时合法时恢复人机对局，否则视为本地局",
+        "    if (record.aiSide !== undefined && record.aiDifficulty !== undefined",
+        "      && isValidAiSideValue(record.aiSide) && isValidAiDifficultyValue(record.aiDifficulty)) {",
+        "      this.aiEnabled = true;",
+        "      this.aiSide = record.aiSide === 0 ? 0 : 1;",
+        "      this.aiDifficulty = parseAiDifficulty(record.aiDifficulty);",
+        "      this.refreshStatusText();",
+        "      // 续玩时若正轮到 AI（存档时 AI 尚未落子），继续自动走子",
+        "      this.scheduleAiMoveIfNeeded();",
+        "    }",
         "    console.info(`WYF_DEBUG: loadFromRecord id=${record.id} type=${record.config.gameType}`",
-        "      + ` moves=${record.moves.length} status=${this.state.status} inCheck=${this.currentlyInCheck()}`);",
+        "      + ` moves=${record.moves.length} status=${this.state.status} inCheck=${this.currentlyInCheck()}`",
+        "      + ` ai=${this.aiEnabled ? this.aiSide : -1}`);",
         "    return true;",
         "  }",
         "",
@@ -24200,6 +25189,10 @@
         "    }",
         "    this.refreshStatusText();",
         "    this.notifyAutosave();",
+        "    // 人类走完轮到 AI：自动调度（AI 自己落子后 sideToMove 已变，此处不会重复触发）",
+        "    if (this.aiEnabled && !this.isRemote()) {",
+        "      this.scheduleAiMoveIfNeeded();",
+        "    }",
         "  }",
         "",
         "  private refreshStatusText(): void {",
@@ -24291,6 +25284,18 @@
     }
   ],
   "concepts": [
+    {
+      "name": "人机对决调度（本地 AI 接入）",
+      "desc": "HomePage 人机配置 → vm.startAiGame 设 aiEnabled/aiSide/aiDifficulty → scheduleAiMoveIfNeeded（令牌 + 拟人延迟 + 看门狗）→ AiRunner.compute 经 TaskPool @Concurrent aiSearchTask 子线程 chooseAiMove → 回主线程校验令牌/局面/isLegal → commitMove 复用主链路 → 人类落子后再次调度；存档写 aiSide/aiDifficulty，restore 恢复续玩，战绩 mode=ai",
+      "files": [
+        "view/pages/HomePage.ets",
+        "viewmodel/GameSessionVM.ets",
+        "data/AiRunner.ets",
+        "core/ai/AiEngine.ets",
+        "core/ai/AiTypes.ets",
+        "data/ArchiveService.ets"
+      ]
+    },
     {
       "name": "启动与路由",
       "desc": "UIAbility 加载 Index → 初始化规则/设置/存档/战绩库 → Navigation 栈路由 4 个子页",

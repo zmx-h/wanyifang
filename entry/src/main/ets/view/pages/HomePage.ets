@@ -16,6 +16,7 @@ import type { RecordSummary } from '../../core/model/GameRecord';
 import { GameStatus } from '../../core/model/GameTypes';
 import type { GameTypeStat, MatchStat, StatsSummary } from '../../core/stats/StatsCalculator';
 import { summarizeStats } from '../../core/stats/StatsCalculator';
+import { AiDifficulty, aiDifficultyLabel } from '../../core/ai/AiTypes';
 import {
   DUR_BASE, DUR_FAST, DUR_PRESS, DUR_SHEET, DUR_SLOW, ENTER_OFFSET_Y,
   gameFullName, gameVisual, PRESS_SCALE, RADIUS_CARD, RADIUS_CARD_LG,
@@ -25,6 +26,9 @@ import type { GameVisual, StatusTone } from '../theme/DesignTokens';
 
 
 const HERO_TOP: number = 22;
+const AI_DIFF_OPTIONS: AiDifficulty[] = [
+  AiDifficulty.EASY, AiDifficulty.NORMAL, AiDifficulty.HARD, AiDifficulty.MASTER
+];
 
 interface GameEntry {
   gameType: GameType;
@@ -57,6 +61,10 @@ export struct HomePage {
   @State showModeDialog: boolean = false;
   @State pendingGame: GameType = GameType.GOMOKU;
   @State nickInput: string = '玩家';
+  /** 人机配置区展开 / 难度 / 人类是否执先手 */
+  @State aiConfigOpen: boolean = false;
+  @State aiDifficulty: AiDifficulty = AiDifficulty.NORMAL;
+  @State humanFirst: boolean = true;
   @State entered: boolean = false;
   @State pressedKey: string = '';
   @State pressedBtn: string = '';
@@ -382,6 +390,7 @@ export struct HomePage {
     console.info('WYF_TEST: card clicked ' + entry.title);
     this.refreshStats();
     this.pendingGame = entry.gameType;
+    this.aiConfigOpen = false;
     this.showModeDialog = true;
   }
 
@@ -409,9 +418,11 @@ export struct HomePage {
                 .fontWeight(FontWeight.Bold)
                 .fontColor($r('app.color.text_primary'))
                 .letterSpacing(1)
-              Text('五种棋 · 本地同屏 · 局域网对战')
-                .fontSize(13)
+              Text('五种棋 · 本地双人 · 人机对决 · 联机')
+                .fontSize(12)
                 .fontColor($r('app.color.text_secondary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
@@ -806,6 +817,26 @@ export struct HomePage {
     this.gotoGame(vm);
   }
 
+  /** 开始人机对局：人类执先手 → AI 执后手(1)；人类执后手 → AI 先手(0) */
+  private doStartAi(): void {
+    console.info('WYF_TEST: doStart mode=ai game=' + this.pendingGame
+      + ' difficulty=' + this.aiDifficulty + ' humanFirst=' + this.humanFirst);
+    this.showModeDialog = false;
+    this.aiConfigOpen = false;
+    const config = createDefaultConfig(this.pendingGame);
+    const check = RuleRegistry.get(this.pendingGame).validateConfig(config);
+    if (!check.valid) {
+      return;
+    }
+    const settings = SettingsStore.getInstance().get();
+    ArchiveService.getInstance().clearCurrentGame();
+    const vm: GameSessionVM = new GameSessionVM();
+    const aiSide: number = this.humanFirst ? 1 : 0;
+    vm.startAiGame(config, settings.undoLimit, aiSide, this.aiDifficulty);
+    this.applySettings(vm, settings);
+    this.gotoGame(vm);
+  }
+
   private applySettings(vm: GameSessionVM, settings: AppSettings): void {
     vm.moveConfirmEnabled = settings.moveConfirm;
     vm.boardTheme = settings.boardTheme;
@@ -817,136 +848,284 @@ export struct HomePage {
     this.pathStack.pushPathByName('LanPage', this.pendingGame);
   }
 
-  /** 底部上滑 Sheet：grabber + 标题 + 昵称输入 + 两个大选项卡片 + 取消 */
+  /** 底部上滑 Sheet：grabber + 标题 + 昵称输入 + 三种对局方式 + 人机配置 + 取消（超高可滚动） */
   @Builder
   ModeDialog() {
-    Column({ space: SPACE_MD }) {
-      Row() {
-        Row()
-          .width(40)
-          .height(4)
-          .borderRadius(2)
-          .backgroundColor($r('app.color.hairline'))
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.Center)
-      .margin({ bottom: 2 })
-
-      Column({ space: 4 }) {
-        Text('选择对局方式')
-          .fontSize(20)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
-        Text(`${gameVisual(this.pendingGame).shortLabel} · 准备开局`)
-          .fontSize(12)
-          .fontColor($r('app.color.text_secondary'))
-      }
-      .alignItems(HorizontalAlign.Start)
-      .width('100%')
-
-      TextInput({ placeholder: '你的昵称', text: this.nickInput })
-        .onChange((v: string) => { this.nickInput = v; })
-        .height(46)
-        .fontSize(14)
-        .fontColor($r('app.color.text_primary'))
-        .placeholderColor($r('app.color.text_tertiary'))
-        .backgroundColor($r('app.color.input_bg'))
-        .borderRadius(RADIUS_INPUT)
-        .border({ width: 1, color: $r('app.color.hairline') })
-        .padding({ left: 14, right: 14 })
-
-      // 选项一：本地双人
-      Row({ space: SPACE_MD }) {
-        Stack({ alignContent: Alignment.Center }) {
-          Circle({ width: 46, height: 46 })
-            .fill($r('app.color.accent_bg'))
-          Text('👥')
-            .fontSize(22)
+    Scroll() {
+      Column({ space: SPACE_MD }) {
+        Row() {
+          Row()
+            .width(40)
+            .height(4)
+            .borderRadius(2)
+            .backgroundColor($r('app.color.hairline'))
         }
-        .width(46)
-        .height(46)
-
-        Column({ space: 3 }) {
-          Text('本地双人')
-            .fontSize(16)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary'))
-          Text('同屏轮流落子，一机对弈')
-            .fontSize(12)
-            .fontColor($r('app.color.text_secondary'))
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-
-        Text('›')
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_tertiary'))
-      }
-      .width('100%')
-      .padding(14)
-      .borderRadius(RADIUS_CARD)
-      .backgroundColor($r('app.color.surface_2'))
-      .border({ width: 1, color: $r('app.color.hairline') })
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-      .onClick(() => { this.doStart('local'); })
-
-      // 选项二：局域网对战
-      Row({ space: SPACE_MD }) {
-        Stack({ alignContent: Alignment.Center }) {
-          Circle({ width: 46, height: 46 })
-            .fill($r('app.color.brand_blue_bg'))
-          Text('📡')
-            .fontSize(22)
-        }
-        .width(46)
-        .height(46)
-
-        Column({ space: 3 }) {
-          Text('局域网对战')
-            .fontSize(16)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary'))
-          Text('自动扫描同 Wi-Fi 房间，点一下加入，无需输入 IP')
-            .fontSize(12)
-            .fontColor($r('app.color.text_secondary'))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-
-        Text('›')
-          .fontSize(22)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_tertiary'))
-      }
-      .width('100%')
-      .padding(14)
-      .borderRadius(RADIUS_CARD)
-      .backgroundColor($r('app.color.surface_2'))
-      .border({ width: 1, color: $r('app.color.hairline') })
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-      .onClick(() => { this.goLan(); })
-
-      Button('取消')
-        .fontSize(14)
-        .fontColor($r('app.color.btn_plain_text'))
-        .backgroundColor($r('app.color.btn_plain_bg'))
         .width('100%')
-        .height(44)
-        .borderRadius(22)
-        .margin({ top: 2 })
-        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
-        .onClick(() => { this.showModeDialog = false; })
+        .justifyContent(FlexAlign.Center)
+        .margin({ bottom: 2 })
+
+        Column({ space: 4 }) {
+          Text('选择对局方式')
+            .fontSize(20)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+          Text(`${gameVisual(this.pendingGame).shortLabel} · 准备开局`)
+            .fontSize(12)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%')
+
+        TextInput({ placeholder: '你的昵称', text: this.nickInput })
+          .onChange((v: string) => { this.nickInput = v; })
+          .height(46)
+          .fontSize(14)
+          .fontColor($r('app.color.text_primary'))
+          .placeholderColor($r('app.color.text_tertiary'))
+          .backgroundColor($r('app.color.input_bg'))
+          .borderRadius(RADIUS_INPUT)
+          .border({ width: 1, color: $r('app.color.hairline') })
+          .padding({ left: 14, right: 14 })
+
+        // 选项一：本地双人
+        Row({ space: SPACE_MD }) {
+          Stack({ alignContent: Alignment.Center }) {
+            Circle({ width: 46, height: 46 })
+              .fill($r('app.color.accent_bg'))
+            Text('👥')
+              .fontSize(22)
+          }
+          .width(46)
+          .height(46)
+
+          Column({ space: 3 }) {
+            Text('本地双人')
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Text('同屏轮流落子，一机对弈')
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Text('›')
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_tertiary'))
+        }
+        .width('100%')
+        .padding(14)
+        .borderRadius(RADIUS_CARD)
+        .backgroundColor($r('app.color.surface_2'))
+        .border({ width: 1, color: $r('app.color.hairline') })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+        .onClick(() => { this.doStart('local'); })
+
+        // 选项二：局域网对战
+        Row({ space: SPACE_MD }) {
+          Stack({ alignContent: Alignment.Center }) {
+            Circle({ width: 46, height: 46 })
+              .fill($r('app.color.brand_blue_bg'))
+            Text('📡')
+              .fontSize(22)
+          }
+          .width(46)
+          .height(46)
+
+          Column({ space: 3 }) {
+            Text('局域网对战')
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Text('自动扫描同 Wi-Fi 房间，点一下加入，无需输入 IP')
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Text('›')
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_tertiary'))
+        }
+        .width('100%')
+        .padding(14)
+        .borderRadius(RADIUS_CARD)
+        .backgroundColor($r('app.color.surface_2'))
+        .border({ width: 1, color: $r('app.color.hairline') })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+        .onClick(() => { this.goLan(); })
+
+        // 选项三：人机对决（点击展开难度/执子配置）
+        Row({ space: SPACE_MD }) {
+          Stack({ alignContent: Alignment.Center }) {
+            Circle({ width: 46, height: 46 })
+              .fill($r('app.color.accent_bg'))
+            Text('🤖')
+              .fontSize(22)
+          }
+          .width(46)
+          .height(46)
+
+          Column({ space: 3 }) {
+            Text('人机对决')
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Text('与本地 AI 对弈 · 四档难度 · 离线可玩')
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+
+          Text(this.aiConfigOpen ? '⌄' : '›')
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.aiConfigOpen ? $r('app.color.accent') : $r('app.color.text_tertiary'))
+        }
+        .width('100%')
+        .padding(14)
+        .borderRadius(RADIUS_CARD)
+        .backgroundColor(this.aiConfigOpen ? $r('app.color.accent_soft') : $r('app.color.surface_2'))
+        .border({ width: 1, color: this.aiConfigOpen ? $r('app.color.accent') : $r('app.color.hairline') })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+        .onClick(() => { this.aiConfigOpen = !this.aiConfigOpen; })
+
+        if (this.aiConfigOpen) {
+          this.AiConfigPanel()
+        }
+
+        Button('取消')
+          .fontSize(14)
+          .fontColor($r('app.color.btn_plain_text'))
+          .backgroundColor($r('app.color.btn_plain_bg'))
+          .width('100%')
+          .height(44)
+          .borderRadius(22)
+          .margin({ top: 2 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => {
+            this.aiConfigOpen = false;
+            this.showModeDialog = false;
+          })
+      }
+      .width('100%')
     }
     .width('100%')
-    .constraintSize({ maxWidth: 640 })
+    .constraintSize({ maxWidth: 640, maxHeight: '86%' })
+    .scrollBar(BarState.Off)
+    .align(Alignment.Top)
     .padding({ left: 20, right: 20, top: 10, bottom: 26 })
     .borderRadius({ topLeft: RADIUS_DIALOG, topRight: RADIUS_DIALOG })
     .backgroundColor($r('app.color.dialog_bg'))
     .shadow({ radius: 30, color: 'rgba(0,0,0,0.28)', offsetY: -6 })
     .transition(TransitionEffect.translate({ y: 420 }).animation({ duration: DUR_SHEET, curve: Curve.EaseOut }))
+  }
+
+  /** 人机配置面板：四档难度胶囊 + 执子选择 + 开始人机对局 */
+  @Builder
+  AiConfigPanel() {
+    Column({ space: 10 }) {
+      Text('难度')
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+
+      Row({ space: 8 }) {
+        ForEach(AI_DIFF_OPTIONS, (d: AiDifficulty) => {
+          Text(aiDifficultyLabel(d))
+            .fontSize(13)
+            .fontWeight(this.aiDifficulty === d ? FontWeight.Bold : FontWeight.Normal)
+            .fontColor(this.aiDifficulty === d ? $r('app.color.text_on_accent') : $r('app.color.text_secondary'))
+            .textAlign(TextAlign.Center)
+            .layoutWeight(1)
+            .height(36)
+            .borderRadius(18)
+            .backgroundColor(this.aiDifficulty === d ? $r('app.color.accent') : $r('app.color.surface_2'))
+            .border({ width: 1, color: this.aiDifficulty === d ? $r('app.color.accent') : $r('app.color.hairline') })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .onClick(() => {
+              this.aiDifficulty = d;
+            })
+        }, (d: AiDifficulty): string => `ai_diff_${d}`)
+      }
+      .width('100%')
+
+      Text('执子')
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+
+      Row({ space: 8 }) {
+        Text('执先手')
+          .fontSize(13)
+          .fontWeight(this.humanFirst ? FontWeight.Bold : FontWeight.Normal)
+          .fontColor(this.humanFirst ? $r('app.color.accent') : $r('app.color.text_secondary'))
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(this.humanFirst ? $r('app.color.accent_bg') : $r('app.color.surface_2'))
+          .border({ width: 1, color: this.humanFirst ? $r('app.color.accent') : $r('app.color.hairline') })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+          .onClick(() => {
+            this.humanFirst = true;
+          })
+        Text('执后手')
+          .fontSize(13)
+          .fontWeight(!this.humanFirst ? FontWeight.Bold : FontWeight.Normal)
+          .fontColor(!this.humanFirst ? $r('app.color.accent') : $r('app.color.text_secondary'))
+          .textAlign(TextAlign.Center)
+          .layoutWeight(1)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(!this.humanFirst ? $r('app.color.accent_bg') : $r('app.color.surface_2'))
+          .border({ width: 1, color: !this.humanFirst ? $r('app.color.accent') : $r('app.color.hairline') })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+          .onClick(() => {
+            this.humanFirst = false;
+          })
+      }
+      .width('100%')
+
+      Text(this.humanFirst ? '先手先落子：你执先手，AI 执后手' : '执后手时 AI 先走，你执后手')
+        .fontSize(11)
+        .fontColor($r('app.color.text_tertiary'))
+        .width('100%')
+
+      Button('开始人机对局')
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_on_accent'))
+        .width('100%')
+        .height(46)
+        .borderRadius(23)
+        .backgroundColor($r('app.color.accent'))
+        .linearGradient({
+          angle: 135,
+          colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+        })
+        .shadow({ radius: 12, color: 'rgba(31,122,54,0.28)', offsetY: 5 })
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => {
+          this.doStartAi();
+        })
+    }
+    .width('100%')
+    .padding(14)
+    .borderRadius(RADIUS_CARD)
+    .backgroundColor($r('app.color.surface_2'))
+    .border({ width: 1, color: $r('app.color.hairline') })
   }
 
   /** 本机战绩 Sheet：总览 + 按棋种分布 + 最近 5 局（loading 占位 / 空态） */
@@ -970,7 +1149,7 @@ export struct HomePage {
             .fontSize(20)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
-          Text('仅统计保存在本机的对局（本地 + 局域网）')
+          Text('仅统计保存在本机的对局（本地 · 人机 · 局域网）')
             .fontSize(11)
             .fontColor($r('app.color.text_secondary'))
         }
@@ -1236,7 +1415,7 @@ export struct HomePage {
           .fontSize(13)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
-        Text(`${this.fmtRelativeTime(m.endedAt)} · ${m.moveCount} 手${m.mode === 'remote' ? ' · 联机' : ''}`)
+        Text(`${this.fmtRelativeTime(m.endedAt)} · ${m.moveCount} 手${m.mode === 'remote' ? ' · 联机' : (m.mode === 'ai' ? ' · 人机' : '')}`)
           .fontSize(11)
           .fontColor($r('app.color.text_secondary'))
       }

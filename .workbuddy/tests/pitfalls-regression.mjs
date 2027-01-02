@@ -288,9 +288,9 @@ test('端口集中定义与设置页按钮对比度', () => {
 // 6. 全工程 ArkTS 严格模式禁用写法扫描
 // ============================================================
 group('全工程静态扫描');
-test('51 个业务源码文件无 any/unknown/Object.assign/双断言', () => {
+test('52 个业务源码文件无 any/unknown/Object.assign/双断言', () => {
   const idx = JSON.parse(readFileSync(path.join(ROOT, '.workbuddy/code-index/index.json'), 'utf8'));
-  eq(idx.files.length, 51, '索引业务文件数');
+  eq(idx.files.length, 52, '索引业务文件数');
   for (const f of idx.files) {
     const text = src(`entry/src/main/ets/${f.path}`);
     assert(!/\bany\b|\bunknown\b/.test(text), `${f.path}: any/unknown`);

@@ -32,6 +32,20 @@ export interface GameRecord {
   undoUsed: number;
   /** 当前进度快照（序列化的 BaseGameState JSON），用于免重放恢复 */
   snapshot: string;
+  /** 人机对局：AI 所执 side（0/1）；缺省或非法视为本地局 */
+  aiSide?: number;
+  /** 人机对局：AI 难度档位（0~3）；缺省或非法视为本地局 */
+  aiDifficulty?: number;
+}
+
+/** 合法 AI 执子侧：仅 0/1 整数 */
+export function isValidAiSideValue(v: number | undefined): boolean {
+  return typeof v === 'number' && Number.isInteger(v) && (v === 0 || v === 1);
+}
+
+/** 合法 AI 难度档位：仅 0~3 整数 */
+export function isValidAiDifficultyValue(v: number | undefined): boolean {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 3;
 }
 
 export const RECORD_SCHEMA_VERSION: number = 1;
@@ -65,6 +79,17 @@ export function parseContinueRecord(json: string): GameRecord | null {
     }
     if (!Array.isArray(parsed.moves)) {
       return null;
+    }
+    // 旧档兼容：AI 字段缺失/非法时忽略（视为本地局），不抛异常
+    if (parsed.aiSide !== undefined && !isValidAiSideValue(parsed.aiSide)) {
+      parsed.aiSide = undefined;
+    }
+    if (parsed.aiDifficulty !== undefined && !isValidAiDifficultyValue(parsed.aiDifficulty)) {
+      parsed.aiDifficulty = undefined;
+    }
+    if (parsed.aiSide === undefined || parsed.aiDifficulty === undefined) {
+      parsed.aiSide = undefined;
+      parsed.aiDifficulty = undefined;
     }
     return parsed;
   } catch (e) {
