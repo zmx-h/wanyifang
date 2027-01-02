@@ -8,14 +8,17 @@ import { GameSessionVM } from '../../viewmodel/GameSessionVM';
 import { SessionCarrier } from '../../viewmodel/SessionCarrier';
 import { BoardView } from '../board/BoardView';
 import { MinimapView, MINIMAP_W, MINIMAP_H } from '../board/MinimapView';
-import { GameStatus, GameType } from '../../core/model/GameTypes';
+import { GameStatus, GameType, type GameConfig } from '../../core/model/GameTypes';
 import type { XiangqiState, ChessState } from '../../core/model/GameState';
 import { ArchiveService } from '../../data/ArchiveService';
 import { SettingsStore } from '../../data/SettingsStore';
+import { QrCodeService } from '../../data/QrCodeService';
+import { encodeJoinTicket, type JoinTicket } from '../../core/net/JoinTicket';
+import { image } from '@kit.ImageKit';
 import { promptAction } from '@kit.ArkUI';
 import {
   DUR_BASE, DUR_PRESS, PRESS_SCALE,
-  RADIUS_CARD, RADIUS_DIALOG, SPACE_SM, sideDotColor
+  RADIUS_CARD, RADIUS_DIALOG, SPACE_SM, gameFullName, sideDotColor
 } from '../theme/DesignTokens';
 
 const WIDE_BREAKPOINT: number = 600; // vp，折叠屏展开/平板阈值
@@ -25,11 +28,12 @@ export struct GamePage {
   @Consume('pathStack') pathStack: NavPathStack;
   @State vm: GameSessionVM | null = null;
   @State showExitDialog: boolean = false;
+  @State showInviteDialog: boolean = false;
 
   build() {
     NavDestination() {
       if (this.vm !== null) {
-        GameContent({ vm: this.vm, showExitDialog: $showExitDialog })
+        GameContent({ vm: this.vm, showExitDialog: $showExitDialog, showInviteDialog: $showInviteDialog })
       } else {
         Column() {
           Text('对局加载中…')
@@ -55,6 +59,10 @@ export struct GamePage {
       }
       if (vm.isFullscreen) {
         vm.toggleFullscreen();
+        return true;
+      }
+      if (this.showInviteDialog) {
+        this.showInviteDialog = false;
         return true;
       }
       if (this.showExitDialog) {
@@ -124,6 +132,13 @@ struct GameContent {
   @State pageHeight: number = 640;
   @State pressedKey: string = '';
   @Link showExitDialog: boolean;
+  /** 主机邀请二维码弹窗（与 GamePage 共享，返回键可先关弹窗） */
+  @Link @Watch('onInviteDialogChange') showInviteDialog: boolean;
+  @State qrCode: image.PixelMap | null = null;
+  @State qrLoading: boolean = false;
+  @State inviteAddr: string = '';
+  /** 邀请弹窗会话令牌：关闭/重开后异步生成结果不再回写，防止泄漏与串台 */
+  private inviteToken: number = 0;
   private autoPlayTimer: number = -1;
 
   aboutToAppear(): void {
@@ -135,6 +150,10 @@ struct GameContent {
 
   aboutToDisappear(): void {
     this.stopAutoPlay();
+    // 邀请弹窗清理：令牌失效 + 释放 PixelMap，避免页面销毁后异步回写
+    this.inviteToken++;
+    this.qrLoading = false;
+    this.releaseQr();
     this.vm.autoSaveHook = null;
     ArchiveService.getInstance().flushAuto();
     // 联机对局：离开对局页即断开（停 UDP 广播 + 断 TCP）
@@ -385,6 +404,28 @@ struct GameContent {
 
         Column() {
           this.ExitDialog()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .hitTestBehavior(HitTestMode.None)
+      }
+
+      // 邀请二维码弹窗（主机联机中点击联机条「邀请」；非主机不显示）
+      if (this.showInviteDialog && this.vm.remoteRole === 'host') {
+        // 半透明遮罩：点击空白关闭弹窗
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor('rgba(0,0,0,0.48)')
+          .transition(TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut }))
+          .onClick(() => {
+            this.closeInvite();
+          })
+
+        Column() {
+          this.InviteDialog()
         }
         .width('100%')
         .height('100%')
@@ -645,7 +686,181 @@ struct GameContent {
     )
   }
 
-  /** 联机状态条：玻璃胶囊 + 条件渲染淡入上移 */
+  // ---- 邀请二维码（主机侧） ----
+
+  /** 打开邀请弹窗并异步生成二维码：IP 异步获取 + 令牌防串台，旧 PixelMap 先释放 */
+  private async openInvite(): Promise<void> {
+    if (this.vm.remoteRole !== 'host') {
+      return;
+    }
+    const config: GameConfig | null = this.vm.config;
+    if (config === null) {
+      promptAction.showToast({ message: '当前对局尚未就绪' });
+      return;
+    }
+    this.releaseQr();
+    this.inviteToken++;
+    const token: number = this.inviteToken;
+    this.qrLoading = true;
+    this.showInviteDialog = true;
+    try {
+      const ip: string = await GameSessionVM.getLocalIp();
+      const rawName: string = this.vm.remoteNickname.trim();
+      const hostName: string = rawName.length > 24 ? rawName.slice(0, 24)
+        : (rawName.length > 0 ? rawName : '主机');
+      const port: number = GameSessionVM.LAN_PORT;
+      const ticket: JoinTicket = {
+        host: ip,
+        port: port,
+        gameType: config.gameType,
+        boardSize: config.boardSize,
+        hostName: hostName
+      };
+      this.inviteAddr = `${ip}:${port}`;
+      const payload: string = encodeJoinTicket(ticket);
+      const pixelMap: image.PixelMap | null = await QrCodeService.generateQrPixelMap(payload);
+      if (token !== this.inviteToken || !this.showInviteDialog) {
+        // 弹窗已关闭或页面已销毁：丢弃本次结果
+        this.releasePixelMap(pixelMap);
+        return;
+      }
+      this.qrCode = pixelMap;
+      this.qrLoading = false;
+    } catch (e) {
+      if (token === this.inviteToken) {
+        this.releaseQr();
+        this.qrLoading = false;
+      }
+    }
+  }
+
+  /** 关闭邀请弹窗（@Watch 回调统一释放 PixelMap） */
+  private closeInvite(): void {
+    this.showInviteDialog = false;
+  }
+
+  /** showInviteDialog 由 true -> false 时触发：令牌失效并释放二维码像素内存 */
+  onInviteDialogChange(): void {
+    if (!this.showInviteDialog) {
+      this.inviteToken++;
+      this.qrLoading = false;
+      this.releaseQr();
+    }
+  }
+
+  /** 释放当前展示的 PixelMap 并置空 */
+  private releaseQr(): void {
+    const pm: image.PixelMap | null = this.qrCode;
+    this.qrCode = null;
+    this.releasePixelMap(pm);
+  }
+
+  /** 安全释放 PixelMap（release 为异步且可能抛错，统一吞掉并记日志） */
+  private releasePixelMap(pm: image.PixelMap | null): void {
+    if (pm === null) {
+      return;
+    }
+    try {
+      pm.release().catch(() => {
+        console.warn('WYF_DEBUG: invite qr release failed');
+      });
+    } catch (e) {
+      console.warn('WYF_DEBUG: invite qr release threw');
+    }
+  }
+
+  private inviteInfoLine(): string {
+    const addr: string = this.inviteAddr.length > 0 ? ` · ${this.inviteAddr}` : '';
+    return `${gameFullName(this.vm.gameType)}${addr}`;
+  }
+
+  /** 邀请二维码弹窗内容：标题 + 二维码/加载/降级 + 棋种与地址 + 引导文案 + 关闭 */
+  @Builder
+  InviteDialog() {
+    Column() {
+      Text('扫码加入房间')
+        .fontSize(19)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_primary'))
+      Text('好友用万弈坊扫一扫即可加入本局')
+        .fontSize(12)
+        .fontColor($r('app.color.text_secondary'))
+        .margin({ top: 4 })
+
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.qrCode !== null) {
+          Image(this.qrCode)
+            .width(220)
+            .height(220)
+            .borderRadius(12)
+        } else if (this.qrLoading) {
+          Column({ space: 8 }) {
+            LoadingProgress()
+              .width(36)
+              .height(36)
+              .color($r('app.color.accent'))
+            Text('正在生成邀请二维码…')
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+          }
+        } else {
+          Column({ space: 6 }) {
+            Text('⚠️')
+              .fontSize(28)
+            Text('二维码生成失败，请让好友在大厅房间列表选择本房间加入')
+              .fontSize(12)
+              .fontColor($r('app.color.text_secondary'))
+              .textAlign(TextAlign.Center)
+              .lineHeight(18)
+          }
+          .padding({ left: 12, right: 12 })
+        }
+      }
+      .width(220)
+      .height(220)
+      .borderRadius(16)
+      .backgroundColor(this.qrCode !== null ? '#FFFFFF' : $r('app.color.surface_2'))
+      .border({ width: 1, color: $r('app.color.hairline') })
+      .margin({ top: 14, bottom: 12 })
+
+      Text(this.inviteInfoLine())
+        .fontSize(13)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Text('好友打开万弈坊 → 局域网联机 → 扫码加入')
+        .fontSize(12)
+        .fontColor($r('app.color.text_secondary'))
+        .textAlign(TextAlign.Center)
+        .lineHeight(18)
+        .margin({ top: 6, bottom: 14 })
+
+      Button('关闭')
+        .fontSize(14)
+        .width('100%')
+        .height(42)
+        .borderRadius(21)
+        .backgroundColor($r('app.color.btn_plain_bg'))
+        .fontColor($r('app.color.btn_plain_text'))
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => {
+          this.closeInvite();
+        })
+    }
+    .width('84%')
+    .constraintSize({ maxWidth: 340 })
+    .padding({ left: 20, right: 20, top: 22, bottom: 16 })
+    .borderRadius(RADIUS_DIALOG)
+    .backgroundColor($r('app.color.dialog_bg'))
+    .shadow({ radius: 30, color: 'rgba(0,0,0,0.30)', offsetY: 10 })
+    .transition(
+      TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+        .combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }))
+    )
+  }
+
+  /** 联机状态条：玻璃胶囊 + 条件渲染淡入上移；主机侧附「邀请」按钮（弹出邀请二维码） */
   @Builder
   RemoteBar() {
     if (this.vm.isRemote()) {
@@ -655,9 +870,33 @@ struct GameContent {
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.brand_blue'))
+            .maxLines(1)
           Text(this.vm.remoteConnected ? '· 已连接' : '· 连接中…')
             .fontSize(12)
             .fontColor($r('app.color.accent'))
+            .maxLines(1)
+          Blank()
+          if (this.vm.remoteRole === 'host') {
+            Row({ space: 4 }) {
+              Text('⊞')
+                .fontSize(14)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.accent'))
+              Text('邀请')
+                .fontSize(12)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.accent'))
+            }
+            .height(40)
+            .padding({ left: 12, right: 12 })
+            .borderRadius(20)
+            .backgroundColor($r('app.color.accent_bg'))
+            .border({ width: 1, color: $r('app.color.hairline') })
+            .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+            .onClick(() => {
+              this.openInvite();
+            })
+          }
         }
         .width('100%')
         if (this.vm.remoteNotices.length > 0) {

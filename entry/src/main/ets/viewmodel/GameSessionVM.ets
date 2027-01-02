@@ -85,6 +85,8 @@ export class GameSessionVM {
   public remoteConnected: boolean = false;
   /** 联机提示（对方走子/悔棋/拒绝原因等） */
   public remoteNotices: string[] = [];
+  /** 本机联机昵称（开房/加入时传入，供主机邀请二维码展示） */
+  public remoteNickname: string = '';
   /** 联机本地固定端口（与 LanTransport 集中定义保持一致） */
   static readonly LAN_PORT: number = LAN_TCP_PORT;
   private hostSession: LanMatchHost | null = null;
@@ -100,6 +102,7 @@ export class GameSessionVM {
   async startRemoteHost(config: GameConfig, undoLimit: number,
     nickname: string): Promise<void> {
     this.startNewGame(config, undoLimit);
+    this.remoteNickname = nickname;
     try {
       const transport: LanTcpTransport = new LanTcpTransport();
       await transport.startHost(GameSessionVM.LAN_PORT);
@@ -138,6 +141,7 @@ export class GameSessionVM {
   async joinRemote(address: string, config: GameConfig, undoLimit: number,
     nickname: string): Promise<void> {
     this.startNewGame(config, undoLimit);
+    this.remoteNickname = nickname;
     try {
       const transport: LanTcpTransport = new LanTcpTransport();
       await transport.join(address, GameSessionVM.LAN_PORT);

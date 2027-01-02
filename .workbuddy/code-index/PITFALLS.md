@@ -1,8 +1,8 @@
 # 万弈坊 · 容易出错的问题清单（PITFALLS）
 
 > 适用工程：`E:/rabbish/wanyifang`（鸿蒙原生 ArkTS / API 23+，五棋合一「万弈坊」）
-> 生成日期：2026-12-29　扫描范围：`entry/src/main/ets` 全部 36 个业务文件 + 7 个配置/资源文件
-> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互与可维护性 8 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`）的依据。
+> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」）　扫描范围：`entry/src/main/ets` 全部 39 个业务文件 + 7 个配置/资源文件
+> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队与可维护性 9 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`）的依据。
 > 行号以本轮修复后重建的索引（`index.json`）为准；若后续重构导致行号漂移，优先按「符号名」定位。
 
 ## 目录
@@ -17,7 +17,8 @@
 | 6. 存档与数据 | P36–P41 | 6 |
 | 7. UI 交互与手势 | P42–P47 | 6 |
 | 8. 代码可维护性 | P48–P52 | 5 |
-| **合计** | | **52** |
+| 9. 扫码与相机权限 | P53–P58 | 6 |
+| **合计** | | **58** |
 
 ---
 
@@ -468,6 +469,55 @@
 
 ---
 
+## 9. 扫码与相机权限
+
+### P53 · `ohos.permission.CAMERA` 是 user_grant，只声明不申请必被拒
+- **风险等级**：高
+- **典型位置**：`entry/src/main/module.json5`（`requestPermissions`）、`entry/src/main/ets/data/QrCodeService.ets`（`requestCameraPermission`）、`entry/src/main/ets/view/pages/LanPage.ets`（`doScanJoin`）
+- **错误表现**：`module.json5` 只写 `INTERNET`/`GET_NETWORK_INFO`，或只声明 `CAMERA` 不在运行时申请；真机点「扫码加入」直接拉起失败/黑屏，甚至抛异常导致页面状态卡死。
+- **根因**：`CAMERA` 属 `user_grant` 权限，安装时不自动授予，必须 `abilityAccessCtrl.createAtManager().requestPermissionsFromUser(context, ['ohos.permission.CAMERA'])`，并检查 `authResults[0] === 0`（0 已授权，-1 拒绝）。
+- **正确做法**：`module.json5` 声明 `reason: "$string:camera_reason"` + `usedScene { abilities: ["EntryAbility"], when: "inuse" }`，`string.json` 提供中文说明；拒绝时 toast「需要相机权限才能扫码加入」并直接返回，不崩溃；权限申请放在 `try/catch`，异常按拒绝处理。
+- **官方依据/自查**：`scan-join-regression.mjs`「module.json5 声明 CAMERA」「string.json 存在 camera_reason」「QrCodeService 封装 ScanKit」。
+
+### P54 · 扫码与权限 API 需要 UIAbility 上下文
+- **风险等级**：中
+- **典型位置**：`LanPage.doScanJoin`（`this.getUIContext().getHostContext()`）、`QrCodeService.scanQrCode(context: common.Context)`
+- **错误表现**：传 `getContext(this)` 拿到的页面级或空上下文，或组件已销毁再调用，`startScanForResult` 报参数错误。
+- **正确做法**：统一用 `this.getUIContext().getHostContext() as common.UIAbilityContext`（与 `Index.ets` 一致），为空直接提示「扫码不可用」；异步返回后检查 `disposed` 标志，页面已销毁不再重启扫描/跳转。
+- **官方依据/自查**：`startScanForResult(context: common.Context, options?: ScanOptions)`；`scan-join-regression.mjs`「LanPage 接入扫码加入」。
+
+### P55 · PixelMap 不 release 泄漏；关闭/销毁后异步结果不得回写
+- **风险等级**：中
+- **典型位置**：`GamePage.ets`（`openInvite`/`closeInvite`/`onInviteDialogChange`/`releaseQr`/`releasePixelMap`）
+- **错误表现**：反复打开邀请弹窗内存持续上涨；弹窗关闭后才生成完成，把已释放/过期的 PixelMap 赋给 `@State`，导致后续再打开串台或已销毁组件仍被写入。
+- **根因**：`generateBarcode.createBarcode` 返回的 `image.PixelMap` 持有原生像素内存，需显式 `release()`；`getLocalIp()` 与生成均为异步，存在竞态。
+- **正确做法**：用递增 `inviteToken` 做会话令牌，生成返回后 `token !== this.inviteToken` 直接 `release` 丢弃；`showInviteDialog` 加 `@Watch`，关闭/返回键/`aboutToDisappear` 统一 `releaseQr()` 并置 `qrCode = null`；`release()` 本身 `try/catch`（Promise reject 吞掉）。
+- **官方依据/自查**：`scan-join-regression.mjs`「GamePage 主机侧邀请二维码」（`.release()` / `@Watch` / `inviteToken`）。
+
+### P56 · 二维码内容 ≤512 字符、尺寸 [200,4096]、载荷必须紧凑
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/core/net/JoinTicket.ets`（`JOIN_TICKET_PREFIX`/`JOIN_TICKET_MAX_LENGTH`/`encodeJoinTicket`）、`QrCodeService.generateQrPixelMap`
+- **错误表现**：把整个配置对象或带缩进 JSON 塞进二维码，内容超 512 字符直接生成失败；`width/height` 传 100 或 5000 抛错。
+- **正确做法**：载荷固定前缀 `WYF1|` + 短字段名紧凑 JSON（`h/p/g/b/n`，实测 <100 字符）；`generateQrPixelMap` 把尺寸钳制到 `[200, 4096]`（默认 420px）；`parseJoinTicket` 先校验长度上限再解析；昵称截断 ≤24。
+- **官方依据/自查**：`scan-join-regression.mjs`「五种棋种 × 不同棋盘尺寸 encode -> parse 无损往返」「超长昵称截断」。
+
+### P57 · 扫到码也连不通：冷启动未开房 / 跨 Wi-Fi / 旧邀请码
+- **风险等级**：中
+- **典型位置**：`LanPage.doScanJoin`（失败提示 + 回退）、`GameSessionVM.joinRemote`
+- **错误表现**：主机还没点「创建房间」就展示了旧截图码；或两台设备不在同一 Wi-Fi / 主机切后台，客机 TCP connect 超时，页面误报「二维码无效」或一直转圈。
+- **正确做法**：区分提示——解析失败提示「二维码无效，请确认是万弈坊房间码」；连接失败提示「加入失败，请确认与主机在同一 Wi-Fi 且主机已开房」并 `vm.closeRemote()`；扫码失败后 `finally` 中若仍在本页（`!navigated && !disposed`）恢复雷达与 UDP 房间列表扫描，玩家可回退到大厅卡片加入；`joinRemote` 失败不抛异常，沿用其 `remoteNotices` 与 `remoteConnected` 判定。
+- **官方依据/自查**：`scan-join-regression.mjs`「LanPage 接入扫码加入」（停止/恢复扫描、失败提示、防重复点击）。
+
+### P58 · 生成失败要降级、扫码不能阻塞主线程
+- **风险等级**：低
+- **典型位置**：`QrCodeService.generateQrPixelMap`、`GamePage.InviteDialog`
+- **错误表现**：设备不支持 `ScanKit` 某些 syscap 或生成接口异常时弹窗永久空白/白屏；在主线程同步等待大图生成造成卡顿。
+- **正确做法**：`QrCodeService` 全部方法 `try/catch + hilog` 并返回 `null/false`；`qrCode === null` 且非加载中时显示降级文案「二维码生成失败，请让好友在大厅房间列表选择本房间加入」；生成/获取 IP 均 `await` 异步调用，加载态用 `LoadingProgress`，UI 不阻塞。
+- **官方依据/自查**：`scan-join-regression.mjs`「QrCodeService 封装 ScanKit：startScanForResult / createBarcode 均在 try/catch 内」；编译 WARN 中 `scanBarcode` 的 syscap 提示属预期，已在 UI 与返回值层面降级。
+- **备注**：系统默认扫码 UI（`startScanForResult`）官方说明已预授予相机权限，但本应用仍显式声明并运行时申请 `CAMERA`，以便后续相机能力扩展与权限透明。
+
+---
+
 ## 自查命令（在 `E:/rabbish/wanyifang` 下执行）
 
 ```bash
@@ -477,4 +527,5 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
 ```

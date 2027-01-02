@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "万弈坊"
+    },
+    {
+      "name": "camera_reason",
+      "value": "用于扫描局域网房间二维码，快速加入好友对局"
     }
   ]
 }

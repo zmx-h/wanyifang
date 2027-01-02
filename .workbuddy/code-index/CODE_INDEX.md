@@ -7,9 +7,9 @@
 
 | 指标 | 数值 |
 | --- | --- |
-| 业务源码文件 | 37 |
-| 源码总行数 | 11593 |
-| 提取符号数 | 702 |
+| 业务源码文件 | 39 |
+| 源码总行数 | 12321 |
+| 提取符号数 | 735 |
 | 分层数 | 12 |
 
 五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；
@@ -101,9 +101,9 @@ VM.autoSaveHook → ArchiveService.scheduleAuto → AutoSaveService 300ms 防抖
 
 ### 4.7 局域网联机
 
-LanPage UDP 发现房间 → VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK
+LanPage UDP 发现房间 / 扫码加入（QrCodeService + JoinTicket）→ VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK；主机联机条弹出邀请二维码
 
-入口文件：`view/pages/LanPage.ets`、`data/LanTransport.ets`、`core/net/LanProtocol.ets`、`core/net/LanMatch.ets`
+入口文件：`view/pages/LanPage.ets`、`data/LanTransport.ets`、`core/net/LanProtocol.ets`、`core/net/LanMatch.ets`、`core/net/JoinTicket.ets`、`data/QrCodeService.ets`
 
 ### 4.8 视口与小地图
 
@@ -172,10 +172,10 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `view/board/BoardView.ets` | 954 | Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画 | `COLOR_LAST_MOVE`, `COLOR_LEGAL_HINT`, `COLOR_SELECT`, `aboutToAppear`, `aboutToDisappear`, `theme`, `onVmChanged`, `build` |
 | `view/board/MinimapView.ets` | 334 | 小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动 | `GRIP_W`, `MINIMAP_W`, `MINIMAP_H`, `onVmChanged`, `onBoundsChange`, `clampPos`, `build`, `locate` |
-| `view/pages/GamePage.ets` | 1018 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `CheckPill`, `build`, `aboutToAppear`, `aboutToDisappear`, `build`, `aboutToAppear` |
+| `view/pages/GamePage.ets` | 1257 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `CheckPill`, `build`, `aboutToAppear`, `aboutToDisappear`, `build`, `aboutToAppear` |
 | `view/pages/HistoryPage.ets` | 912 | 历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除 | `FilterChip`, `FILTER_CHIPS`, `HistoryPage`, `aboutToAppear`, `reload`, `statusText`, `fmtTime`, `pad` |
 | `view/pages/HomePage.ets` | 670 | 首页：渐变背景 + Hero 统计胶囊 + Bento 棋种网格（主卡 + 2×2）+ 底部上滑模式选择 Sheet | `HERO_TOP`, `GameEntry`, `HeroStat`, `aboutToAppear`, `aboutToDisappear`, `refreshStats`, `heroStats`, `onCardTouch` |
-| `view/pages/LanPage.ets` | 467 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `PulseRings`, `startScan`, `stopScan`, `startPulse` |
+| `view/pages/LanPage.ets` | 589 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `PulseRings`, `startScan`, `stopScan`, `startPulse` |
 | `view/pages/SettingsPage.ets` | 325 | 设置页：落子确认、撤销上限、自动保存、主题、音效振动、复盘速度 | `SettingsPage`, `ThemeOption`, `aboutToAppear`, `save`, `onPress`, `build`, `SectionTitle` |
 | `view/theme/DesignTokens.ets` | 190 | 设计令牌：圆角 / 间距 / 动效时长常量 + 按棋种渐变视觉 / 状态胶囊 / 执子方色点纯函数 | `RADIUS_CARD`, `RADIUS_CARD_LG`, `RADIUS_DIALOG` |
 
@@ -185,16 +185,18 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `core/net/LanMatch.ets` | 612 | 权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport | `LanMatchEvents`, `MultiPlayerState`, `parsePayload`, `localMove`, `localUndo`, `handleMessage`, `allocateSeat`, `sendTo` |
 
-### 联机传输（1）
+### 联机传输（2）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
 | `data/LanTransport.ets` | 305 | 真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道） | `DOMAIN`, `TAG`, `DISCOVERY_PORT`, `startHostAdvertising`, `stopListen`, `bufferToString`, `stopHostAdvertising`, `push` |
+| `data/QrCodeService.ets` | 101 | 扫码组队平台服务：generateQrPixelMap（ScanKit 生成二维码）+ scanQrCode（系统扫码 UI）+ requestCameraPermission（运行时相机权限） | `DOMAIN`, `TAG`, `CAMERA_PERMISSION`, `generateQrPixelMap`, `scanQrCode`, `requestCameraPermission` |
 
-### 联机协议（1）
+### 联机协议（2）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
+| `core/net/JoinTicket.ets` | 262 | 扫码组队邀请码纯逻辑：WYF1| 前缀 + 紧凑 JSON 编解码、字段校验与 GameConfig 转换 | `JOIN_TICKET_PREFIX`, `JOIN_TICKET_MAX_LENGTH`, `JOIN_TICKET_HOST_NAME_MAX` |
 | `core/net/LanProtocol.ets` | 181 | 局域网协议枚举、消息/载荷类型、JSON 编解码与 ILanTransport 接口 | `LanMessageType`, `LanMessage`, `HelloPayload`, `encode`, `decode`, `isKnownType`, `create` |
 
 ### 规则引擎（7）
@@ -213,7 +215,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `viewmodel/GameSessionVM.ets` | 893 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排 | `GameSessionVM`, `isRemote`, `remoteResign`, `closeRemote`, `getLocalIp`, `pushNotice` |
+| `viewmodel/GameSessionVM.ets` | 897 | 对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口与联机编排 | `GameSessionVM`, `isRemote`, `remoteResign`, `closeRemote`, `getLocalIp`, `pushNotice` |
 | `viewmodel/SessionCarrier.ets` | 14 | 跨页面静态传递 GameSessionVM 的兜底载体 | `SessionCarrier`, `set`, `get` |
 
 ## 6. 已知技术债 / 剩余风险

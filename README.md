@@ -29,7 +29,8 @@
   1. 双方连接同一 Wi-Fi，打开「局域网对战」；
   2. 一方选棋种点「创建房间」，页面自动广播房间（UDP，每 2 秒一包）；
   3. 另一方大厅自动扫到房间卡片，点「加入」即可开始，无需输入 IP；
-  4. 主机为权威判定方（先手），客机走法经主机校验后广播，双方状态与终局保持一致。
+  4. **扫码组队（更快）**：主机进入对局页后点联机条上的「邀请」，弹出房间二维码；客机在局域网大厅点「扫码加入」扫一下即自动进房（首次使用需允许相机权限：`ohos.permission.CAMERA`，仅用于扫描房间二维码）；
+  5. 主机为权威判定方（先手），客机走法经主机校验后广播，双方状态与终局保持一致；若两台设备不在同一 Wi-Fi 或主机尚未开房，扫码会提示加入失败，可回退用大厅房间列表。
 - **存档与续玩**：每步自动保存（300ms 防抖）；对局中可手动「保存进度」；退出进行中的对局会询问「保存并退出 / 不保存」；历史页可按棋种筛选、重命名、多选（支持按住滑动扫选）与批量删除，进行中的局点「继续」即可恢复。
 - **棋盘操作**：双指捏合缩放（1x~4x，以视口中心为锚点）、缩放后单指拖动平移、双击在 1x/2x 间切换、小地图悬浮窗可拖动并「指哪看哪」、支持全屏对局。
 - **主题与布局**：木纹 / 深色 / 浅色三套棋盘主题；手机竖屏与平板/折叠屏展开（600vp 断点）自动切换为「左棋盘 + 右侧信息栏」。
@@ -42,7 +43,7 @@
 
 - **语言与框架**：ArkTS（严格模式）+ ArkUI 声明式 UI（`Navigation` / `NavDestination` / `Canvas` / `@Observed` / `@ObjectLink` / `@Watch`）
 - **应用模型**：Stage 模型，单 `UIAbility` + `BackupExtensionAbility` 云备份扩展
-- **系统能力**：`@kit.NetworkKit`（TCP / UDP Socket、网络信息）、`@ohos.data.preferences`（设置持久化）、`@ohos.file.fs`（棋谱文件）、`@kit.AbilityKit`（跨设备接续）
+- **系统能力**：`@kit.NetworkKit`（TCP / UDP Socket、网络信息）、`@kit.ScanKit`（二维码生成 `generateBarcode` / 扫码 `scanBarcode`）、`@kit.ImageKit`（`PixelMap`）、`@ohos.data.preferences`（设置持久化）、`@ohos.file.fs`（棋谱文件）、`@kit.AbilityKit`（跨设备接续、相机权限 `abilityAccessCtrl`）
 - **运行环境**：`targetSdkVersion 26.0.0` / `compatibleSdkVersion 26.0.0`，HarmonyOS 设备（手机 / 平板 / 2in1）
 
 ### 2. 分层架构
@@ -157,6 +158,7 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 - 主机保留 `stateStack` 实现真悔棋；终局 `GameStatus` 通过 `winStatusOf(gameType, winner)` 统一按棋种映射。
 - 纯逻辑层（`LanMatchHost/Client`）通过 `ILanTransport` 抽象与传输解耦，单测用 `MemoryTransport` 在进程内端到端跑完整对局。
 - 真机传输 `LanTransport` 实现 UDP 房间发现（优先绑定 WLAN 网卡，失败降级）与 TCP 服务/连接，监听先于 `await` 注册，避免丢消息窗口。
+- **扫码组队**（UDP 房间列表作为回退保留）：主机对局页联机条「邀请」→ `GamePage` 取本机 IPv4（`GameSessionVM.getLocalIp()`）与集中端口常量 `LAN_PORT`，用 `encodeJoinTicket` 编码为 `WYF1|` + 紧凑 JSON（<160 字符，远低于二维码 512 字符上限）→ `QrCodeService.generateQrPixelMap` 生成 `PixelMap` 并展示（关闭/销毁时 `release()`）；客机大厅「扫码加入」→ 运行时申请 `CAMERA` → `QrCodeService.scanQrCode` 扫得原串 → `parseJoinTicket` 逐字段校验（host 必须为合法 IPv4/主机名、port 1~65535、棋种枚举合法、boardSize 1~19、hostName 字符串）→ `joinTicketToConfig` 以棋种默认配置为底覆盖棋盘尺寸，`validateConfig` 不通过则回退默认棋盘 → `vm.joinRemote`（与卡片加入同一套建 VM + `SessionCarrier.set` + 跳转 `GamePage`）。扫码期间先停雷达与 UDP 扫描，未成功进房回本页时自动恢复；相机权限被拒/取消/无效码均 toast 提示不崩溃。
 
 #### ⑥ 存档与自动保存
 
@@ -250,6 +252,7 @@ GitHub Releases 提供各版本产物：
 - 3 人以上跳棋的联机多连接路由与名次榜 UI 尚未完整实现（规则层已支持排名顺序）。
 - UDP 房间广播与 Socket 通信运行在 UI 线程，极端场景可迁移至 Worker/taskpool。
 - 跨设备接续与系统云备份依赖真机系统能力，当前按官方文档规范实现并通过静态/逻辑测试，尚需真机联调确认。
+- 扫码组队依赖相机与 `@kit.ScanKit`（部分设备 syscap 可能不支持），二维码生成/扫码失败均已降级为提示并保留 UDP 房间列表加入；真机扫码、相机权限拒绝与跨 Wi-Fi 场景尚需真机验收。
 - 发布包需开发者自行签名；HMOS 上架所需的软著与 App 备案等资质不在代码范畴内。
 
 ---

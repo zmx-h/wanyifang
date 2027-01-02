@@ -1,19 +1,23 @@
-// [API 23+] 局域网对战大厅：进入即自动扫描同 Wi-Fi 房间，点卡片加入，一键创建房间
+// [API 23+] 局域网对战大厅：进入即自动扫描同 Wi-Fi 房间，点卡片加入，一键创建房间，或扫主机邀请二维码直接进房
 // 位置：entry/src/main/ets/view/pages/LanPage.ets
 // 交互：
 //   - 进入页面自动开始 UDP 监听（onShown），离开自动停止（onHidden）
 //   - 房间列表实时刷新：主机每 2s 广播一包，>6s 未收到则从列表剔除
 //   - 创建房间 = VM.startRemoteHost（TCP 监听 + UDP 广播本机房间）
 //   - 点房间卡片 = VM.joinRemote（自动连主机 IP，无需手输）
+//   - 扫码加入 = 相机权限 -> ScanKit 扫邀请码 -> parseJoinTicket -> joinTicketToConfig -> VM.joinRemote
 // 视觉：轻量雷达脉冲（环形扩散呼吸，随扫描启停清理定时器）、卡片化房间列表与醒目开房按钮。
 
 import { GameSessionVM } from '../../viewmodel/GameSessionVM';
 import { SessionCarrier } from '../../viewmodel/SessionCarrier';
-import { createDefaultConfig, GameType } from '../../core/model/GameTypes';
+import { createDefaultConfig, GameType, type GameConfig } from '../../core/model/GameTypes';
 import { SettingsStore, type AppSettings } from '../../data/SettingsStore';
 import { ArchiveService } from '../../data/ArchiveService';
 import { LanDiscovery } from '../../data/LanTransport';
+import { QrCodeService } from '../../data/QrCodeService';
+import { joinTicketToConfig, parseJoinTicket, type JoinTicket } from '../../core/net/JoinTicket';
 import type { LanRoomInfo } from '../../core/net/LanProtocol';
+import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import {
   DUR_PULSE, RADIUS_CARD, RADIUS_INPUT, SPACE_SM
@@ -48,12 +52,15 @@ export struct LanPage {
   @State rooms: RoomEntry[] = [];
   @State nickInput: string = '玩家';
   @State busy: boolean = false;
+  @State scanning: boolean = false;
   @State pulseOn: boolean = false;
   @State pressedCreate: boolean = false;
   private discovery: LanDiscovery = new LanDiscovery();
   private seen: Map<string, RoomEntry> = new Map();
   private pruneTimer: number = -1;
   private pulseTimer: number = -1;
+  /** 页面已销毁标志：扫码 / 加入的异步回调返回后不再重启扫描或跳转 */
+  private disposed: boolean = false;
 
   build() {
     NavDestination() {
@@ -83,7 +90,7 @@ export struct LanPage {
               .fontSize(20)
               .fontWeight(FontWeight.Bold)
               .fontColor($r('app.color.text_primary'))
-            Text('同一 Wi-Fi 自动发现房间')
+            Text('同一 Wi-Fi 自动发现 · 也可扫码加入')
               .fontSize(11)
               .fontColor($r('app.color.text_secondary'))
           }
@@ -182,6 +189,53 @@ export struct LanPage {
         .scrollBar(BarState.Off)
         .width('100%')
         .margin({ bottom: 4 })
+
+        // ---- 扫码加入：扫主机邀请二维码直接进房（UDP 房间列表作为回退保留） ----
+        Column() {
+          Row({ space: 10 }) {
+            Stack({ alignContent: Alignment.Center }) {
+              Circle({ width: 34, height: 34 })
+                .fill($r('app.color.accent_bg'))
+              Text('📷')
+                .fontSize(16)
+            }
+            .width(34)
+            .height(34)
+
+            Column({ space: 2 }) {
+              Text('扫码加入')
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+              Text('扫主机邀请二维码，直接进入对局')
+                .fontSize(11)
+                .fontColor($r('app.color.text_secondary'))
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            Text(this.scanning ? '扫码中…' : '扫码 ›')
+              .fontSize(13)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.accent'))
+              .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+              .borderRadius(17)
+              .backgroundColor($r('app.color.accent_bg'))
+          }
+          .width('100%')
+          .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+          .borderRadius(RADIUS_CARD)
+          .backgroundColor($r('app.color.surface_1'))
+          .border({ width: 1, color: $r('app.color.hairline') })
+          .shadow({ radius: 12, color: $r('app.color.shadow'), offsetY: 4 })
+          .opacity(this.scanning || this.busy ? 0.55 : 1)
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.98 })
+          .onClick(() => {
+            this.doScanJoin();
+          })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, bottom: 10 })
 
         // ---- 房间列表 / 空态 ----
         if (this.rooms.length === 0) {
@@ -287,6 +341,7 @@ export struct LanPage {
       }
     })
     .onShown(() => {
+      this.disposed = false;
       this.startScan();
     })
     .onHidden(() => {
@@ -390,6 +445,7 @@ export struct LanPage {
   }
 
   aboutToDisappear(): void {
+    this.disposed = true;
     this.stopScan();
   }
 
@@ -438,6 +494,72 @@ export struct LanPage {
     this.applySettings(vm, settings);
     SessionCarrier.set(vm);
     this.pathStack.pushPathByName('GamePage', vm);
+  }
+
+  /** 扫码加入：相机权限 -> 扫主机邀请码 -> 解析 -> joinRemote（与 doJoin 同一套建 VM/跳转流程） */
+  private async doScanJoin(): Promise<void> {
+    if (this.scanning || this.busy) {
+      return;
+    }
+    this.scanning = true;
+    let navigated: boolean = false;
+    try {
+      const rawCtx: common.Context | undefined = this.getUIContext().getHostContext();
+      if (rawCtx === undefined || rawCtx === null) {
+        promptAction.showToast({ message: '扫码不可用，请稍后重试' });
+        return;
+      }
+      const context: common.UIAbilityContext = rawCtx as common.UIAbilityContext;
+      const granted: boolean = await QrCodeService.requestCameraPermission(context);
+      if (!granted) {
+        promptAction.showToast({ message: '需要相机权限才能扫码加入' });
+        return;
+      }
+      // 系统扫码 UI 覆盖本页期间先停雷达与 UDP 监听；未成功进房回到本页时在 finally 恢复
+      this.stopScan();
+      const raw: string | null = await QrCodeService.scanQrCode(context);
+      if (raw === null) {
+        promptAction.showToast({ message: '未获取到二维码' });
+        return;
+      }
+      const ticket: JoinTicket | null = parseJoinTicket(raw);
+      if (ticket === null) {
+        promptAction.showToast({ message: '二维码无效，请确认是万弈坊房间码' });
+        return;
+      }
+      const config: GameConfig | null = joinTicketToConfig(ticket);
+      if (config === null) {
+        promptAction.showToast({ message: '二维码无效，请确认是万弈坊房间码' });
+        return;
+      }
+      this.busy = true;
+      promptAction.showToast({
+        message: `正在加入 ${ticket.hostName.length > 0 ? ticket.hostName : ticket.host} 的房间…`
+      });
+      const settings = SettingsStore.getInstance().get();
+      ArchiveService.getInstance().clearCurrentGame();
+      const vm: GameSessionVM = new GameSessionVM();
+      await vm.joinRemote(ticket.host, config, settings.undoLimit,
+        this.nickInput.trim().length > 0 ? this.nickInput.trim() : '客机');
+      this.busy = false;
+      if (!vm.remoteConnected) {
+        vm.closeRemote();
+        promptAction.showToast({ message: '加入失败，请确认与主机在同一 Wi-Fi 且主机已开房' });
+        return;
+      }
+      this.applySettings(vm, settings);
+      SessionCarrier.set(vm);
+      navigated = true;
+      this.pathStack.pushPathByName('GamePage', vm);
+    } catch (e) {
+      this.busy = false;
+      promptAction.showToast({ message: '扫码加入失败，请重试' });
+    } finally {
+      this.scanning = false;
+      if (!navigated && !this.disposed) {
+        this.startScan();
+      }
+    }
   }
 
   private applySettings(vm: GameSessionVM, settings: AppSettings): void {

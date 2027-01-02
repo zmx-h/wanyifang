@@ -218,3 +218,62 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 - 未在真机/模拟器上截图验收：玻璃半透明叠加、渐变卡片对比度、底部 Sheet 过渡与 `TransitionEffect` 插入/移除动画的观感需真机确认。
 - 动画性能需真机确认：BoardView 在存在合法落点或将军局面时以 40ms 间隔重绘（约 25fps），跳棋/围棋多合法点场景需观察帧率；CheckPill 与 LanPage 雷达脉冲为小组件/小范围状态驱动。
 - HomePage 统计胶囊仅读取 `ArchiveService.listSummaries()`，从对局返回首页后需点击卡片或进入历史页时才会刷新，未引入新的全局状态订阅。
+
+---
+
+## 9. 扫码组队（邀请二维码 + 相机扫码加入）（2027-01-02）
+
+### 9.1 改动范围
+
+- 新增 `entry/src/main/ets/core/net/JoinTicket.ets`（纯逻辑，仅依赖 core，无 `@kit` 导入）：`JOIN_TICKET_PREFIX = 'WYF1|'`、`JoinTicket`、`encodeJoinTicket`（紧凑 JSON 字段 `h/p/g/b/n`）、`parseJoinTicket`（显式断言 + 逐字段校验，非法输入一律 `null` 不抛）、`joinTicketToConfig`（默认配置 + 覆盖 `boardSize`，`validateConfig` 不通过回退默认棋盘，非法棋种返回 `null`）、`isValidJoinTicketHost`（IPv4 点分十进制或带点合法主机名）。
+- 新增 `entry/src/main/ets/data/QrCodeService.ets`：封装 `@kit.ScanKit`（`generateBarcode.createBarcode` / `scanBarcode.startScanForResult`）、`@kit.ImageKit`（`PixelMap`）、`@kit.AbilityKit`（`requestPermissionsFromUser`），全部 `try/catch + hilog`，失败降级 `null/false`。
+- 权限：`entry/src/main/module.json5` 新增 `ohos.permission.CAMERA`（`reason: "$string:camera_reason"`、`usedScene { abilities: ["EntryAbility"], when: "inuse" }`）；`resources/base/element/string.json` 新增 `camera_reason`。
+- `LanPage.ets`：新增「扫码加入」入口卡片与 `doScanJoin`（相机权限 → 扫码 → `parseJoinTicket` → `joinTicketToConfig` → `joinRemote` → `SessionCarrier.set` + 跳转 `GamePage`）；扫码前 `stopScan`，未进房回本页 `finally` 恢复扫描；`scanning`/`busy` 防重复点击，`disposed` 防销毁后重启扫描；UDP 房间列表发现保持不变。
+- `GamePage.ets`：联机条仅 `remoteRole === 'host'` 显示「邀请」按钮（40vp 热区，玻璃胶囊风格）；`InviteDialog` 弹窗居中卡片（淡入 + 缩放），展示 220×220 二维码、棋种 + `IP:端口`、引导文案与失败降级文案；`@Watch` 关闭/返回键/遮罩/页面销毁统一 `release()` PixelMap；`inviteToken` 令牌防止异步回写串台。
+- `GameSessionVM.ets`：仅新增 `public remoteNickname`（`startRemoteHost`/`joinRemote` 写入）供邀请码携带主机昵称；既有公开签名与网络协议零改动。
+- 同步更新：`.workbuddy/code-index/build_index.py`（ROLES 补 `JoinTicket` / `QrCodeService`，更新 `LanPage`/`GamePage` note 与联机 CONCEPTS）、`pitfalls-regression.mjs` 索引文件数断言（37 → 39）、`README.md`、`PITFALLS.md`（新增第 9 类 P53–P58）、新增 `.workbuddy/tests/scan-join-regression.mjs`。
+
+### 9.2 hvigor 编译验证
+
+```bash
+cd E:/rabbish/wanyifang && DEVECO_SDK_HOME="D:/developer/DevEco Studio/sdk" "D:/developer/DevEco Studio/tools/hvigor/bin/hvigorw.bat" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+```
+
+| 任务 | 结果 |
+| --- | --- |
+| `CompileArkTS` | **通过**（0 error；新增 `QrCodeService` 仅剩 `scanBarcode` syscap「not supported on all devices」能力提示 WARN，`JoinTicket` 无 WARN；既有 `promptAction.showToast` deprecated WARN 不变） |
+| `PackageHap` | **通过** |
+| `SignHap` | 失败（本机无证书，`Invalid storeFile value`，预期内） |
+| 产物 | `entry/build/default/outputs/default/entry-default-unsigned.hap` 已生成 |
+
+构建未改动 `oh-package-lock.json5`（mtime 与内容保持原样，无需还原）。
+
+### 9.3 复测结果（全部通过）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
+```
+
+| 套件 | 结果 | 说明 |
+| --- | --- | --- |
+| 静态校验 | **356/356 通过，0 失败** | 索引重建：39 文件、150 index imports、160 src imports、7 配置（较上轮 +19 项来自新增 2 个文件及其 import） |
+| 核心基线 | **47/47 通过，0 失败** | 未触碰规则与数据层 |
+| 已知缺陷探针 | **3/3 修复验证通过** | FIX-1/FIX-2/FIX-3 输出与基线一致 |
+| 针对性回归 | **16/16 通过，0 失败** | 既有断言未改动 |
+| 易错清单回归 | **14/14 通过，0 失败** | 索引文件数断言 37 → 39；39 个业务文件无 any/unknown/Object.assign/双断言 |
+| 扫码组队回归（新增） | **20/20 通过，0 失败** | 邀请码往返（5 棋种 × 多棋盘尺寸）；非法输入（空串/错前缀/截断/缺字段/非法 host/port/gameType/boardSize/hostName 非字符串）全部 null 且不抛；`joinTicketToConfig` 默认合法/自定义棋盘/回退默认/非法棋种 null；CAMERA 权限声明与 `camera_reason`、QrCodeService try/catch 包裹、JoinTicket 不引 @kit、LanPage 步骤顺序与清理、GamePage 邀请码生成/释放静态校验 |
+
+**合计：456 项检查全部通过，失败 0**（356 + 47 + 3 + 16 + 14 + 20）。
+
+### 9.4 剩余风险
+
+- 未在真机验收扫码链路：`scanBarcode.startScanForResult` 系统扫码 UI 拉起/取消/相机权限弹窗、`generateBarcode.createBarcode` 实际出图与可扫性（220vp 显示清晰度）、相册/反光等场景需真机确认；部分设备 syscap 不支持时走降级文案。
+- 跨 Wi-Fi / 主机切后台 / 主机未开房时二维码仍可解析但 TCP 连接失败，已提示「加入失败，请确认与主机在同一 Wi-Fi 且主机已开房」并恢复大厅扫描，用户需回退用房间列表。
+- `getLocalIp()` 失败时返回 `0.0.0.0`（合法 IPv4，二维码可生成但不可连接），与既有 UDP 广播兜底一致；多网卡（VPN/热点）环境可能取到非目标网段 IP。
+- 相机权限拒绝只 toast 提示不引导去设置；系统默认扫码 UI 官方说明已预授相机权限，申请仅为显式合规与后续扩展，若系统版本行为差异需真机复核。

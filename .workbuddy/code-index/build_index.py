@@ -137,6 +137,11 @@ ROLES = {
         'tags': ['LanProtocol', 'LanMessageType', 'JOIN_REJECT', 'UndoPayload', 'ILanTransport', 'HELLO', 'MOVE_ACK', 'SYNC'],
         'note': '主机权威判定，客机发走法请求等 ACK；UndoPayload 带 stateJson、GameOverPayload 带棋种化 status；JSON 行（\\n 分隔）传输。'
     },
+    'core/net/JoinTicket.ets': {
+        'layer': '联机协议', 'role': '扫码组队邀请码纯逻辑：WYF1| 前缀 + 紧凑 JSON 编解码、字段校验与 GameConfig 转换',
+        'tags': ['JoinTicket', 'encodeJoinTicket', 'parseJoinTicket', 'joinTicketToConfig', 'isValidJoinTicketHost', 'WYF1'],
+        'note': '仅依赖 core（GameTypes + RuleRegistry），可 Node 单测；parse 对空串/错前缀/截断/缺字段/越界全部返回 null 且不抛；joinTicketToConfig 在 validateConfig 失败时回退棋种默认棋盘。'
+    },
     'core/net/LanMatch.ets': {
         'layer': '联机会话', 'role': '权威主机 LanMatchHost、客机 LanMatchClient、单测用 MemoryTransport',
         'tags': ['LanMatchHost', 'LanMatchClient', 'MemoryTransport', 'applyAndBroadcast', 'stateStack', 'UNDO_ACK', 'JOIN_REJECT', 'winStatusOf'],
@@ -167,6 +172,11 @@ ROLES = {
         'tags': ['LanDiscovery', 'LanTcpTransport', 'LineBuffer', 'UDP', 'TCP', 'bindSocket', '45678'],
         'note': '监听先于 await 注册并补 error 日志；UDP 广播尝试 bindSocket 绑定 WLAN，失败降级；仅需 INTERNET + GET_NETWORK_INFO。'
     },
+    'data/QrCodeService.ets': {
+        'layer': '联机传输', 'role': '扫码组队平台服务：generateQrPixelMap（ScanKit 生成二维码）+ scanQrCode（系统扫码 UI）+ requestCameraPermission（运行时相机权限）',
+        'tags': ['QrCodeService', 'generateQrPixelMap', 'scanQrCode', 'requestCameraPermission', 'ScanKit', 'PixelMap', 'CAMERA'],
+        'note': '全部 try/catch + hilog，失败返回 null/false 不抛；仅此文件调用 @kit.ScanKit 生成/扫描 API（GamePage 仅引用 image.PixelMap 类型）；PixelMap 由调用方 release。'
+    },
     'view/theme/DesignTokens.ets': {
         'layer': '界面', 'role': '设计令牌：圆角 / 间距 / 动效时长常量 + 按棋种渐变视觉 / 状态胶囊 / 执子方色点纯函数',
         'tags': ['DesignTokens', '设计令牌', 'gameVisual', 'statusTone', 'sideDotColor', '圆角', '动效时长'],
@@ -179,8 +189,8 @@ ROLES = {
     },
     'view/pages/GamePage.ets': {
         'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认',
-        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'ExitDialog', 'moreMenuItems', '响应式'],
-        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；玻璃状态栏 + CheckPill 独立呼吸组件 + 卡片化复盘/步数列表，业务回调未变。'
+        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'ExitDialog', 'moreMenuItems', '响应式', 'InviteDialog', '邀请二维码'],
+        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；玻璃状态栏 + CheckPill 独立呼吸组件 + 卡片化复盘/步数列表，业务回调未变；主机联机条「邀请」弹 InviteDialog，QrCodeService 生成 PixelMap，@Watch 关闭/销毁时 release。'
     },
     'view/pages/HistoryPage.ets': {
         'layer': '界面', 'role': '历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除',
@@ -194,8 +204,8 @@ ROLES = {
     },
     'view/pages/LanPage.ets': {
         'layer': '界面', 'role': '局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入',
-        'tags': ['LanPage', '房间发现', 'startScan', 'prune', 'doHost', 'doJoin'],
-        'note': 'onShown 开启扫描与雷达脉冲定时器，onHidden/aboutToDisappear/stopScan 统一清理；房间 key = hostAddress:port。'
+        'tags': ['LanPage', '房间发现', 'startScan', 'prune', 'doHost', 'doJoin', 'doScanJoin', '扫码加入'],
+        'note': 'onShown 开启扫描与雷达脉冲定时器，onHidden/aboutToDisappear/stopScan 统一清理；房间 key = hostAddress:port；doScanJoin 走 相机权限 → ScanKit 扫码 → parseJoinTicket → joinTicketToConfig → joinRemote，失败回本页自动恢复扫描。'
     },
     'view/board/BoardView.ets': {
         'layer': '界面', 'role': 'Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画',
@@ -222,8 +232,8 @@ CONCEPTS = [
      'files': ['viewmodel/GameSessionVM.ets', 'view/pages/GamePage.ets', 'core/record/MoveRecorder.ets', 'core/record/UndoManager.ets', 'core/replay/ReplayEngine.ets']},
     {'name': '存档与自动保存', 'desc': 'VM.autoSaveHook → ArchiveService.scheduleAuto → AutoSaveService 300ms 防抖 → RecordRepo 写 index.json/records/{id}.json/current.json',
      'files': ['data/ArchiveService.ets', 'data/AutoSaveService.ets', 'data/RecordRepo.ets', 'backup/BackupExtension.ets']},
-    {'name': '局域网联机', 'desc': 'LanPage UDP 发现房间 → VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK',
-     'files': ['view/pages/LanPage.ets', 'data/LanTransport.ets', 'core/net/LanProtocol.ets', 'core/net/LanMatch.ets']},
+    {'name': '局域网联机', 'desc': 'LanPage UDP 发现房间 / 扫码加入（QrCodeService + JoinTicket）→ VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK；主机联机条弹出邀请二维码',
+     'files': ['view/pages/LanPage.ets', 'data/LanTransport.ets', 'core/net/LanProtocol.ets', 'core/net/LanMatch.ets', 'core/net/JoinTicket.ets', 'data/QrCodeService.ets']},
     {'name': '视口与小地图', 'desc': 'VM 持有 viewScale/viewOffsetX/Y 并按棋种记忆；BoardView 手势更新视口；MinimapView 联动定位',
      'files': ['viewmodel/GameSessionVM.ets', 'view/board/BoardView.ets', 'view/board/MinimapView.ets']},
     {'name': '设置持久化', 'desc': 'SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings)；VM 在 HomePage/LanPage 创建时注入',
