@@ -42,7 +42,8 @@
 - **本机战绩**：首页统计胶囊（全部 / 进行中 / 已结束）实时读取本机战绩库（SQLite，`wanyifang_stats.db`），点击胶囊或右侧「战绩 ›」打开「本机战绩」面板：总览（总对局、已结束、先手胜 / 后手胜 / 和棋、平均手数、平均用时、分胜负率）、按棋种分布（局数 + 胜/负/和横条 + 平均手数/用时）、最近 5 局（棋种、结果、相对时间、手数）；没有对局时显示「还没有对局，去下一局吧」。首次启动会把历史存档一次性回填进战绩库。
 - **存档与续玩**：每步自动保存（300ms 防抖）；对局中可手动「保存进度」；退出进行中的对局会询问「保存并退出 / 不保存」；历史页可按棋种筛选、重命名、多选（支持按住滑动扫选）与批量删除，进行中的局点「继续」即可恢复。
 - **棋盘操作**：双指捏合缩放（1x~4x，以视口中心为锚点）、缩放后单指拖动平移、双击在 1x/2x 间切换、小地图悬浮窗可拖动并「指哪看哪」（首次默认停靠棋盘右上角，不再遮挡棋谱）、支持全屏对局。
-- **棋局动效**：五子棋连五后「光带扫过 → 胜线棋子依次消散 → 残余光晕淡出」（约 1.56s，棋子仍在原处）；围棋提子放大缩散 + 双层扩散环（440ms）；象棋/国际象棋棋子滑行（260ms）+ 被吃子 ghost 缩散（360ms）；中国跳棋沿连跳路径分段跳跃（每段 140ms，封顶 420ms）。撤销、新局、进入复盘或页面销毁会立即取消动效；复盘期间不重复触发动效。
+- **棋局动效**：五子棋连五后「光带扫过 → 胜线棋子依次消散 → 残余光晕淡出」（约 1.56s，棋子仍在原处）；围棋提子放大缩散 + 双层扩散环（440ms）；象棋/国际象棋棋子滑行（260ms）+ 被吃子 ghost 缩散（360ms）；中国跳棋沿连跳路径分段跳跃（每段 140ms，封顶 420ms）；普通落子 360ms 回弹 + 双层扩散涟漪与落点光晕（颜色随棋盘主题/执子方区分）。动效快照取自 `stateStack` 栈顶「走法前局面」，不再受 `@Watch` 同步时序影响，本地落子、人机 AI 与联机放置类走法均能稳定触发；撤销、新局、进入复盘或页面销毁会立即取消动效；复盘期间不重复触发动效。
+- **终局结算**：局面由进行中转为终局（落子成五/将杀/困毙/围棋数子确认/认输/联机 GAME_OVER 等）时弹出结算卡，展示棋种与胜方徽标、大标题与结果原因（连五取胜/将杀/中国数子法/认输等）、手数、总耗时与模式，并提示「本局已自动计入本机战绩」；同时按胜负和触发一次短震动 + 短音效（胜=成功脉冲+上行三音，负=双震+下行两音，和=轻触+中性双音，遵循设置开关与系统静音）。提供「再来一局」（本地/人机，保留 AI 难度与执子）、「复盘」（有手数且非联机）、「返回主页」；联机局只显示「返回主页」。首次打开历史终局棋谱只初始化不弹窗。
 - **主题与布局**：木纹 / 深色 / 浅色三套棋盘主题；手机竖屏与平板/折叠屏展开（600vp 断点）自动切换为「左棋盘 + 右侧信息栏」；对局页采用玻璃胶囊顶栏 + 棋盘卡面 + 统一操作胶囊 + 自适应棋谱面板（吃掉剩余高度）与统一禁用态令牌。
 
 ---
@@ -54,7 +55,7 @@
 - **语言与框架**：ArkTS（严格模式）+ ArkUI 声明式 UI（`Navigation` / `NavDestination` / `Canvas` / `@Observed` / `@ObjectLink` / `@Watch`）
 - **应用模型**：Stage 模型，单 `UIAbility` + `BackupExtensionAbility` 云备份扩展
 - **系统能力**：`@kit.ArkTS`（`taskpool` / `@Concurrent` 本地 AI 子线程计算）、`@kit.NetworkKit`（TCP / UDP Socket、网络信息）、`@kit.ScanKit`（二维码生成 `generateBarcode` / 扫码 `scanBarcode`）、`@kit.ImageKit`（`PixelMap`）、`@kit.ArkData`（`relationalStore` 本机战绩库 SQLite）、`@kit.SensorServiceKit`（`vibrator` 触觉反馈）、`@kit.MediaKit` + `@kit.AudioKit`（`SoundPool` 短音效）、`@ohos.data.preferences`（设置持久化）、`@ohos.file.fs`（棋谱文件）、`@kit.AbilityKit`（跨设备接续、相机权限 `abilityAccessCtrl`）、`@kit.PerformanceAnalysisKit`（`hilog`）
-- **声明权限**：`INTERNET`、`GET_NETWORK_INFO`、`CAMERA`（user_grant，含 `reason` / `usedScene`）、`VIBRATE`（system_grant，扫码反馈短震动）
+- **声明权限**：`INTERNET`、`GET_NETWORK_INFO`、`CAMERA`（user_grant，含 `reason` / `usedScene`）、`VIBRATE`（system_grant，扫码与终局反馈短震动）
 - **运行环境**：`targetSdkVersion 26.0.0` / `compatibleSdkVersion 26.0.0`，HarmonyOS 设备（手机 / 平板 / 2in1）
 
 ### 2. 分层架构
@@ -194,8 +195,8 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 - `BoardView` 用 Canvas 绘制：棋盘网格、楚河汉界、格子棋盘、星形点位、棋子渐变与投影、合法点提示、最后一手标记、待确认标记、选中圈。
 - 视口模型：`world` 坐标 = 棋盘内容坐标；`nodeToWorld` / `worldToScreen` 互转；`translate → scale → translate` 完成缩放平移，`clip` 限制绘制区域。
 - 手势：双指捏合缩放、单指平移（仅在缩放态生效）、双击 1x↔2x、单击按最近节点 + 阈值命中；`MinimapView` 为紧凑玻璃卡片（小标题 + 关闭热区），显示全盘缩略与强调色视口描边 + 四角 L 形角标，支持「指哪看哪」与地图内拖视口（画布子手势优先），标题栏/卡片拖动移窗并通过 `onUserMove` 通知父级不再自动停靠；默认停靠棋盘区域右上角内缩 8vp（`GamePage.onAreaChange` 记录棋盘区域，取不到时回退页面右上角）。
-- 落子动画：`easeOutBack` 回弹缩放 + 红色扩散涟漪（260ms，16ms 帧循环），定时器在组件销毁时清理。
-- **棋局动效**：纯逻辑 `core/anim/MoveEffects.buildBoardEffect` 由前后局面 + 最后一手推导 `placedNode / moveFrom / moveTo / path / captured / winLine / winSide / kind`（不修改任何游戏状态，不依赖系统 Kit）；`BoardView` 在 `moves` 恰好 +1 且非复盘时触发，与落子回弹/合法点呼吸/将军光环共用同一帧循环（`ensureLoop/tickAnim`）。绘制层在移动棋子飞行期间隐藏终点真实棋子、五子棋胜线棋子由特效层接管（避免重影），播放仍处于 world 变换内，缩放/平移下坐标正确；联机放置类棋种由 `lastMoveNode` 合成放置走法复用同一套逻辑。撤销/新局/载入记录/进入复盘/销毁时立即清理 `activeEffect`。
+- 落子动画：`easeOutBack` 回弹缩放 + 落点光晕 + 双层扩散涟漪（360ms，颜色随棋盘主题/执子方区分，16ms 帧循环），定时器在组件销毁时清理。
+- **棋局动效**：纯逻辑 `core/anim/MoveEffects.buildBoardEffect` 由前后局面 + 最后一手推导 `placedNode / moveFrom / moveTo / path / captured / winLine / winSide / kind`（不修改任何游戏状态，不依赖系统 Kit）；`BoardView.syncEffect` 优先从 `vm.stateStack` 栈顶读取「走法前局面」（栈不可用时回退内部快照），在 `moves` 恰好 +1 且非复盘时触发，与落子回弹/合法点呼吸/将军光环共用同一帧循环（`ensureLoop/tickAnim`）。`effectRelevant` 包含 `place`，普通落子也有轻量光晕与涟漪。绘制层在移动棋子飞行期间隐藏终点真实棋子、五子棋胜线棋子由特效层接管（避免重影），播放仍处于 world 变换内，缩放/平移下坐标正确；联机放置类棋种由 `lastMoveNode` 合成放置走法复用同一套逻辑（VM 先备齐 `stateStack=[prev]` 与 `lastMoveNode` 再赋 `state`）。撤销/新局/载入记录/进入复盘/销毁时立即清理 `activeEffect`。
 
 #### ⑧ 本地 AI 引擎与人机调度
 
@@ -211,7 +212,7 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 - **跨设备接续**：`module.json5` 开启 `continuable`；源端 `onContinue` 把当前对局序列化为 `GameRecord` JSON 写入 `wantParam`（<100KB 校验，无对局返回 `REJECT`），并关闭 Navigation 页面栈自动恢复；对端 `onCreate/onNewWant` 仅在 `CONTINUATION` 启动原因下把记录交给 `Index` 消费，自动恢复并进入对局页；补实现 `onWindowStageRestore`。
 - **应用设置**：`SettingsStore` 基于 Preferences 持久化，`Index` 启动时 `await` 加载后再消费接续记录，避免首屏读到默认值。
 - **本机战绩库（relationalStore / SQLite）**：`Index` 启动时 `StatsRepo.init(context)` 打开 `wanyifang_stats.db`（幂等，失败只记日志不抛）；表 `match_stats` 以棋局 `id` 为主键，`ArchiveService` 每次写存档（手动保存 / 自动保存 / 终局）后统一 `syncStats → StatsRepo.upsertMatch`，进行中先 upsert、终局同 id REPLACE，删除存档/放弃当前局同步 `removeMatch`；首次启动由 `RecordRepo` 的 `index.json` + 单局文件一次性回填历史对局（`stats_meta.backfilled` 标记）。统计聚合由纯逻辑 `core/stats/StatsCalculator.summarizeStats` 完成（只依赖 core，可 Node 单测）；首页胶囊优先读 `StatsRepo.summary()`，不可用时回退旧 `ArchiveService.listSummaries()`。战绩与存档文件相互独立，风格与文件仓库一致。
-- **触觉与音效反馈**：`FeedbackService` 单例封装 `vibrator.startVibration`（`type: 'time'` 短震，`usage: 'touch'`，14/36/45+55ms）与 `SoundPool`（`resourceManager.getRawFdSync` 加载 `rawfile/feedback/scan_ok.wav`、`scan_err.wav`，`STREAM_USAGE_MUSIC` 混音模式，不强行设音量）；全部 `try/catch` + 失败只记一次 `hilog`，无马达/无音频设备静默降级；遵循设置中的「音效 / 振动」开关，页面销毁 `release()` 释放音效池；`module.json5` 声明 `ohos.permission.VIBRATE`（system_grant）。
+- **触觉与音效反馈**：`FeedbackService` 单例封装 `vibrator.startVibration`（`type: 'time'` 短震，`usage: 'touch'`，14/36/45+55ms）与 `SoundPool`（`resourceManager.getRawFdSync` 加载 `rawfile/feedback/` 下 `scan_ok.wav`、`scan_err.wav` 与终局 `result_win.wav`、`result_lose.wav`、`result_draw.wav`，`STREAM_USAGE_MUSIC` 混音模式，不强行设音量）；`feedbackResult(context, 'win'|'lose'|'draw')` 在终局跃迁守卫内触发一次，人机/本地/联机统一生效；全部 `try/catch` + 失败只记一次 `hilog`，无马达/无音频设备静默降级；遵循设置中的「音效 / 振动」开关，页面销毁 `release()` 释放音效池；`module.json5` 声明 `ohos.permission.VIBRATE`（system_grant）。
 
 ### 5. 一步棋的旅程
 
@@ -228,11 +229,11 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 
 ### 6. 质量保障
 
-- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端、本机战绩统计、棋局动效与回归用例；当前 **753 项断言全部通过**（静态校验 550 + 核心规则 47 + 缺陷探针 3 + 针对性回归 16 + 易错清单回归 14 + 扫码组队 20 + 本机体验 19 + 棋局动效 25 + 本地 AI 引擎 42 + 人机模式 17），10 组套件约 9s。
+- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端、本机战绩统计、棋局动效与回归用例；当前 **772 项断言全部通过**（静态校验 558 + 核心规则 47 + 缺陷探针 3 + 针对性回归 16 + 易错清单回归 14 + 扫码组队 20 + 本机体验 19 + 棋局动效 25 + 本地 AI 引擎 42 + 人机模式 17 + 终局体验与动效时序 11），11 组套件约 11s；另有规则审计报告 `.workbuddy/tests/rules-audit.mjs`（PASS=43 / FINDING=5，均为已声明简化项，exit 0）。
 - **项目内文档**：
   - `.workbuddy/code-index/CODE_INDEX.md` —— 架构与符号速查（覆盖全部 52 个业务源码）
   - `.workbuddy/code-index/code-index.html` —— 离线可搜索代码索引页（支持符号检索与源码定位）
-  - `.workbuddy/code-index/PITFALLS.md` —— 82 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势 / 扫码 / 战绩与反馈 / Canvas 棋局动效 / 本地 AI / 人机调度与 TaskPool）
+  - `.workbuddy/code-index/PITFALLS.md` —— 85 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势 / 扫码 / 战绩与反馈 / Canvas 棋局动效 / 本地 AI / 人机调度与 TaskPool / 动效时序与终局结算）
   - `.workbuddy/code-index/TEST_BASELINE.md` —— 测试基线、修复记录与复现命令
   - `.workbuddy/code-index/HARMONYOS_API_NOTES.md` —— 鸿蒙官方 API 核对笔记
 
@@ -291,6 +292,7 @@ GitHub Releases 提供各版本产物：
 - AI 棋力：象棋/国象仅 1~3 层可用深度，五子棋深层受时间预算截断，围棋为启发式 + 2 层浅搜索；EASY/NORMAL 存在随机失误率，属娱乐向强度。
 - 跨设备接续人机局依赖系统接续能力（同账号/WLAN+蓝牙）；接续后若轮到 AI 会自动续走，若接续瞬间处于延迟/计算中则以恢复后的回合为准重新调度。
 - 人机模式禁用重做、撤销整回合语义与本地双人不同；AI 先手首手被撤销会自动重新思考一手。
+- 棋局动效与终局音效/震动已按 `@Watch` 同步时序修正并通过 hvigor 编译、静态与纯逻辑回归；真机上的 Canvas 帧率、SoundPool 首次加载延迟与振动强度仍建议实机走一局验收（含联机 GAME_OVER 与围棋数子确认终局）。
 - 发布包需开发者自行签名；HMOS 上架所需的软著与 App 备案等资质不在代码范畴内。
 
 ---

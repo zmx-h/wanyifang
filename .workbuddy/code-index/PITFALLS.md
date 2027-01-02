@@ -1,8 +1,8 @@
 # 万弈坊 · 容易出错的问题清单（PITFALLS）
 
 > 适用工程：`E:/rabbish/wanyifang`（鸿蒙原生 ArkTS / API 23+，五棋合一「万弈坊」）
-> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」、第 11 类「Canvas 棋局动效」、第 12 类「本地 AI 与搜索」与第 13 类「人机对决与 TaskPool 调度」）　扫描范围：`entry/src/main/ets` 全部 52 个业务文件 + 7 个配置/资源文件（含 2 个反馈 WAV）
-> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性、本机战绩、扫码与 Canvas 棋局动效、本地 AI 搜索、人机调度与 TaskPool 13 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`、`ai-regression.mjs`、`ai-mode-regression.mjs`）的依据。
+> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」、第 11 类「Canvas 棋局动效」、第 12 类「本地 AI 与搜索」、第 13 类「人机对决与 TaskPool 调度」与第 14 类「动效时序与终局结算」）　扫描范围：`entry/src/main/ets` 全部 52 个业务文件 + 7 个配置/资源文件（含 5 个反馈 WAV）
+> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性、本机战绩、扫码与 Canvas 棋局动效、本地 AI 搜索、人机调度与 TaskPool、动效时序与终局结算 14 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`、`ai-regression.mjs`、`ai-mode-regression.mjs`、`ux-regression.mjs`）的依据。
 > 行号以本轮修复后重建的索引（`index.json`）为准；若后续重构导致行号漂移，优先按「符号名」定位。
 
 ## 目录
@@ -22,7 +22,8 @@
 | 11. Canvas 棋局动效 | P66–P71 | 6 |
 | 12. 本地 AI 与搜索 | P72–P76 | 5 |
 | 13. 人机对决与 TaskPool 调度 | P77–P82 | 6 |
-| **合计** | | **82** |
+| 14. 动效时序与终局结算 | P83–P85 | 3 |
+| **合计** | | **85** |
 
 ---
 
@@ -730,6 +731,34 @@
 
 ---
 
+## 14. 动效时序与终局结算（批次 2）
+
+### P83 · `@Watch` 同步回调下状态赋值顺序污染动效快照（R1/R2）
+- **风险等级**：高
+- **典型位置**：`viewmodel/GameSessionVM.ets`（`commitMove` / `syncRemoteState`）、`view/board/BoardView.ets`（`syncEffect` / `snapshotLive`）
+- **错误表现**：五子棋胜线消散、围棋提子 ghost、象棋/国象吃子 ghost 与联机放置类动效在真机上全部不触发；只有靠 `moveFrom/moveTo/path` 自身字段的滑行/跳跃幸存，观感像「没实现动效」。
+- **根因**：`@ObjectLink @Watch` 是同步回调（P19）；`commitMove` 旧实现先 `this.state = after` 再 `recorder.append`（`moves` 的 V1 一层观察不触发 @Watch），回调在 `moves` 未 +1 时跑 `drawAll → syncEffect`，把「落子后局面」存进 `prevBoard/prevStatus`；随后补发 `drawAll` 的 diff 为空、胜线前状态已非 PLAYING。`syncRemoteState` 旧实现先 `state` 后 `lastMoveNode` 同因失效。
+- **正确做法**：双重保险——①`commitMove` 先 `stateStack.push(before)` 与 `recorder.append(...)`，再赋 `this.state = after`（并把 `resultText`/`refreshStatusText` 等 @Watch 字段放在 state 之后，避免中途抢跑）；`syncRemoteState` 先 `this.stateStack = [prev]` 与 `this.lastMoveNode = lastTo`，最后 `this.state = state`；②`BoardView.syncEffect` 优先从 `vm.stateStack` 栈顶读取 `prevBoard/prevStatus/prevWinner`，栈不可用时才回退内部缓存快照，且 `drawAll` 末尾仍只落一次内部快照，不写 VM 状态、不产生递归 @Watch。`onGameOver` 补齐 `state.status` 使联机客机终局与本地走同一跃迁链路。
+- **官方依据/自查**：`.workbuddy/tests/rules-audit.mjs` B5（R1/R2 PASS）、`.workbuddy/tests/ux-regression.mjs`「commitMove」「syncRemoteState」「syncEffect」；`ai-mode-regression.mjs`/`pitfalls-regression.mjs` 四栈一致性与撤销/存档链路不变。
+
+### P84 · 普通落子只有 260ms 涟漪导致观感「没动效」
+- **风险等级**：中
+- **典型位置**：`view/board/BoardView.ets`（`effectRelevant` / `computeEffectDuration` / `drawPlaceRipple` / `tickAnim`）
+- **错误表现**：五子棋与围棋连续落子时除了小回弹几乎看不到反馈，与 README 声明的「有动效」落差大。
+- **根因**：`effectRelevant` 仅含 `win/move/captured`，`kind='place'` 被排除；落子涟漪固定红色 260ms 且无落点光晕，深浅主题与黑白子下对比度不足。
+- **正确做法**：`effectRelevant` 纳入 `eff.kind === 'place'`，`computeEffectDuration` 为 place 返回 `ANIM_PLACE_MS`；落子动画延长至 360ms（双层扩散环第二层延迟 90ms + 前 65% 时间内淡出的落点径向光晕），颜色按棋盘主题与执子方区分；复用 `startPlaceAnim → ensureLoop → tickAnim` 单帧循环（`animating || fxRunning || pulsing` 续跑），不新增定时器，连续落子不会叠加 timer 链。
+- **官方依据/自查**：`.workbuddy/tests/rules-audit.mjs` B5 R3、`.workbuddy/tests/ux-regression.mjs`「effectRelevant 含 place」。
+
+### P85 · 终局无弹窗/反馈，或弹窗守卫/定时器清理不当
+- **风险等级**：高
+- **典型位置**：`view/pages/GamePage.ets`（`GameContent.syncResultDialog` / `ResultDialog` / `onBackPressed` / `goHome`）、`data/FeedbackService.ets`（`feedbackResult`）
+- **错误表现**：终局只有 12px 状态栏小字变红，用户注意力在棋盘上完全错过；或首次打开历史终局棋谱就弹窗、重开/撤销后重复弹窗、返回键被弹窗卡死、离页后音效回调泄漏。
+- **根因**：终局路径分散在 `commitMove/resign/confirmScoring/onGameOver`，逐处弹窗易漏路径且重复；`@Watch` 首次挂载与状态跃迁未区分；遮罩/弹窗未用条件渲染导致空节点拦截触摸；音效 vibrate/play 未复用设置开关与 `release()`。
+- **正确做法**：`GameContent` 用 `@ObjectLink @Watch('onVmChanged')` + `lastStatus: GameStatus | null` 守卫，`aboutToAppear` 首次调用只初始化（不弹窗）；仅 `prev === PLAYING && cur !== PLAYING` 时置 `showResultDialog = true` 并调用一次 `FeedbackService.feedbackResult(ctx, outcome)`；`restartGame` 重置状态为 PLAYING 后守卫自动复位，新局/再来一局无需手工清缓存；弹窗与遮罩条件渲染、容器 `hitTestBehavior(HitTestMode.None)`，关闭时零节点不拦截触摸；`showResultDialog` 由 `GamePage` 外层 `@State` 持有，返回键优先关闭结算弹窗，再按原逻辑处理全屏/邀请/退出确认；`goHome` 对非 PLAYING 局直接保存并返回，不弹「退出进行中对局」；终局 WAV 走既有 `SoundPool` + `warnOnce` + `release()` 清理。
+- **官方依据/自查**：`.workbuddy/tests/ux-regression.mjs`「showResultDialog 与一次性终局状态跃迁守卫」「返回键拦截顺序」「feedbackResult」「三个 result WAV」；`.workbuddy/tests/local-exp-regression.mjs` 既有扫码反馈链路不变。
+
+---
+
 ## 自查命令（在 `E:/rabbish/wanyifang` 下执行）
 
 ```bash
@@ -744,4 +773,6 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/anim-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-mode-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ux-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/rules-audit.mjs
 ```

@@ -44,7 +44,7 @@ const COLOR_LAST_MOVE: string = '#E04040';
 const COLOR_LEGAL_HINT: string = '#4080E0';
 const COLOR_SELECT: string = '#20A020';
 const COLOR_PENDING: string = '#FF9800';
-const ANIM_PLACE_MS: number = 260; // 落子动画时长
+const ANIM_PLACE_MS: number = 360; // 落子动画时长（双层扩散涟漪 + 落点光晕，复用单帧循环）
 
 /** 棋盘主题（wood 经典木纹 / dark 深色 / light 浅色） */
 class BoardTheme {
@@ -387,15 +387,18 @@ export struct BoardView {
     return false;
   }
 
-  /** 该动效是否需要独立帧循环与特效层（纯落子回弹由 animNode 机制处理） */
+  /** 该动效是否需要独立帧循环与特效层（place 纳入轻量落点光效，复用 animNode 帧循环） */
   private effectRelevant(eff: BoardEffect): boolean {
-    return eff.kind === 'win' || eff.moveFrom >= 0 || eff.captured.length > 0;
+    return eff.kind === 'win' || eff.kind === 'place' || eff.moveFrom >= 0 || eff.captured.length > 0;
   }
 
   /** 动效总时长（ms），与 BoardView 各绘制函数的分段阈值一致 */
   private computeEffectDuration(eff: BoardEffect): number {
     if (eff.kind === 'win') {
       return GOMOKU_WIN_MS;
+    }
+    if (eff.kind === 'place') {
+      return ANIM_PLACE_MS;
     }
     let moveDur: number = 0;
     if (eff.moveFrom >= 0) {
@@ -433,6 +436,21 @@ export struct BoardView {
     const curLen: number = this.vm.moves.length;
     const key: string = this.liveGameKey(liveState);
     const winner: number = winnerOfStatus(liveState.status);
+    // 动效快照（R1/R2 双重保险）：优先取 stateStack 栈顶「走法前局面」，
+    // 不再依赖 @Watch 同步回调与字段赋值先后；仅栈不可用时回退内部缓存快照
+    const stackLen: number = this.vm.stateStack.length;
+    const stackTop: BaseGameState | undefined = stackLen > 0 ? this.vm.stateStack[stackLen - 1] : undefined;
+    const stackExpected: number = this.vm.isRemote() ? 1 : curLen;
+    const useStack: boolean = !this.vm.replayActive && stackTop !== undefined
+      && stackTop.board.length === liveState.board.length && stackLen === stackExpected;
+    let prevBoard: number[] = this.prevBoard;
+    let prevStatus: GameStatus = this.prevStatus;
+    let prevWinner: number = this.prevWinner;
+    if (stackTop !== undefined && useStack) {
+      prevBoard = stackTop.board;
+      prevStatus = stackTop.status;
+      prevWinner = winnerOfStatus(stackTop.status);
+    }
     if (this.prevMovesLen < 0 || key !== this.prevGameKey) {
       this.activeEffect = null;
       this.snapshotLive(liveState, curLen, key, winner);
@@ -442,7 +460,7 @@ export struct BoardView {
       // 复盘期间不产生、不保留动效（进入复盘/跳转立即取消）
       this.activeEffect = null;
     } else if (curLen === this.prevMovesLen + 1 && curLen > 0 && displayState === liveState
-      && this.prevBoard.length === liveState.board.length) {
+      && prevBoard.length === liveState.board.length) {
       const rec = this.vm.moves[curLen - 1];
       const pathArr: number[] = Array.isArray(rec.path) ? rec.path : [];
       const capArr: number[] = Array.isArray(rec.captured) ? rec.captured : [];
@@ -451,7 +469,7 @@ export struct BoardView {
         promotion: rec.promotion, flags: rec.flags
       };
       const eff: BoardEffect = buildBoardEffect(
-        this.vm.gameType as GameType, this.prevBoard, this.prevStatus, this.prevWinner,
+        this.vm.gameType as GameType, prevBoard, prevStatus, prevWinner,
         liveState.board, liveState.status, winner, mv);
       if (this.effectRelevant(eff)) {
         this.activeEffect = eff;
@@ -465,19 +483,19 @@ export struct BoardView {
       // 撤销 / 新局 / 载入记录等 moves 数量变化：取消当前动效
       this.activeEffect = null;
     } else if (this.vm.isRemote() && !this.vm.replayActive && displayState === liveState
-      && this.prevBoard.length === liveState.board.length
+      && prevBoard.length === liveState.board.length
       && (this.vm.gameType === GameType.GOMOKU || this.vm.gameType === GameType.GO)
-      && this.boardsDiffer(this.prevBoard, liveState.board)) {
+      && this.boardsDiffer(prevBoard, liveState.board)) {
       // 联机状态由主机权威同步（moves 不增长）：放置类棋种用 lastMoveNode 合成一手放置走法，
       // 仍复用同一套 buildBoardEffect（终局胜线 / 提子），不修改 VM 与 moves
       const lastNode: number = this.vm.lastMoveNode;
       if (lastNode >= 0 && lastNode < liveState.board.length
-        && this.prevBoard[lastNode] < 0 && liveState.board[lastNode] >= 0) {
+        && prevBoard[lastNode] < 0 && liveState.board[lastNode] >= 0) {
         const synthetic: GameMove = {
           from: -1, to: lastNode, path: [], captured: [], promotion: 0, flags: 0
         };
         const eff: BoardEffect = buildBoardEffect(
-          this.vm.gameType as GameType, this.prevBoard, this.prevStatus, this.prevWinner,
+          this.vm.gameType as GameType, prevBoard, prevStatus, prevWinner,
           liveState.board, liveState.status, winner, synthetic);
         if (this.effectRelevant(eff)) {
           this.activeEffect = eff;
@@ -1525,7 +1543,26 @@ export struct BoardView {
     return 1.38 - 0.38 * back;
   }
 
-  /** 落子涟漪：双层圆环向外扩散并淡出（第二层延迟 70ms 形成余韵） */
+  /** 落子涟漪配色：随棋盘主题与执子方区分（深色盘暖金/冰蓝，木纹与浅色盘朱红/湖蓝） */
+  private rippleRgb(): string {
+    const st: BaseGameState | null = this.vm.getDisplayState();
+    const node: number = this.animNode;
+    let side: number = 0;
+    if (st !== null && node >= 0 && node < st.board.length) {
+      const piece: number = st.board[node];
+      if (this.vm.gameType === GameType.GOMOKU || this.vm.gameType === GameType.GO) {
+        side = piece === 2 ? 1 : 0;
+      } else if (piece >= 0) {
+        side = Math.floor(piece / 16);
+      }
+    }
+    if (this.vm.boardTheme === 'dark') {
+      return side === 0 ? '255,206,120' : '130,210,255';
+    }
+    return side === 0 ? '224,96,64' : '56,148,214';
+  }
+
+  /** 落子涟漪：落点光晕 + 双层圆环向外扩散并淡出（第二层延迟 90ms，360ms 复用现有帧循环） */
   private drawPlaceRipple(ctx: CanvasRenderingContext2D): void {
     if (this.animNode < 0) {
       return;
@@ -1536,23 +1573,36 @@ export struct BoardView {
       return;
     }
     const pt: PixelPos = this.nodeToWorld(this.animNode);
+    const rgb: string = this.rippleRgb();
+    // 落点柔光：前 65% 时间内淡出，让普通落子有明确视觉落点
+    const glowFade: number = Math.min(1, Math.max(0, 1 - p / 0.65));
+    if (glowFade > 0.001) {
+      const glowR: number = this.cellSize * (0.55 + 0.45 * p);
+      const glow = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, glowR);
+      glow.addColorStop(0, `rgba(${rgb},${(0.24 * glowFade).toFixed(3)})`);
+      glow.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, glowR, 0, Math.PI * 2);
+      ctx.fillStyle = glow;
+      ctx.fill();
+    }
     // 外层
-    const r1: number = this.cellSize * (0.45 + 0.62 * p);
-    const a1: number = 0.48 * (1 - p);
+    const r1: number = this.cellSize * (0.45 + 0.78 * p);
+    const a1: number = 0.56 * (1 - p);
     ctx.beginPath();
     ctx.arc(pt.x, pt.y, r1, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(224,64,64,${a1.toFixed(3)})`;
-    ctx.lineWidth = 2.2 / this.vm.viewScale;
+    ctx.strokeStyle = `rgba(${rgb},${a1.toFixed(3)})`;
+    ctx.lineWidth = 2.4 / this.vm.viewScale;
     ctx.stroke();
-    // 内层（延迟）
-    const p2: number = Math.min(1, Math.max(0, (elapsed - 70) / ANIM_PLACE_MS));
-    if (elapsed > 70 && p2 < 1) {
-      const r2: number = this.cellSize * (0.38 + 0.52 * p2);
-      const a2: number = 0.34 * (1 - p2);
+    // 内层（延迟 90ms 形成余韵）
+    const p2: number = Math.min(1, Math.max(0, (elapsed - 90) / (ANIM_PLACE_MS - 90)));
+    if (elapsed > 90 && p2 < 1) {
+      const r2: number = this.cellSize * (0.38 + 0.62 * p2);
+      const a2: number = 0.40 * (1 - p2);
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, r2, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(224,64,64,${a2.toFixed(3)})`;
-      ctx.lineWidth = 1.6 / this.vm.viewScale;
+      ctx.strokeStyle = `rgba(${rgb},${a2.toFixed(3)})`;
+      ctx.lineWidth = 1.8 / this.vm.viewScale;
       ctx.stroke();
     }
   }

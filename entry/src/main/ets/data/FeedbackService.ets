@@ -18,6 +18,9 @@ const TAG: string = 'FeedbackService';
 /** rawfile 路径（相对 resources/rawfile） */
 const SOUND_SCAN_OK: string = 'feedback/scan_ok.wav';
 const SOUND_SCAN_ERR: string = 'feedback/scan_err.wav';
+const SOUND_RESULT_WIN: string = 'feedback/result_win.wav';
+const SOUND_RESULT_LOSE: string = 'feedback/result_lose.wav';
+const SOUND_RESULT_DRAW: string = 'feedback/result_draw.wav';
 const SOUND_POOL_STREAMS: number = 4;
 /** 失败提示第二段震动的延迟 */
 const ERROR_VIBRATE_GAP_MS: number = 110;
@@ -110,6 +113,20 @@ export class FeedbackService {
   public feedbackError(context: common.Context): void {
     this.hapticError();
     this.playScanErr(context);
+  }
+
+  /** 终局反馈：胜=成功脉冲 + 上行三音；负=错误双震 + 下行两音；和=轻触 + 中性双音 */
+  public feedbackResult(context: common.Context, outcome: 'win' | 'lose' | 'draw'): void {
+    if (outcome === 'win') {
+      this.hapticSuccess();
+      this.play(context, SOUND_RESULT_WIN);
+    } else if (outcome === 'lose') {
+      this.hapticError();
+      this.play(context, SOUND_RESULT_LOSE);
+    } else {
+      this.hapticLight();
+      this.play(context, SOUND_RESULT_DRAW);
+    }
   }
 
   /** 释放 SoundPool 与定时器（页面销毁或应用退出时调用；之后再播放会重新懒加载） */

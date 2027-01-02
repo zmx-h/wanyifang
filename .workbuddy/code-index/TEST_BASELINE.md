@@ -555,3 +555,71 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 - **AI 耗时**：象棋/国象 MASTER 预算 2.6s、看门狗 `timeBudgetMs + 4500ms`；真机低端芯片若单线程计算超出预算会被看门狗截断，拟人延迟 + 计算总时长约 2.8~3s 上限体感。
 - **跨设备接续人机局**：依赖系统接续能力与接续后 `Index → restore → loadFromRecord` 链路；续玩若轮到 AI 会自动开始思考（当前无接续瞬间取消的额外交互），且 `GameRecord` 的 100KB 上限对长棋谱仍有效。
 - **人机语义限制**：AI 模式禁用重做、撤销为整回合；AI 先手首手撤销后会自动重新思考一手；AI 无合法着法时判 AI 认输（围棋优先 pass）。
+
+---
+
+## 14. 修复批次 2（2027-01-02：动效时序 R1/R2/R3 + 终局结算/音效震动闭环）
+
+### 14.1 改动范围与实现要点
+
+| 文件 | 改动 |
+| --- | --- |
+| `viewmodel/GameSessionVM.ets` | R1：`commitMove` 先 `stateStack.push(before)` + `recorder.append(...)`，最后赋 `this.state = after`（`resultText`/`refreshStatusText` 均在 state 之后，避免 @Watch 中途抢跑）；R2：`syncRemoteState` 先 `stateStack = [prev]` + `lastMoveNode = lastTo`，最后赋 `this.state = state`；`onGameOver`（主机/客机）补齐 `state.status`，使联机 GAME_OVER 广播与本地终局走同一跃迁守卫 |
+| `view/board/BoardView.ets` | R1/R2 双重保险：`syncEffect` 优先取 `vm.stateStack` 栈顶作 `prevBoard/prevStatus/prevWinner`（联机栈长=1，本地栈长=moves.length），栈不可用时回退内部快照；R3：`effectRelevant` 纳入 `place`，`ANIM_PLACE_MS=360`，`drawPlaceRipple` 增加落点径向光晕 + 双层扩散环（第二层延迟 90ms），颜色随棋盘主题与执子方区分，复用 `ensureLoop/tickAnim` 单帧循环 |
+| `view/pages/GamePage.ets` | 新增 `showResultDialog`（GamePage 外层 `@State` / GameContent `@Link`）与 `GameContent` 的 `@ObjectLink @Watch('onVmChanged')` + `lastStatus` 一次性终局跃迁守卫；`ResultDialog` 玻璃卡片（棋种/胜方徽标、标题与 `resultText` 原因、手数/总耗时/模式、「本局已自动计入本机战绩」、再来一局/复盘/返回主页，热区 42~46vp）；返回键优先关闭结算弹窗；守卫内调用一次 `FeedbackService.feedbackResult` |
+| `data/FeedbackService.ets` | 新增 `feedbackResult(context, 'win' \| 'lose' \| 'draw')`：win=成功脉冲+上行三音，lose=错误双震+下行两音，draw=轻触+中性双音；复用 `SoundPool`/`getRawFdSync`/设置开关/`warnOnce`/`release()` |
+| `entry/src/main/resources/rawfile/feedback/` | 新增 `result_win.wav`（21212B/0.24s）、`result_lose.wav`（19448B/0.22s）、`result_draw.wav`（17684B/0.20s），均 16-bit PCM 单声道 44100Hz |
+| 测试/索引/文档 | `rules-audit.mjs` B5 三条 FINDING 探针改为 PASS 断言；新增 `.workbuddy/tests/ux-regression.mjs`（11 项）；`build_index.py` ROLES/CONCEPTS 更新并重建索引（52 文件）；`PITFALLS.md` 新增第 14 类 P83–P85（85 条）；`README.md` 更新动效/终局结算/反馈/测试数；`RULES_AUDIT.md` 追加批次 2 修复记录并更新汇总 |
+
+### 14.2 hvigor 编译验证
+
+```bash
+cd E:/rabbish/wanyifang && DEVECO_SDK_HOME="D:/developer/DevEco Studio/sdk" "D:/developer/DevEco Studio/tools/hvigor/bin/hvigorw.bat" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+```
+
+| 任务 | 结果 |
+| --- | --- |
+| `CompileArkTS` | **通过**（0 error；WARN 均为 LanPage 既有 deprecated 提示） |
+| `PackageHap` | **通过**（`entry-default-unsigned.hap` 内含 `result_win/result_lose/result_draw.wav` 与既有 2 个扫码 WAV） |
+| `SignHap` | 失败（本机无证书 `Invalid storeFile value`，预期内） |
+
+### 14.3 复测结果（全部通过）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/anim-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ai-mode-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/rules-audit.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/ux-regression.mjs
+```
+
+| 套件 | 结果 | 说明 |
+| --- | --- | --- |
+| 静态校验 | **558/558 通过，0 失败** | 索引重建：52 文件、233 index imports、266 src imports、7 配置（GamePage 新增 2 个 import） |
+| 核心基线 | **47/47 通过，0 失败** | 规则语义未改 |
+| 已知缺陷探针 | **3/3 通过** | FIX-1/FIX-2/FIX-3 输出一致 |
+| 针对性回归 | **16/16 通过，0 失败** | 含禁用写法扫描 |
+| 易错清单回归 | **14/14 通过，0 失败** | 业务文件数仍为 52，禁用写法全过 |
+| 扫码组队回归 | **20/20 通过，0 失败** | 既有断言未改 |
+| 本机体验回归 | **19/19 通过，0 失败** | 既有 2 个扫码 WAV 断言保持 |
+| 棋局动效回归 | **25/25 通过，0 失败** | 既有断言未改 |
+| 本地 AI 回归 | **42/42 通过，0 失败** | `core/ai` 未改 |
+| 人机模式回归 | **17/17 通过，0 失败** | commitMove 保留 `state = after` → 调度顺序断言仍成立 |
+| 规则审计（rules-audit） | **PASS=43 / FINDING=5** | R1/R2/R3 三条 FINDING 转 PASS；剩余 5 条均为已声明 ℹ️ 简化项，exit 0 |
+| 终局体验与动效时序（新增 ux-regression） | **11/11 通过，0 失败** | 赋值顺序/stateStack/place 特效/弹窗守卫与按钮条件/返回键拦截/feedbackResult/3 个 WAV 头 |
+
+**合计：772 项断言全部通过，失败 0**（558 + 47 + 3 + 16 + 14 + 20 + 19 + 25 + 42 + 17 + 11）；12 组套件约 12s。
+
+### 14.4 真机待验点
+
+- 五子棋连五胜线消散、围棋提子 ghost、象棋/国象吃子 ghost 与联机放置类动效的帧率与触发时机（尤其联机 MOVE_ACK/UNDO_ACK）。
+- 终局结算弹窗在认输、人机 AI 走完、围棋数子确认、联机 GAME_OVER（主机与客机）各路径只弹一次；返回键优先关闭弹窗，返回主页不弹「退出进行中对局」。
+- `SoundPool` 首次加载 `result_*.wav` 的延迟与静音/勿扰模式、振动开关下的静默降级表现。

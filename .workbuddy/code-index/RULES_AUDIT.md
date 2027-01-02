@@ -1,8 +1,8 @@
 # 万弈坊 · 规则一致性与体验审计报告（RULES_AUDIT）
 
-- 审计日期：2027-01-02　|　性质：**只读校验**（未修改任何现有代码；仅新增本报告与 `.workbuddy/tests/rules-audit.mjs`；2027-01-02 批次 1 修复后追加「修复记录」章节并更新审计脚本期望，见文末）
+- 审计日期：2027-01-02　|　性质：**只读校验 → 批次 1/2 修复后更新**（原审计未修改任何现有代码，仅新增本报告与 `.workbuddy/tests/rules-audit.mjs`；2027-01-02 批次 1、批次 2 修复后分别追加「修复记录」章节并更新审计脚本期望，见文末）
 - 审计方式：Node ets-loader 真实执行 `entry/src/main/ets/core` 源码（规则引擎、动效纯逻辑、AI 引擎），UI 层（BoardView/GamePage/GameSessionVM）为只读静态追踪（含 @Watch 行为依据项目自证 `PITFALLS.md` P19「@Watch 同步执行」）
-- 复现命令：`node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/rules-audit.mjs`（约 3s，exit 0，批次 1 修复后 PASS=40 / FINDING=8，剩余 FINDING 均为未纳入批次的已声明简化项与动效 UI 链证据）
+- 复现命令：`node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/rules-audit.mjs`（约 3s，exit 0，批次 2 修复后 PASS=43 / FINDING=5，剩余 FINDING 均为已声明简化项）
 - 现实规则参照（以通行规则为准）：连珠规则（RIF）、中国象棋竞赛规则（2020）、FIDE Handbook（国际棋联 handbook laws）、中国围棋规则（2002 数子法）、中国跳棋通行约定
 
 ---
@@ -11,7 +11,7 @@
 
 ### ① 游戏逻辑与现实规则是否一致？
 
-总体高度一致：五棋种核心走法/胜负判定全部与通行规则一致（31 项 PASS）。共 **15 条 FINDING**（审计时点；批次 1 修复后为 PASS=40 / FINDING=8，见文末「修复记录」）：**⚠️ 偏差 5 条、ℹ️ 简化 6 条、次要 1 条**（另有 3 条为动效 UI 链证据，见第②问）。最重要的偏差：
+总体高度一致：五棋种核心走法/胜负判定全部与通行规则一致（31 项 PASS）。共 **15 条 FINDING**（审计时点；批次 1 修复后 PASS=40 / FINDING=8，批次 2 修复后 **PASS=43 / FINDING=5**，见文末「修复记录」）：**⚠️ 偏差 5 条、ℹ️ 简化 6 条、次要 1 条**（另有 3 条为动效 UI 链证据，均已闭环）。最重要的偏差：
 
 | # | 棋种 | 偏差 | 严重度 |
 |---|------|------|--------|
@@ -25,7 +25,7 @@
 
 另确认无问题的高频疑点：黑棋长连禁手判黑负（白胜）与 RIF 一致；五连检测只看最后一手（结构性无漏检）；象棋 positionKey 含行棋方；困毙判负/逼和判和方向正确；围棋数子公式 komi=7.5 加白方等价黑贴 3¾ 子（19 路实测：黑 185 胜、黑 184 负，与中国规则一致）；子力不足覆盖集 = FIDE 9.6.1。
 
-### ② 棋局动效为何在真机上感觉"没有实现"？
+### ② 棋局动效为何在真机上感觉"没有实现"？（批次 2 已修复 R1/R2/R3，见文末第 7 节）
 
 **数据源没有错，错在 UI 触发时序。** 用真实规则引擎推进真实对局验证 `buildBoardEffect`：五棋种 winLine（方向/顺序/长连）、captured（提子/吃子/吃过路兵）、易位 path、跳棋连跳 path 全部正确（4 项 PASS）——排除了"动效数据错误导致看不到"。
 
@@ -35,7 +35,7 @@
 2. **R2 联机路径同因失效**：`GameSessionVM.ets:267-277` `syncRemoteState` 先赋 `state`(:268) 后赋 `lastMoveNode`(:269) → 联机分支（`BoardView.ets:467-493`）在 lastMoveNode 尚为上一手时不合成动效即快照。修复：先赋 lastMoveNode 再赋 state，或赋值后补一次 drawAll。
 3. **R3 观感符合实现范围**：`BoardView.ets:391-393 effectRelevant` 仅 win/move/captured——五子棋/围棋普通落子本就只有 260ms 回弹+涟漪，"平时没动效"是设计如此；README L45 声明的四种动效代码确实存在，但因 R1/R2 在真机上大多无法触发，故整体观感 = "没实现"。
 
-### ③ 终局为什么没有提示、很突兀？
+### ③ 终局为什么没有提示、很突兀？（批次 2 已补齐结算弹窗 + 音效震动 + 战绩/复盘引导，见文末第 7 节）
 
 因为**全链路只有一行 12px 小字**：`commitMove → getResult → resultText`（`GameSessionVM.ets:1188-1191`）→ `refreshStatusText` 拼成"对局结束：…"`:1205-1208` → `GamePage.statusLine`（`GamePage.ets:316-327`）→ StatusBar 第二行文字变 danger 色（`:584-591`）。确认不存在：终局弹窗/横幅/结算卡（promptAction 仅用于保存 toast `:285` 与二维码提示 `:812`）、无音效无震动（`FeedbackService` 全项目仅 LanPage 扫码使用，`LanPage.ets:562-592`）、无战绩入库提示、无复盘引导；联机 `onGameOver` 同样只写 resultText（`GameSessionVM.ets:154-157,193-196`）。修复清单见第五节。
 
@@ -215,3 +215,35 @@
 ### 7. 汇总统计更新
 - 修复后：⚠️ 偏差 5 条全部闭环；ℹ️ 简化剩余 4 条（象棋重复归责、象棋自然限着细化、围棋小棋盘贴目、跳棋多人名次）与动效 UI 链 R1/R2/R3（批次 2）仍为 FINDING；MINOR 1 条已关闭。
 - 新增测试：rules-audit 31→40 PASS（新增禁手 2 项、superko 1 项、死子 1 项、跳棋 blocked 1 项、国象 ep 2 项、数子 UI 链 1 项、动效语义 1 项并转换既有探针）。
+
+---
+
+## 七、修复记录（批次 2，R1/R2/R3 与终局体验闭环，2027-01-02）
+
+> 范围：动效触发时序 R1/R2/R3 + 终局结算弹窗（P0）+ 终局音效震动（P1）+ 战绩/复盘引导（P2）；不改任何规则语义。
+> 验证：`rules-audit` **PASS=43 / FINDING=5**（B5 三条 FINDING 探针改为「断言已修复」的 PASS，剩余 5 条均为 ℹ️ 已声明简化项）；
+> static-check 558/558、core-baseline 47/47、known-issues 3/3、fixes-regression 16/16、pitfalls-regression 14/14、
+> scan-join-regression 20/20、local-exp-regression 19/19、anim-regression 25/25、ai-regression 42/42、
+> ai-mode-regression 17/17、新增 ux-regression 11/11 全部通过（合计 772 项，失败 0）；hvigor CompileArkTS + PackageHap 通过（unsigned hap 含 3 个 result WAV）。
+
+### 1. 动效时序 R1（P0，双重保险）
+- `GameSessionVM.commitMove`：先 `stateStack.push(before)` 与 `recorder.append(...)`（moves +1），再赋 `this.state = after` 触发同步 `@Watch`；`lastMoveNode / resultText / refreshStatusText` 等会触发 `@Watch` 的字段全部排在 `state` 之后，避免回调中途抢跑快照；`undoManager.clearRedo / notifyAutosave / scheduleAiMoveIfNeeded` 顺序保持不变。
+- `BoardView.syncEffect`：优先从 `vm.stateStack` 栈顶读取 `prevBoard/prevStatus/prevWinner`（本地栈长 = `moves.length`），仅栈不可用时回退内部缓存快照；内部 `snapshotLive` 仍在 `drawAll` 末尾落一次，不写 VM 状态、不产生递归 `@Watch`。
+- 效果：五子棋胜线消散、围棋提子 ghost、象棋/国象吃子 ghost 与联机放置类动效在真机上不再因同步回调时序失效。
+
+### 2. 动效时序 R2（P0，联机）
+- `GameSessionVM.syncRemoteState`：先 `stateStack = [prev]`（走法前局面）与 `lastMoveNode = lastTo`，最后赋 `this.state = state`；`BoardView.syncEffect` 联机分支以栈顶 `prevBoard` 合成放置走法，UNDO_ACK/SYNC 时 `lastNode=-1` 或盘面回退不误触发、不残留动效。
+- `onGameOver`（主机/客机）：补齐 `this.state.status = r.status`，使联机 GAME_OVER 广播与本地终局走同一状态跃迁链路。
+
+### 3. 普通落子观感 R3
+- `BoardView.effectRelevant` 纳入 `eff.kind === 'place'`，`computeEffectDuration` 给 place 返回 `ANIM_PLACE_MS`；落子动画由 260ms 延长至 360ms，双层扩散环（第二层延迟 90ms）+ 落点径向光晕，颜色随棋盘主题与执子方区分；复用 `ensureLoop/tickAnim` 单帧循环（`animating || fxRunning || pulsing`），不新增定时器。
+
+### 4. 终局结算弹窗（P0）+ 音效震动（P1）+ 战绩/复盘引导（P2）
+- `GamePage`：`@State showResultDialog` 外层持有，`GameContent` 通过 `@ObjectLink @Watch('onVmChanged')` + `lastStatus` 守卫检测 `PLAYING → 非 PLAYING` 一次性跃迁（首次挂载含历史终局棋谱只初始化不弹窗，新局/再来一局自动复位），覆盖本地落子、认输、人机 AI、围棋数子确认、联机 GAME_OVER（含客机）与长将/无子可动等全部终局路径。
+- `ResultDialog`：沿用玻璃卡片/遮罩/过渡风格，条件渲染且关闭时零节点不拦截触摸；顶部棋种/结果徽标 + 大标题（按 GameStatus + `gameVisual` 文案）+ 原因 detail（`vm.resultText`）+ 手数/总耗时/模式统计 +「本局已自动计入本机战绩」；按钮「再来一局」（仅本地/人机，先 `clearCurrentGame()` 再 `restartGame()`，保留 AI 难度与执子）、「复盘」（`canReplay()` 时显示，先 `stopAutoPlay()` 再 `enterReplay()`）、「返回主页」（终局不弹退出确认）。返回键优先关闭结算弹窗。
+- `FeedbackService.feedbackResult(context, 'win'|'lose'|'draw')`：与弹窗同一守卫只调用一次；win=成功脉冲+上行三音 `result_win.wav`，lose=错误双震+下行两音 `result_lose.wav`，draw=轻触+中性双音 `result_draw.wav`；复用 `SettingsStore` 开关、`SoundPool`/`getRawFdSync`、`warnOnce` 与 `release()`，全部 try/catch 降级，遵循系统静音。
+- 新增 3 个 16-bit PCM / 44100Hz / 单声道 WAV（各 <25KB），unsigned hap 已验证打包完整。
+
+### 5. 汇总统计更新
+- 修复后：⚠️ 偏差 5 条全部闭环（批次 1）；ℹ️ 简化剩余 5 条（象棋重复归责、象棋自然限着细化、围棋小棋盘贴目、跳棋多人名次）；动效 UI 链 R1/R2/R3 与终局体验 FINDING 全部关闭。
+- `rules-audit` 31 → 40（批次 1）→ **43 PASS / 5 FINDING**（批次 2）；新增 `.workbuddy/tests/ux-regression.mjs`（11 项），`PITFALLS.md` 新增第 14 类 P83–P85（85 条）。

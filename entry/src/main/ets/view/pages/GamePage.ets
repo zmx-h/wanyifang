@@ -9,18 +9,20 @@ import { SessionCarrier } from '../../viewmodel/SessionCarrier';
 import { BoardView } from '../board/BoardView';
 import { MinimapView, MINIMAP_W, MINIMAP_H } from '../board/MinimapView';
 import { GameStatus, GameType, type GameConfig } from '../../core/model/GameTypes';
-import type { XiangqiState, ChessState } from '../../core/model/GameState';
+import type { BaseGameState, XiangqiState, ChessState } from '../../core/model/GameState';
 import { ArchiveService } from '../../data/ArchiveService';
 import { SettingsStore } from '../../data/SettingsStore';
+import { FeedbackService } from '../../data/FeedbackService';
 import { QrCodeService } from '../../data/QrCodeService';
 import { encodeJoinTicket, type JoinTicket } from '../../core/net/JoinTicket';
 import { aiDifficultyLabel } from '../../core/ai/AiTypes';
 import { image } from '@kit.ImageKit';
+import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import {
   DUR_BASE, DUR_PRESS, PRESS_SCALE,
   RADIUS_CARD, RADIUS_CARD_LG, RADIUS_DIALOG, SPACE_SM,
-  gameFullName, sideDotColor, isLightSideColor
+  gameFullName, gameVisual, sideDotColor, isLightSideColor, statusTone
 } from '../theme/DesignTokens';
 
 const WIDE_BREAKPOINT: number = 600; // vp，折叠屏展开/平板阈值
@@ -31,11 +33,17 @@ export struct GamePage {
   @State vm: GameSessionVM | null = null;
   @State showExitDialog: boolean = false;
   @State showInviteDialog: boolean = false;
+  @State showResultDialog: boolean = false;
 
   build() {
     NavDestination() {
       if (this.vm !== null) {
-        GameContent({ vm: this.vm, showExitDialog: $showExitDialog, showInviteDialog: $showInviteDialog })
+        GameContent({
+          vm: this.vm,
+          showExitDialog: $showExitDialog,
+          showInviteDialog: $showInviteDialog,
+          showResultDialog: $showResultDialog
+        })
       } else {
         Column() {
           Text('对局加载中…')
@@ -58,6 +66,10 @@ export struct GamePage {
       const vm: GameSessionVM | null = this.vm;
       if (vm === null) {
         return false;
+      }
+      if (this.showResultDialog) {
+        this.showResultDialog = false;
+        return true;
       }
       if (vm.isFullscreen) {
         vm.toggleFullscreen();
@@ -124,7 +136,7 @@ struct CheckPill {
 
 @Component
 struct GameContent {
-  @ObjectLink vm: GameSessionVM;
+  @ObjectLink @Watch('onVmChanged') vm: GameSessionVM;
   @Consume('pathStack') pathStack: NavPathStack;
   @State showMoveList: boolean = true;
   @State minimapX: number = 0;
@@ -153,12 +165,22 @@ struct GameContent {
   /** 邀请弹窗会话令牌：关闭/重开后异步生成结果不再回写，防止泄漏与串台 */
   private inviteToken: number = 0;
   private autoPlayTimer: number = -1;
+  /** 终局结算弹窗的跃迁守卫：首次挂载只初始化，不弹窗 */
+  private lastStatus: GameStatus | null = null;
+  /** 终局结算弹窗（由 GamePage 外层持有，返回键优先关闭） */
+  @Link showResultDialog: boolean;
 
   aboutToAppear(): void {
     // 注入自动保存钩子：落子/撤销/重做/认输后节流存档（受设置 autoSave 开关控制）
     this.vm.autoSaveHook = (v: GameSessionVM): void => {
       ArchiveService.getInstance().scheduleAuto(v);
     };
+    this.syncResultDialog();
+  }
+
+  /** VM 状态变更：检测 PLAYING → 非 PLAYING 的一次性终局跃迁 */
+  private onVmChanged(): void {
+    this.syncResultDialog();
   }
 
   aboutToDisappear(): void {
@@ -277,6 +299,118 @@ struct GameContent {
       ArchiveService.getInstance().saveCurrent(this.vm);
     }
     this.pathStack.pop();
+  }
+
+  /** 终局跃迁守卫：PLAYING → 非 PLAYING 时只弹一次结算卡并触发一次终局反馈 */
+  private syncResultDialog(): void {
+    const st: BaseGameState | null = this.vm.state;
+    const cur: GameStatus = st !== null ? st.status : GameStatus.PLAYING;
+    if (this.lastStatus === null) {
+      this.lastStatus = cur;
+      return;
+    }
+    if (this.lastStatus === cur) {
+      return;
+    }
+    const prev: GameStatus = this.lastStatus;
+    this.lastStatus = cur;
+    if (prev !== GameStatus.PLAYING || cur === GameStatus.PLAYING) {
+      return;
+    }
+    this.showResultDialog = true;
+    const ctx: common.Context | undefined = this.getUIContext().getHostContext();
+    if (ctx !== undefined) {
+      FeedbackService.getInstance().feedbackResult(ctx, this.resultOutcome(cur));
+    }
+  }
+
+  /** 终局状态 → 胜方座位（按棋种映射，无胜方为 -1） */
+  private winnerSideOf(status: GameStatus): number {
+    if (this.vm.gameType === GameType.XIANGQI) {
+      return status === GameStatus.RED_WIN ? 0 : (status === GameStatus.BLACK_WIN ? 1 : -1);
+    }
+    if (this.vm.gameType === GameType.CHESS) {
+      return status === GameStatus.WHITE_WIN ? 0 : (status === GameStatus.BLACK_WIN ? 1 : -1);
+    }
+    if (status === GameStatus.BLACK_WIN) {
+      return 0;
+    }
+    if (status === GameStatus.WHITE_WIN) {
+      return 1;
+    }
+    if (status === GameStatus.RED_WIN) {
+      return 2;
+    }
+    return -1;
+  }
+
+  /** 终局反馈口径：人机/联机按本机座位判胜负，本地双人按胜局庆祝 */
+  private resultOutcome(status: GameStatus): 'win' | 'lose' | 'draw' {
+    if (status === GameStatus.DRAW) {
+      return 'draw';
+    }
+    const winner: number = this.winnerSideOf(status);
+    if (this.vm.isAi()) {
+      return winner === this.vm.humanSide() ? 'win' : 'lose';
+    }
+    if (this.vm.isRemote()) {
+      return winner === (this.vm.remoteRole === 'host' ? 0 : 1) ? 'win' : 'lose';
+    }
+    return 'win';
+  }
+
+  private resultTitle(): string {
+    const st: BaseGameState | null = this.vm.state;
+    if (st === null) {
+      return '对局结束';
+    }
+    const status: GameStatus = st.status;
+    if (status === GameStatus.DRAW) {
+      return '和棋';
+    }
+    if (this.vm.gameType === GameType.XIANGQI) {
+      return status === GameStatus.RED_WIN ? '红方胜' : (status === GameStatus.BLACK_WIN ? '黑方胜' : '对局结束');
+    }
+    if (this.vm.gameType === GameType.CHESS) {
+      return status === GameStatus.WHITE_WIN ? '白方胜' : (status === GameStatus.BLACK_WIN ? '黑方胜' : '对局结束');
+    }
+    if (status === GameStatus.BLACK_WIN) {
+      return '黑方胜';
+    }
+    if (status === GameStatus.WHITE_WIN) {
+      return '白方胜';
+    }
+    return status === GameStatus.RED_WIN ? '红方胜' : '对局结束';
+  }
+
+  private resultReasonText(): string {
+    const txt: string = this.vm.resultText.length > 0 ? this.vm.resultText : this.vm.statusText;
+    return txt.replace(/^对局结束[：:]?/, '');
+  }
+
+  private resultBadgeFill(): string {
+    const st: BaseGameState | null = this.vm.state;
+    const status: GameStatus = st !== null ? st.status : GameStatus.DRAW;
+    const winner: number = this.winnerSideOf(status);
+    return winner >= 0 ? sideDotColor(this.vm.gameType, winner) : statusTone(status).fg;
+  }
+
+  private resultElapsedText(): string {
+    const ms: number = this.vm.startedAt > 0 ? Math.max(0, Date.now() - this.vm.startedAt) : 0;
+    const sec: number = Math.floor(ms / 1000);
+    const mm: number = Math.floor(sec / 60);
+    const ss: number = sec % 60;
+    return `${mm}:${ss < 10 ? '0' : ''}${ss}`;
+  }
+
+  private resultModeText(): string {
+    if (this.vm.isRemote()) {
+      return '局域网联机';
+    }
+    if (this.vm.isAi()) {
+      return `人机 · ${aiDifficultyLabel(this.vm.aiDifficulty)}`;
+    }
+    return '本地双人';
   }
 
   /** 手动保存当前进度 */
@@ -522,6 +656,27 @@ struct GameContent {
 
         Column() {
           this.InviteDialog()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+        .hitTestBehavior(HitTestMode.None)
+      }
+
+      // 终局结算弹窗（仅 PLAYING → 非 PLAYING 跃迁时弹出一次；关闭时零节点不拦截触摸）
+      if (this.showResultDialog) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor('rgba(0,0,0,0.52)')
+          .transition(TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut }))
+          .onClick(() => {
+            this.showResultDialog = false;
+          })
+
+        Column() {
+          this.ResultDialog()
         }
         .width('100%')
         .height('100%')
@@ -793,6 +948,154 @@ struct GameContent {
     .width('82%')
     .constraintSize({ maxWidth: 360 })
     .padding({ left: 22, right: 22, top: 24, bottom: 18 })
+    .borderRadius(RADIUS_DIALOG)
+    .backgroundColor($r('app.color.dialog_bg'))
+    .shadow({ radius: 30, color: 'rgba(0,0,0,0.30)', offsetY: 10 })
+    .transition(
+      TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })
+        .combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }))
+    )
+  }
+
+  /** 终局结算弹窗：棋种/结果徽标 + 标题与原因 + 手数/耗时/模式 + 战绩提示 + 再来一局/复盘/返回主页 */
+  @Builder
+  ResultDialog() {
+    Column() {
+      Row({ space: 8 }) {
+        Stack({ alignContent: Alignment.Center }) {
+          Circle({ width: 22, height: 22 })
+            .fill(this.resultBadgeFill())
+            .stroke($r('app.color.hairline'))
+            .strokeWidth(1)
+          if (this.winnerSideOf(this.vm.state !== null ? this.vm.state.status : GameStatus.DRAW) < 0) {
+            Text('＝')
+              .fontSize(12)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+          }
+        }
+        .width(22)
+        .height(22)
+        Text(gameVisual(this.vm.gameType).shortLabel)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_secondary'))
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+          .borderRadius(10)
+          .backgroundColor($r('app.color.surface_2'))
+      }
+      .margin({ bottom: 10 })
+
+      Text(this.resultTitle())
+        .fontSize(26)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_primary'))
+      Text(this.resultReasonText())
+        .fontSize(13)
+        .fontColor($r('app.color.text_secondary'))
+        .textAlign(TextAlign.Center)
+        .lineHeight(20)
+        .margin({ top: 6, bottom: 16 })
+
+      Row({ space: 8 }) {
+        Column({ space: 3 }) {
+          Text(`${this.vm.moves.length}`)
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+          Text('手数')
+            .fontSize(11)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .layoutWeight(1)
+        Column({ space: 3 }) {
+          Text(this.resultElapsedText())
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary'))
+          Text('总耗时')
+            .fontSize(11)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .layoutWeight(1)
+        Column({ space: 3 }) {
+          Text(this.resultModeText())
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('模式')
+            .fontSize(11)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .layoutWeight(1.4)
+      }
+      .width('100%')
+      .padding(12)
+      .borderRadius(14)
+      .backgroundColor($r('app.color.surface_2'))
+      .border({ width: 1, color: $r('app.color.hairline') })
+
+      Text('本局已自动计入本机战绩')
+        .fontSize(12)
+        .fontColor($r('app.color.accent'))
+        .margin({ top: 12, bottom: 14 })
+
+      if (!this.vm.isRemote()) {
+        Button('再来一局')
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_on_accent'))
+          .width('100%')
+          .height(46)
+          .borderRadius(23)
+          .backgroundColor($r('app.color.accent'))
+          .linearGradient({
+            angle: 135,
+            colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]
+          })
+          .shadow({ radius: 12, color: 'rgba(31,122,54,0.30)', offsetY: 5 })
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => {
+            this.showResultDialog = false;
+            ArchiveService.getInstance().clearCurrentGame();
+            this.vm.restartGame();
+          })
+      }
+      if (this.canReplay()) {
+        Button('复盘')
+          .fontSize(14)
+          .width('100%')
+          .height(42)
+          .borderRadius(21)
+          .margin({ top: 10 })
+          .backgroundColor($r('app.color.btn_plain_bg'))
+          .fontColor($r('app.color.brand_blue'))
+          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+          .onClick(() => {
+            this.stopAutoPlay();
+            this.showResultDialog = false;
+            this.vm.enterReplay();
+          })
+      }
+      Button('返回主页')
+        .fontSize(14)
+        .width('100%')
+        .height(42)
+        .borderRadius(21)
+        .margin({ top: 10 })
+        .backgroundColor(Color.Transparent)
+        .fontColor($r('app.color.text_primary'))
+        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+        .onClick(() => {
+          this.showResultDialog = false;
+          this.goHome();
+        })
+    }
+    .width('82%')
+    .constraintSize({ maxWidth: 360 })
+    .padding({ left: 22, right: 22, top: 22, bottom: 18 })
     .borderRadius(RADIUS_DIALOG)
     .backgroundColor($r('app.color.dialog_bg'))
     .shadow({ radius: 30, color: 'rgba(0,0,0,0.30)', offsetY: 10 })

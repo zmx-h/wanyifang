@@ -44,8 +44,8 @@ ROLES = {
     },
     'viewmodel/GameSessionVM.ets': {
         'layer': '视图模型', 'role': '对局会话中枢：@Observed 状态、点击交互、走法提交、撤销/重做、复盘、视口、联机与人机 AI 调度编排',
-        'tags': ['核心VM', 'onTapNode', 'commitMove', 'stateStack', 'undo', 'redo', 'replay', '视口', '联机', '人机', 'aiToken', 'scheduleAiMoveIfNeeded', 'startAiGame', 'restartGame', 'cancelAiPending'],
-        'note': '规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。批次 1：围棋数子确认（scoringActive/deadNodes/enterScoring/toggleDeadGroup/scoringPreview/confirmScoring；commitMove 对围棋二手 pass 提前拦截进数子阶段，联机主机确认经 LanMatchHost.applyDeadStoneRemoval，数子阶段不随存档持久化）。'
+        'tags': ['核心VM', 'onTapNode', 'commitMove', 'stateStack', 'undo', 'redo', 'replay', '视口', '联机', '人机', 'aiToken', 'scheduleAiMoveIfNeeded', 'startAiGame', 'restartGame', 'cancelAiPending', 'syncRemoteState', 'onGameOver'],
+        'note': '规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。批次 1：围棋数子确认（scoringActive/deadNodes/enterScoring/toggleDeadGroup/scoringPreview/confirmScoring；commitMove 对围棋二手 pass 提前拦截进数子阶段，联机主机确认经 LanMatchHost.applyDeadStoneRemoval，数子阶段不随存档持久化）。批次 2：动效时序修复——commitMove 先 stateStack.push/recorder.append 再赋 state，syncRemoteState 先维护 stateStack=[prev] 与 lastMoveNode 再赋 state，onGameOver 补齐 state.status 以触发终局结算跃迁。'
     },
     'core/model/GameTypes.ets': {
         'layer': '核心模型', 'role': '全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf',
@@ -228,9 +228,9 @@ ROLES = {
         'note': 'aiSearchTask 仅接收一个 JSON 字符串并返回 JSON 字符串，不引用闭包/this/外部可变状态，内部只用入参、局部变量与 import 函数（chooseAiMove/parseAiDifficulty），全程 try/catch 失败返回 {"move":null}；compute 先 JSON.stringify 纯状态/配置再 new taskpool.Task + execute，返回后逐字段校验 move 结构，任何异常或非法结构返回 null（由 VM 兜底/看门狗处理）。'
     },
     'data/FeedbackService.ets': {
-        'layer': '数据持久化', 'role': '触觉与短音效反馈单例：vibrator 短震（light/success/error）+ SoundPool 播放 rawfile/feedback 两个 WAV',
-        'tags': ['FeedbackService', 'vibrator', 'SoundPool', 'hapticLight', 'hapticSuccess', 'hapticError', 'playScanOk', 'playScanErr', 'release'],
-        'note': '振动 usage=touch time 型短震（14/36/45+55ms 双震），按设置 vibrationEnabled 开关；音效 STREAM_USAGE_MUSIC 混音模式不强行设音量（遵循媒体音量/静音），按 soundEnabled 开关；SoundPool 懒创建 + load 后复用，加载完 closeRawFdSync，页面销毁 release() 以代数防旧异步回写；全部 try/catch + warnOnce 只记一次 hilog，无振动/音频设备静默降级；需 module.json5 声明 ohos.permission.VIBRATE。'
+        'layer': '数据持久化',         'role': '触觉与短音效反馈单例：vibrator 短震（light/success/error）+ SoundPool 播放 rawfile/feedback 五个 WAV（扫码 2 + 终局 3）',
+        'tags': ['FeedbackService', 'vibrator', 'SoundPool', 'hapticLight', 'hapticSuccess', 'hapticError', 'playScanOk', 'playScanErr', 'feedbackResult', 'release'],
+        'note': '振动 usage=touch time 型短震（14/36/45+55ms 双震），按设置 vibrationEnabled 开关；音效 STREAM_USAGE_MUSIC 混音模式不强行设音量（遵循媒体音量/静音），按 soundEnabled 开关；SoundPool 懒创建 + load 后复用，加载完 closeRawFdSync，页面销毁 release() 以代数防旧异步回写；全部 try/catch + warnOnce 只记一次 hilog，无振动/音频设备静默降级；需 module.json5 声明 ohos.permission.VIBRATE。批次 2：新增 feedbackResult(context, win|lose|draw) 组合反馈（成功脉冲+上行三音 / 错误双震+下行两音 / 轻触+中性双音），加载 result_win/result_lose/result_draw.wav，release 统一覆盖。'
     },
     'data/LanTransport.ets': {
         'layer': '联机传输', 'role': '真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道）',
@@ -253,9 +253,9 @@ ROLES = {
         'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载；ModeDialog 改 Scroll + maxHeight 86% 可滚动，人机卡片点击展开难度（aiDifficultyLabel 四档）与执子（执先手/执后手）配置，doStartAi 调 vm.startAiGame（人类执先 → AI side=1，执后 → AI side=0）。批次 1：五子棋卡片徽标改「黑棋禁手·近似」。'
     },
     'view/pages/GamePage.ets': {
-        'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认（含人机思考态与 AI 难度胶囊）',
-        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'MoveListPanel', 'ExitDialog', 'moreMenuItems', '响应式', 'InviteDialog', '邀请二维码', 'onAreaChange', 'minimapUserMoved', 'AI 思考中', 'restartGame', 'cancelAiPending'],
-        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。批次 1：新增 ScoringBar（围棋数子确认条：预览得分 + 「点选死子，整组标记/取消」+ 确认数子按钮，宽/窄屏均接入）。'
+        'layer': '界面',         'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认、终局结算弹窗（含人机思考态与 AI 难度胶囊）',
+        'tags': ['GamePage', 'GameContent', 'ActionBar', 'ReplayBar', 'MoveListPanel', 'ExitDialog', 'ResultDialog', 'showResultDialog', 'lastStatus', 'moreMenuItems', '响应式', 'InviteDialog', '邀请二维码', 'onAreaChange', 'minimapUserMoved', 'AI 思考中', 'restartGame', 'cancelAiPending', 'feedbackResult'],
+        'note': '600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。批次 1：新增 ScoringBar（围棋数子确认条：预览得分 + 「点选死子，整组标记/取消」+ 确认数子按钮，宽/窄屏均接入）。批次 2：@ObjectLink @Watch + lastStatus 守卫检测 PLAYING → 非 PLAYING 一次性跃迁，弹出 ResultDialog（棋种/结果徽标、标题与原因、手数/总耗时/模式、战绩提示、再来一局/复盘/返回主页）并调用 FeedbackService.feedbackResult；showResultDialog 由 GamePage 持有，返回键优先关闭。'
     },
     'view/pages/HistoryPage.ets': {
         'layer': '界面', 'role': '历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除',
@@ -274,8 +274,8 @@ ROLES = {
     },
     'view/board/BoardView.ets': {
         'layer': '界面', 'role': 'Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹 + 棋局动效',
-        'tags': ['BoardView', 'Canvas', 'nodeToWorld', 'worldToScreen', 'handleTap', 'drawStones', 'drawXiangqiPieces', 'drawChessPieces', 'drawCheckersBoard', 'easeOutBack', 'buildBoardEffect', 'drawEffectWin', 'activeEffect'],
-        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。批次 1：围棋数子确认阶段（vm.scoringActive）死子组半透明绘制（alpha 0.35）。'
+        'tags': ['BoardView', 'Canvas', 'nodeToWorld', 'worldToScreen', 'handleTap', 'drawStones', 'drawXiangqiPieces', 'drawChessPieces', 'drawCheckersBoard', 'easeOutBack', 'buildBoardEffect', 'syncEffect', 'stateStack', 'drawEffectWin', 'activeEffect', 'drawPlaceRipple'],
+        'note': '双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。批次 1：围棋数子确认阶段（vm.scoringActive）死子组半透明绘制（alpha 0.35）。批次 2：syncEffect 优先从 vm.stateStack 栈顶读取走法前局面（本地/联机双路径，栈不可用时回退内部快照）；effectRelevant 纳入 place，落子动画 360ms 双层扩散涟漪 + 落点光晕（颜色随主题/执子方区分），不新增定时器。'
     },
     'view/board/MinimapView.ets': {
         'layer': '界面', 'role': '小地图悬浮窗：全盘缩略、强调色视口框与 L 形角标、指哪看哪、标题栏可拖动',
@@ -291,8 +291,10 @@ CONCEPTS = [
      'files': ['entryability/EntryAbility.ets', 'pages/Index.ets', 'view/pages/HomePage.ets']},
     {'name': '本机战绩与扫码反馈', 'desc': 'ArchiveService.capture 后 syncStats → StatsRepo.upsertMatch（relationalStore）→ HomePage StatsSheet 展示；LanPage 扫码反馈走 FeedbackService（vibrator + SoundPool），权限拒绝引导去设置',
      'files': ['core/stats/StatsCalculator.ets', 'data/StatsRepo.ets', 'data/ArchiveService.ets', 'data/FeedbackService.ets', 'view/pages/HomePage.ets', 'data/QrCodeService.ets']},
-    {'name': '棋局动效', 'desc': 'VM 落子/移动使 moves +1 → BoardView.syncEffect 快照对比 → core/anim/MoveEffects.buildBoardEffect 推导落点/移动/被吃/五子棋胜线 → 单帧循环绘制光带、滑行、ghost 消散与粒子（撤销/新局/复盘/销毁立即清理，不改游戏状态）',
+    {'name': '棋局动效', 'desc': 'VM commitMove/syncRemoteState 先备齐 stateStack 走法前局面与 moves/lastMoveNode 再赋 state → @Watch 同步 BoardView.syncEffect 优先取 stateStack 栈顶 → core/anim/MoveEffects.buildBoardEffect 推导 place/move/capture/win → 单帧循环绘制落子光晕涟漪、光带、滑行、ghost 消散（撤销/新局/复盘/销毁立即清理，不改游戏状态）',
      'files': ['core/anim/MoveEffects.ets', 'view/board/BoardView.ets', 'viewmodel/GameSessionVM.ets']},
+    {'name': '终局结算与反馈', 'desc': 'VM 终局状态跃迁（commitMove/resign/confirmScoring/onGameOver）→ GameContent @Watch + lastStatus 守卫一次性弹出 ResultDialog 并调 FeedbackService.feedbackResult（win/lose/draw 震动 + SoundPool 短音效）→ 再来一局（clearCurrentGame + restartGame）/ 复盘（enterReplay）/ 返回主页（战绩已自动入库）',
+     'files': ['view/pages/GamePage.ets', 'viewmodel/GameSessionVM.ets', 'data/FeedbackService.ets', 'data/ArchiveService.ets']},
     {'name': '本地 AI 对弈', 'desc': 'chooseAiMove → RuleRegistry 规则 → 按棋种分派（五子棋模式分搜索 / 象棋国象 negamax+alpha-beta+quiescence / 跳棋推进度搜索 / 围棋启发+2层浅搜索）→ isLegal 最终校验与兜底；纯离线、不依赖系统 Kit',
      'files': ['core/ai/AiEngine.ets', 'core/ai/AiTypes.ets', 'core/ai/NegamaxSearch.ets', 'core/ai/GomokuAi.ets', 'core/ai/XiangqiAi.ets', 'core/ai/ChessAi.ets', 'core/ai/CheckersAi.ets', 'core/ai/GoAi.ets']},
     {'name': '落子主链路', 'desc': 'BoardView.handleTap 命中节点 → VM.onTapNode → tryMove/tryPlace → rules.isLegal → commitMove → applyMove → @Observed 刷新 Canvas',

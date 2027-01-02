@@ -2,7 +2,8 @@
 // 运行：node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/rules-audit.mjs
 // 约定：PASS = 与现实规则/自身声明一致；FINDING = 偏差(⚠️)/简化(ℹ️)证据行（不算测试失败）；exit 恒为 0。
 // 批次 1（2027-01-02）已修复：围棋死子数子/全局同形、跳棋无子可动判负、国象 ep 重复口径、五子棋三三/四四禁手、
-// 禁手胜线语义；象棋长将口径按审计建议补文档固化；剩余 FINDING 为未纳入本批次的简化项与动效 UI 链（批次 2）。
+// 禁手胜线语义；象棋长将口径按审计建议补文档固化。
+// 批次 2（2027-01-02）已修复：动效 UI 链 R1/R2/R3（B5 三条探针转为 PASS），剩余 FINDING=5 均为已声明简化项。
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -619,16 +620,50 @@ try { // B4 跳棋连跳路径（被跨子不移除）
 // BoardView 不再以"黑线消散"表达白胜），原 MINOR 项关闭
 PASS('MoveEffects/BoardView 禁手判负不再绘制负方胜线（winSide 语义修正）');
 
-// ============================ B5. UI 触发链静态证据（BoardView/GameSessionVM 只读，Node 不可执行 UI 层） ============================
-FINDING('动效UI链 R1: commitMove 赋值顺序污染动效快照', 'ROOT',
-  '静态证据: GameSessionVM.ets:1178 先 `this.state = after` 再在 :1183-1185 才 recorder.append(moves)——@Watch 同步回调(PITFALLS.md P19 亦确认「@Watch 同步执行」)会在 moves 未+1 时先跑 BoardView.drawAll(BoardView.ets:154-156→:514 syncEffect)，此时 syncEffect 无分支命中并在 :496 snapshotLive 把「落子后局面」存为 prevBoard/prevStatus；随后 handleTap 补发 drawAll(BoardView.ets:337) 时 moves 已+1，buildBoardEffect 拿到的 prevBoard 已是落子后局面 → diff 无提子、prevStatus 已非 PLAYING → 五子棋胜线/围棋提子/吃子 ghost 全部失效，仅靠 move 自身字段(moveFrom/moveTo/path)的滑行与跳棋跳跃幸存；'
-  + '验证方法: 真机在 syncEffect 处 hilog 打印 prevStatus 与 vm.moves.length 对比，或临时把 append 提前到 state 赋值前复测；'
-  + '修复点(下轮实施): ①commitMove 先 append 再赋值 state；②或 syncEffect 改用 vm.stateStack 栈顶作为 prevBoard（不依赖调用时序）');
-FINDING('动效UI链 R2: 联机 syncRemoteState 赋值顺序同样先 state 后 lastMoveNode', 'ROOT',
-  '静态证据: GameSessionVM.ets:267-277 `this.state = state`(:268) 先于 `this.lastMoveNode = lastTo`(:269)——同步 @Watch 的 drawAll 在 lastMoveNode 尚为上一手时进入联机分支(BoardView.ets:467-493)，prevBoard[lastNode]>=0 → 不合成动效即快照 → 联机放置类(五子棋/围棋)动效同样失效；'
-  + '修复点: syncRemoteState 先赋 lastMoveNode 再赋 state，或在状态赋值后主动补一次 drawAll');
-FINDING('动效UI链 R3: 普通落子不在 effectRelevant 范围（观感"没动效"部分符合实现范围）', 'SCOPE',
-  '静态证据: BoardView.ets:391-393 effectRelevant 仅 win/move/captured，五子棋与围棋普通落子 kind=place 只走 260ms 回弹+涟漪(BoardView.ets:1467-1556)——README L45 声明的四种动效确实存在，但"平时落子"本就只有轻量涟漪，观感符合实现范围；建议: place 类也可加入轻量光效或延长涟漪');
+// ============================ B5. UI 触发链静态证据（批次 2 已修复；Node 不可执行 UI 层，静态断言） ============================
+{
+  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const vmSrc = readFileSync(path.join(ROOT, 'entry/src/main/ets/viewmodel/GameSessionVM.ets'), 'utf8');
+  const boardSrc = readFileSync(path.join(ROOT, 'entry/src/main/ets/view/board/BoardView.ets'), 'utf8');
+  const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
+  const commitBody = vmSrc.slice(vmSrc.indexOf('private commitMove('), vmSrc.indexOf('private refreshStatusText('));
+  const syncBody = boardSrc.slice(boardSrc.indexOf('private syncEffect('), boardSrc.indexOf('// ---- 绘制 ----'));
+  try { // R1 双重保险：commitMove 先记录 moves/stateStack，最后赋 state；syncEffect 优先 stateStack 栈顶
+    ok(commitBody.indexOf('this.stateStack.push(before)') > 0
+      && commitBody.indexOf('this.stateStack.push(before)') < commitBody.indexOf('this.state = after'),
+      'stateStack 先于 state 赋值');
+    ok(commitBody.indexOf('this.recorder.append(') > 0
+      && commitBody.indexOf('this.recorder.append(') < commitBody.indexOf('this.state = after'),
+      'moves 追加先于 state 赋值');
+    ok(commitBody.indexOf('this.resultText = result.detail') > commitBody.indexOf('this.state = after'),
+      'resultText 不在 state 前抢跑');
+    ok(commitBody.indexOf('this.notifyAutosave()') > 0
+      && commitBody.indexOf('this.scheduleAiMoveIfNeeded()') > commitBody.indexOf('this.state = after'),
+      '自动保存与 AI 调度链路保留');
+    ok(syncBody.includes('this.vm.stateStack.length') && syncBody.includes('prevBoard = stackTop.board'),
+      'syncEffect 优先 stateStack 栈顶作为走法前局面');
+    PASS('动效UI链 R1 已修复: commitMove 先 append/stateStack 再赋 state + syncEffect 优先 stateStack 栈顶（双重保险）');
+  } catch (e) { FINDING('动效UI链 R1 修复校验', 'BUG', e.message); }
+  try { // R2 联机 syncRemoteState 先 lastMoveNode/stateStack，最后赋 state
+    const remoteBody = vmSrc.slice(vmSrc.indexOf('private syncRemoteState('), vmSrc.indexOf('private submitRemoteMove('));
+    ok(remoteBody.indexOf('this.lastMoveNode = lastTo') > 0
+      && remoteBody.indexOf('this.lastMoveNode = lastTo') < remoteBody.indexOf('this.state = state'),
+      'syncRemoteState lastMoveNode 先于 state');
+    ok(remoteBody.includes('this.stateStack = [prev]'), '联机保留走法前局面供 stateStack 分支读取');
+    ok(syncBody.includes("this.vm.isRemote()") && syncBody.includes('this.boardsDiffer(prevBoard, liveState.board)'),
+      '联机分支使用 stateStack 栈顶 prevBoard 合成放置走法');
+    PASS('动效UI链 R2 已修复: syncRemoteState 先备齐 lastMoveNode 与走法前局面，最后赋 state（联机放置类动效生效）');
+  } catch (e) { FINDING('动效UI链 R2 修复校验', 'BUG', e.message); }
+  try { // R3 普通落子纳入轻量特效，延长双层涟漪 + 落点光晕，复用单帧循环
+    const effBody = boardSrc.slice(boardSrc.indexOf('private effectRelevant('), boardSrc.indexOf('private checkersFlightMs('));
+    ok(effBody.includes("eff.kind === 'place'"), 'effectRelevant 纳入 place');
+    ok(boardSrc.includes('ANIM_PLACE_MS: number = 360') && boardSrc.includes('drawPlaceRipple')
+      && boardSrc.includes('createRadialGradient'), '落子涟漪延长至 360ms 并加入落点光晕');
+    ok(boardSrc.includes('const fxRunning: boolean = this.activeEffect !== null;')
+      && boardSrc.includes('if (animating || fxRunning || pulsing)'), '帧循环续跑条件含 activeEffect 与落子动画');
+    PASS('动效UI链 R3 已修复: place 纳入轻量特效 + 360ms 主题/执子方双层涟漪与落点光晕（复用单帧循环）');
+  } catch (e) { FINDING('动效UI链 R3 修复校验', 'BUG', e.message); }
+}
 
 // ============================ C. 围棋数子确认 UI 链（批次 1；UI 层静态证据，Node 不可执行 ArkUI） ============================
 {

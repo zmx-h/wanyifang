@@ -162,6 +162,10 @@ export class GameSessionVM {
         onStatus: (t: string): void => this.pushNotice(t),
         onNotice: (t: string): void => this.pushNotice(t),
         onGameOver: (r: GameResult): void => {
+          // 主机/客机终局统一补齐 state.status，使对局页终局跃迁守卫与结算弹窗一致触发
+          if (this.state !== null && this.state.status === GameStatus.PLAYING) {
+            this.state.status = r.status;
+          }
           this.resultText = r.detail;
           this.refreshStatusText();
         }
@@ -201,6 +205,10 @@ export class GameSessionVM {
         onStatus: (t: string): void => this.pushNotice(t),
         onNotice: (t: string): void => this.pushNotice(t),
         onGameOver: (r: GameResult): void => {
+          // 客机收到 GAME_OVER 广播时权威状态可能只经 applyStateJson 更新，补齐 state.status 以触发结算弹窗
+          if (this.state !== null && this.state.status === GameStatus.PLAYING) {
+            this.state.status = r.status;
+          }
           this.resultText = r.detail;
           this.refreshStatusText();
         }
@@ -274,9 +282,14 @@ export class GameSessionVM {
     this.remoteNotices.push(text);
   }
 
-  /** 远端权威状态回写到本机画板 */
+  /** 远端权威状态回写到本机画板（@Watch 同步触发，先备齐走法前局面与 lastMoveNode，最后赋 state） */
   private syncRemoteState(state: BaseGameState, lastTo: number): void {
-    this.state = state;
+    const prev: BaseGameState | null = this.state;
+    // 联机不维护 moves；stateStack 仅保留「走法前局面」供 BoardView.syncEffect 优先读取，
+    // 使联机放置类动效不再依赖 @Watch 的字段赋值先后（UNDO_ACK/SYNC 同样安全）
+    if (prev !== null && prev !== state) {
+      this.stateStack = [prev];
+    }
     this.lastMoveNode = lastTo;
     this.selectedNode = -1;
     this.legalTargets = [];
@@ -284,6 +297,7 @@ export class GameSessionVM {
     if (result !== null) {
       this.resultText = result.detail;
     }
+    this.state = state;
     this.refreshStatusText();
   }
 
@@ -1305,18 +1319,19 @@ export class GameSessionVM {
     this.clearPending();
     const before: BaseGameState = this.state;
     const after: BaseGameState = this.rules.applyMove(before, move);
+    // 动效时序（R1）：@Watch 同步执行，先完成 stateStack 与 moves 的记录，
+    // 再最后赋 state 触发 BoardView.drawAll → syncEffect 取走法前局面
     this.stateStack.push(before);
-    this.state = after;
-    this.lastMoveNode = move.to;
-    this.selectedNode = -1;
-    this.legalTargets = [];
-
     const record: MoveRecord = restoredRecord !== undefined
       ? restoredRecord
       : this.recorder.append(before.sideToMove, move, this.rules.toNotation(before, move));
+    this.state = after;
+    this.lastMoveNode = move.to;
     this.lastMoveTime = this.recorder.getLastMoveWall();
+    this.selectedNode = -1;
+    this.legalTargets = [];
 
-    const result = this.rules.getResult(after);
+    const result: GameResult | null = this.rules.getResult(after);
     if (result !== null) {
       this.resultText = result.detail;
     }

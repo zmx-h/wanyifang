@@ -4,8 +4,8 @@
   "root": "entry/src/main/ets",
   "stats": {
     "files": 52,
-    "lines": 19154,
-    "symbols": 1040,
+    "lines": 19540,
+    "symbols": 1055,
     "layers": 13
   },
   "layers": [
@@ -12994,7 +12994,7 @@
     {
       "path": "data/FeedbackService.ets",
       "layer": "数据持久化",
-      "role": "触觉与短音效反馈单例：vibrator 短震（light/success/error）+ SoundPool 播放 rawfile/feedback 两个 WAV",
+      "role": "触觉与短音效反馈单例：vibrator 短震（light/success/error）+ SoundPool 播放 rawfile/feedback 五个 WAV（扫码 2 + 终局 3）",
       "tags": [
         "FeedbackService",
         "vibrator",
@@ -13004,10 +13004,11 @@
         "hapticError",
         "playScanOk",
         "playScanErr",
+        "feedbackResult",
         "release"
       ],
-      "note": "振动 usage=touch time 型短震（14/36/45+55ms 双震），按设置 vibrationEnabled 开关；音效 STREAM_USAGE_MUSIC 混音模式不强行设音量（遵循媒体音量/静音），按 soundEnabled 开关；SoundPool 懒创建 + load 后复用，加载完 closeRawFdSync，页面销毁 release() 以代数防旧异步回写；全部 try/catch + warnOnce 只记一次 hilog，无振动/音频设备静默降级；需 module.json5 声明 ohos.permission.VIBRATE。",
-      "linesCount": 292,
+      "note": "振动 usage=touch time 型短震（14/36/45+55ms 双震），按设置 vibrationEnabled 开关；音效 STREAM_USAGE_MUSIC 混音模式不强行设音量（遵循媒体音量/静音），按 soundEnabled 开关；SoundPool 懒创建 + load 后复用，加载完 closeRawFdSync，页面销毁 release() 以代数防旧异步回写；全部 try/catch + warnOnce 只记一次 hilog，无振动/音频设备静默降级；需 module.json5 声明 ohos.permission.VIBRATE。批次 2：新增 feedbackResult(context, win|lose|draw) 组合反馈（成功脉冲+上行三音 / 错误双震+下行两音 / 轻触+中性双音），加载 result_win/result_lose/result_draw.wav，release 统一覆盖。",
+      "linesCount": 309,
       "symbols": [
         {
           "name": "DOMAIN",
@@ -13030,120 +13031,141 @@
           "line": 20
         },
         {
-          "name": "SOUND_POOL_STREAMS",
+          "name": "SOUND_RESULT_WIN",
           "kind": "const",
           "line": 21
         },
         {
-          "name": "ERROR_VIBRATE_GAP_MS",
+          "name": "SOUND_RESULT_LOSE",
+          "kind": "const",
+          "line": 22
+        },
+        {
+          "name": "SOUND_RESULT_DRAW",
           "kind": "const",
           "line": 23
         },
         {
+          "name": "SOUND_POOL_STREAMS",
+          "kind": "const",
+          "line": 24
+        },
+        {
+          "name": "ERROR_VIBRATE_GAP_MS",
+          "kind": "const",
+          "line": 26
+        },
+        {
           "name": "FeedbackService",
           "kind": "class",
-          "line": 25
+          "line": 28
         },
         {
           "name": "getInstance",
           "kind": "method",
-          "line": 40
+          "line": 43
         },
         {
           "name": "hapticLight",
           "kind": "method",
-          "line": 50
+          "line": 53
         },
         {
           "name": "hapticSuccess",
           "kind": "method",
-          "line": 55
+          "line": 58
         },
         {
           "name": "hapticError",
           "kind": "method",
-          "line": 60
+          "line": 63
         },
         {
           "name": "vibrateOnce",
           "kind": "method",
-          "line": 74
+          "line": 77
         },
         {
           "name": "playScanOk",
           "kind": "method",
-          "line": 94
+          "line": 97
         },
         {
           "name": "playScanErr",
           "kind": "method",
-          "line": 99
+          "line": 102
         },
         {
           "name": "feedbackSuccess",
           "kind": "method",
-          "line": 104
+          "line": 107
         },
         {
           "name": "feedbackError",
           "kind": "method",
-          "line": 110
+          "line": 113
+        },
+        {
+          "name": "feedbackResult",
+          "kind": "method",
+          "line": 119
         },
         {
           "name": "release",
           "kind": "method",
-          "line": 116
+          "line": 133
         },
         {
           "name": "play",
           "kind": "method",
-          "line": 138
+          "line": 155
         },
         {
           "name": "playAsync",
           "kind": "method",
-          "line": 148
+          "line": 165
         },
         {
           "name": "loadSound",
           "kind": "method",
-          "line": 165
+          "line": 182
         },
         {
           "name": "doLoad",
           "kind": "method",
-          "line": 194
+          "line": 211
         },
         {
           "name": "ensurePool",
           "kind": "method",
-          "line": 218
+          "line": 235
         },
         {
           "name": "createPool",
           "kind": "method",
-          "line": 239
+          "line": 256
         },
         {
           "name": "isSoundEnabled",
           "kind": "method",
-          "line": 269
+          "line": 286
         },
         {
           "name": "isVibrationEnabled",
           "kind": "method",
-          "line": 277
+          "line": 294
         },
         {
           "name": "warnOnce",
           "kind": "method",
-          "line": 285
+          "line": 302
         }
       ],
       "imports": [
         "data/SettingsStore.ets"
       ],
       "usedBy": [
+        "view/pages/GamePage.ets",
         "view/pages/LanPage.ets"
       ],
       "lines": [
@@ -13167,6 +13189,9 @@
         "/** rawfile 路径（相对 resources/rawfile） */",
         "const SOUND_SCAN_OK: string = 'feedback/scan_ok.wav';",
         "const SOUND_SCAN_ERR: string = 'feedback/scan_err.wav';",
+        "const SOUND_RESULT_WIN: string = 'feedback/result_win.wav';",
+        "const SOUND_RESULT_LOSE: string = 'feedback/result_lose.wav';",
+        "const SOUND_RESULT_DRAW: string = 'feedback/result_draw.wav';",
         "const SOUND_POOL_STREAMS: number = 4;",
         "/** 失败提示第二段震动的延迟 */",
         "const ERROR_VIBRATE_GAP_MS: number = 110;",
@@ -13259,6 +13284,20 @@
         "  public feedbackError(context: common.Context): void {",
         "    this.hapticError();",
         "    this.playScanErr(context);",
+        "  }",
+        "",
+        "  /** 终局反馈：胜=成功脉冲 + 上行三音；负=错误双震 + 下行两音；和=轻触 + 中性双音 */",
+        "  public feedbackResult(context: common.Context, outcome: 'win' | 'lose' | 'draw'): void {",
+        "    if (outcome === 'win') {",
+        "      this.hapticSuccess();",
+        "      this.play(context, SOUND_RESULT_WIN);",
+        "    } else if (outcome === 'lose') {",
+        "      this.hapticError();",
+        "      this.play(context, SOUND_RESULT_LOSE);",
+        "    } else {",
+        "      this.hapticLight();",
+        "      this.play(context, SOUND_RESULT_DRAW);",
+        "    }",
         "  }",
         "",
         "  /** 释放 SoundPool 与定时器（页面销毁或应用退出时调用；之后再播放会重新懒加载） */",
@@ -15683,11 +15722,14 @@
         "drawCheckersBoard",
         "easeOutBack",
         "buildBoardEffect",
+        "syncEffect",
+        "stateStack",
         "drawEffectWin",
-        "activeEffect"
+        "activeEffect",
+        "drawPlaceRipple"
       ],
-      "note": "双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；落子动画 260ms 双层涟漪；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。批次 1：围棋数子确认阶段（vm.scoringActive）死子组半透明绘制（alpha 0.35）。",
-      "linesCount": 1604,
+      "note": "双指捏合/单指平移/双击 1x<->2x；ctx.translate->scale->translate 视口变换；棋局动效由 MoveEffects.buildBoardEffect 驱动（moves 恰好 +1 且非复盘触发；撤销/新局/复盘/销毁清理）；五子棋胜利 1560ms 光带扫过→胜线棋子依次消散→余晕淡出；围棋提子 440ms ghost+双环；象棋/国象滑行 260ms + 吃子 ghost 360ms；跳棋沿 path 分段跳跃（140ms/段封顶 420ms）；飞行/胜线期间隐藏真实棋子由特效层接管；与合法落点呼吸/将军光环共用单帧循环，aboutToDisappear 清理。批次 1：围棋数子确认阶段（vm.scoringActive）死子组半透明绘制（alpha 0.35）。批次 2：syncEffect 优先从 vm.stateStack 栈顶读取走法前局面（本地/联机双路径，栈不可用时回退内部快照）；effectRelevant 纳入 place，落子动画 360ms 双层扩散涟漪 + 落点光晕（颜色随主题/执子方区分），不新增定时器。",
+      "linesCount": 1654,
       "symbols": [
         {
           "name": "COLOR_LAST_MOVE",
@@ -15847,187 +15889,192 @@
         {
           "name": "checkersFlightMs",
           "kind": "method",
-          "line": 415
+          "line": 418
         },
         {
           "name": "syncEffect",
           "kind": "method",
-          "line": 427
+          "line": 430
         },
         {
           "name": "drawAll",
           "kind": "method",
-          "line": 501
+          "line": 519
         },
         {
           "name": "isCheckState",
           "kind": "method",
-          "line": 595
+          "line": 613
         },
         {
           "name": "isXiangqi",
           "kind": "method",
-          "line": 605
+          "line": 623
         },
         {
           "name": "strokeLine",
           "kind": "method",
-          "line": 609
+          "line": 627
         },
         {
           "name": "drawGrid",
           "kind": "method",
-          "line": 618
+          "line": 636
         },
         {
           "name": "drawStars",
           "kind": "method",
-          "line": 646
+          "line": 664
         },
         {
           "name": "drawLegalHints",
           "kind": "method",
-          "line": 675
+          "line": 693
         },
         {
           "name": "drawStones",
           "kind": "method",
-          "line": 756
+          "line": 774
         },
         {
           "name": "drawXiangqiPieces",
           "kind": "method",
-          "line": 817
+          "line": 835
         },
         {
           "name": "xiangqiPieceName",
           "kind": "method",
-          "line": 833
+          "line": 851
         },
         {
           "name": "drawXiangqiDecor",
           "kind": "method",
-          "line": 856
+          "line": 874
         },
         {
           "name": "drawChessBoard",
           "kind": "method",
-          "line": 881
+          "line": 899
         },
         {
           "name": "drawChessPieces",
           "kind": "method",
-          "line": 927
+          "line": 945
         },
         {
           "name": "chessGlyph",
           "kind": "method",
-          "line": 943
+          "line": 961
         },
         {
           "name": "drawCheckersBoard",
           "kind": "method",
-          "line": 1000
+          "line": 1018
         },
         {
           "name": "drawLastMoveMarker",
           "kind": "method",
-          "line": 1031
+          "line": 1049
         },
         {
           "name": "drawCheckHalo",
           "kind": "method",
-          "line": 1050
+          "line": 1068
         },
         {
           "name": "effectHasWin",
           "kind": "method",
-          "line": 1091
+          "line": 1109
         },
         {
           "name": "isWinStoneHidden",
           "kind": "method",
-          "line": 1097
+          "line": 1115
         },
         {
           "name": "flightDuration",
           "kind": "method",
-          "line": 1105
+          "line": 1123
         },
         {
           "name": "isFlightTargetHidden",
           "kind": "method",
-          "line": 1120
+          "line": 1138
         },
         {
           "name": "hash01",
           "kind": "method",
-          "line": 1131
+          "line": 1149
         },
         {
           "name": "easeInOutCubic",
           "kind": "method",
-          "line": 1136
+          "line": 1154
         },
         {
           "name": "drawEffectGhosts",
           "kind": "method",
-          "line": 1168
+          "line": 1186
         },
         {
           "name": "drawEffectFlights",
           "kind": "method",
-          "line": 1245
+          "line": 1263
         },
         {
           "name": "drawEffectWin",
           "kind": "method",
-          "line": 1307
+          "line": 1325
         },
         {
           "name": "startPlaceAnim",
           "kind": "method",
-          "line": 1469
+          "line": 1487
         },
         {
           "name": "ensureLoop",
           "kind": "method",
-          "line": 1478
+          "line": 1496
         },
         {
           "name": "tickAnim",
           "kind": "method",
-          "line": 1486
+          "line": 1504
         },
         {
           "name": "animScaleFor",
           "kind": "method",
-          "line": 1516
+          "line": 1534
+        },
+        {
+          "name": "rippleRgb",
+          "kind": "method",
+          "line": 1547
         },
         {
           "name": "drawPlaceRipple",
           "kind": "method",
-          "line": 1529
+          "line": 1566
         },
         {
           "name": "drawPendingMarker",
           "kind": "method",
-          "line": 1561
+          "line": 1611
         },
         {
           "name": "drawSelection",
           "kind": "method",
-          "line": 1573
+          "line": 1623
         },
         {
           "name": "PixelPos",
           "kind": "interface",
-          "line": 1594
+          "line": 1644
         },
         {
           "name": "BoardTopologyRef",
           "kind": "interface",
-          "line": 1600
+          "line": 1650
         }
       ],
       "imports": [
@@ -16089,7 +16136,7 @@
         "const COLOR_LEGAL_HINT: string = '#4080E0';",
         "const COLOR_SELECT: string = '#20A020';",
         "const COLOR_PENDING: string = '#FF9800';",
-        "const ANIM_PLACE_MS: number = 260; // 落子动画时长",
+        "const ANIM_PLACE_MS: number = 360; // 落子动画时长（双层扩散涟漪 + 落点光晕，复用单帧循环）",
         "",
         "/** 棋盘主题（wood 经典木纹 / dark 深色 / light 浅色） */",
         "class BoardTheme {",
@@ -16432,15 +16479,18 @@
         "    return false;",
         "  }",
         "",
-        "  /** 该动效是否需要独立帧循环与特效层（纯落子回弹由 animNode 机制处理） */",
+        "  /** 该动效是否需要独立帧循环与特效层（place 纳入轻量落点光效，复用 animNode 帧循环） */",
         "  private effectRelevant(eff: BoardEffect): boolean {",
-        "    return eff.kind === 'win' || eff.moveFrom >= 0 || eff.captured.length > 0;",
+        "    return eff.kind === 'win' || eff.kind === 'place' || eff.moveFrom >= 0 || eff.captured.length > 0;",
         "  }",
         "",
         "  /** 动效总时长（ms），与 BoardView 各绘制函数的分段阈值一致 */",
         "  private computeEffectDuration(eff: BoardEffect): number {",
         "    if (eff.kind === 'win') {",
         "      return GOMOKU_WIN_MS;",
+        "    }",
+        "    if (eff.kind === 'place') {",
+        "      return ANIM_PLACE_MS;",
         "    }",
         "    let moveDur: number = 0;",
         "    if (eff.moveFrom >= 0) {",
@@ -16478,6 +16528,21 @@
         "    const curLen: number = this.vm.moves.length;",
         "    const key: string = this.liveGameKey(liveState);",
         "    const winner: number = winnerOfStatus(liveState.status);",
+        "    // 动效快照（R1/R2 双重保险）：优先取 stateStack 栈顶「走法前局面」，",
+        "    // 不再依赖 @Watch 同步回调与字段赋值先后；仅栈不可用时回退内部缓存快照",
+        "    const stackLen: number = this.vm.stateStack.length;",
+        "    const stackTop: BaseGameState | undefined = stackLen > 0 ? this.vm.stateStack[stackLen - 1] : undefined;",
+        "    const stackExpected: number = this.vm.isRemote() ? 1 : curLen;",
+        "    const useStack: boolean = !this.vm.replayActive && stackTop !== undefined",
+        "      && stackTop.board.length === liveState.board.length && stackLen === stackExpected;",
+        "    let prevBoard: number[] = this.prevBoard;",
+        "    let prevStatus: GameStatus = this.prevStatus;",
+        "    let prevWinner: number = this.prevWinner;",
+        "    if (stackTop !== undefined && useStack) {",
+        "      prevBoard = stackTop.board;",
+        "      prevStatus = stackTop.status;",
+        "      prevWinner = winnerOfStatus(stackTop.status);",
+        "    }",
         "    if (this.prevMovesLen < 0 || key !== this.prevGameKey) {",
         "      this.activeEffect = null;",
         "      this.snapshotLive(liveState, curLen, key, winner);",
@@ -16487,7 +16552,7 @@
         "      // 复盘期间不产生、不保留动效（进入复盘/跳转立即取消）",
         "      this.activeEffect = null;",
         "    } else if (curLen === this.prevMovesLen + 1 && curLen > 0 && displayState === liveState",
-        "      && this.prevBoard.length === liveState.board.length) {",
+        "      && prevBoard.length === liveState.board.length) {",
         "      const rec = this.vm.moves[curLen - 1];",
         "      const pathArr: number[] = Array.isArray(rec.path) ? rec.path : [];",
         "      const capArr: number[] = Array.isArray(rec.captured) ? rec.captured : [];",
@@ -16496,7 +16561,7 @@
         "        promotion: rec.promotion, flags: rec.flags",
         "      };",
         "      const eff: BoardEffect = buildBoardEffect(",
-        "        this.vm.gameType as GameType, this.prevBoard, this.prevStatus, this.prevWinner,",
+        "        this.vm.gameType as GameType, prevBoard, prevStatus, prevWinner,",
         "        liveState.board, liveState.status, winner, mv);",
         "      if (this.effectRelevant(eff)) {",
         "        this.activeEffect = eff;",
@@ -16510,19 +16575,19 @@
         "      // 撤销 / 新局 / 载入记录等 moves 数量变化：取消当前动效",
         "      this.activeEffect = null;",
         "    } else if (this.vm.isRemote() && !this.vm.replayActive && displayState === liveState",
-        "      && this.prevBoard.length === liveState.board.length",
+        "      && prevBoard.length === liveState.board.length",
         "      && (this.vm.gameType === GameType.GOMOKU || this.vm.gameType === GameType.GO)",
-        "      && this.boardsDiffer(this.prevBoard, liveState.board)) {",
+        "      && this.boardsDiffer(prevBoard, liveState.board)) {",
         "      // 联机状态由主机权威同步（moves 不增长）：放置类棋种用 lastMoveNode 合成一手放置走法，",
         "      // 仍复用同一套 buildBoardEffect（终局胜线 / 提子），不修改 VM 与 moves",
         "      const lastNode: number = this.vm.lastMoveNode;",
         "      if (lastNode >= 0 && lastNode < liveState.board.length",
-        "        && this.prevBoard[lastNode] < 0 && liveState.board[lastNode] >= 0) {",
+        "        && prevBoard[lastNode] < 0 && liveState.board[lastNode] >= 0) {",
         "        const synthetic: GameMove = {",
         "          from: -1, to: lastNode, path: [], captured: [], promotion: 0, flags: 0",
         "        };",
         "        const eff: BoardEffect = buildBoardEffect(",
-        "          this.vm.gameType as GameType, this.prevBoard, this.prevStatus, this.prevWinner,",
+        "          this.vm.gameType as GameType, prevBoard, prevStatus, prevWinner,",
         "          liveState.board, liveState.status, winner, synthetic);",
         "        if (this.effectRelevant(eff)) {",
         "          this.activeEffect = eff;",
@@ -17570,7 +17635,26 @@
         "    return 1.38 - 0.38 * back;",
         "  }",
         "",
-        "  /** 落子涟漪：双层圆环向外扩散并淡出（第二层延迟 70ms 形成余韵） */",
+        "  /** 落子涟漪配色：随棋盘主题与执子方区分（深色盘暖金/冰蓝，木纹与浅色盘朱红/湖蓝） */",
+        "  private rippleRgb(): string {",
+        "    const st: BaseGameState | null = this.vm.getDisplayState();",
+        "    const node: number = this.animNode;",
+        "    let side: number = 0;",
+        "    if (st !== null && node >= 0 && node < st.board.length) {",
+        "      const piece: number = st.board[node];",
+        "      if (this.vm.gameType === GameType.GOMOKU || this.vm.gameType === GameType.GO) {",
+        "        side = piece === 2 ? 1 : 0;",
+        "      } else if (piece >= 0) {",
+        "        side = Math.floor(piece / 16);",
+        "      }",
+        "    }",
+        "    if (this.vm.boardTheme === 'dark') {",
+        "      return side === 0 ? '255,206,120' : '130,210,255';",
+        "    }",
+        "    return side === 0 ? '224,96,64' : '56,148,214';",
+        "  }",
+        "",
+        "  /** 落子涟漪：落点光晕 + 双层圆环向外扩散并淡出（第二层延迟 90ms，360ms 复用现有帧循环） */",
         "  private drawPlaceRipple(ctx: CanvasRenderingContext2D): void {",
         "    if (this.animNode < 0) {",
         "      return;",
@@ -17581,23 +17665,36 @@
         "      return;",
         "    }",
         "    const pt: PixelPos = this.nodeToWorld(this.animNode);",
+        "    const rgb: string = this.rippleRgb();",
+        "    // 落点柔光：前 65% 时间内淡出，让普通落子有明确视觉落点",
+        "    const glowFade: number = Math.min(1, Math.max(0, 1 - p / 0.65));",
+        "    if (glowFade > 0.001) {",
+        "      const glowR: number = this.cellSize * (0.55 + 0.45 * p);",
+        "      const glow = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, glowR);",
+        "      glow.addColorStop(0, `rgba(${rgb},${(0.24 * glowFade).toFixed(3)})`);",
+        "      glow.addColorStop(1, `rgba(${rgb},0)`);",
+        "      ctx.beginPath();",
+        "      ctx.arc(pt.x, pt.y, glowR, 0, Math.PI * 2);",
+        "      ctx.fillStyle = glow;",
+        "      ctx.fill();",
+        "    }",
         "    // 外层",
-        "    const r1: number = this.cellSize * (0.45 + 0.62 * p);",
-        "    const a1: number = 0.48 * (1 - p);",
+        "    const r1: number = this.cellSize * (0.45 + 0.78 * p);",
+        "    const a1: number = 0.56 * (1 - p);",
         "    ctx.beginPath();",
         "    ctx.arc(pt.x, pt.y, r1, 0, Math.PI * 2);",
-        "    ctx.strokeStyle = `rgba(224,64,64,${a1.toFixed(3)})`;",
-        "    ctx.lineWidth = 2.2 / this.vm.viewScale;",
+        "    ctx.strokeStyle = `rgba(${rgb},${a1.toFixed(3)})`;",
+        "    ctx.lineWidth = 2.4 / this.vm.viewScale;",
         "    ctx.stroke();",
-        "    // 内层（延迟）",
-        "    const p2: number = Math.min(1, Math.max(0, (elapsed - 70) / ANIM_PLACE_MS));",
-        "    if (elapsed > 70 && p2 < 1) {",
-        "      const r2: number = this.cellSize * (0.38 + 0.52 * p2);",
-        "      const a2: number = 0.34 * (1 - p2);",
+        "    // 内层（延迟 90ms 形成余韵）",
+        "    const p2: number = Math.min(1, Math.max(0, (elapsed - 90) / (ANIM_PLACE_MS - 90)));",
+        "    if (elapsed > 90 && p2 < 1) {",
+        "      const r2: number = this.cellSize * (0.38 + 0.62 * p2);",
+        "      const a2: number = 0.40 * (1 - p2);",
         "      ctx.beginPath();",
         "      ctx.arc(pt.x, pt.y, r2, 0, Math.PI * 2);",
-        "      ctx.strokeStyle = `rgba(224,64,64,${a2.toFixed(3)})`;",
-        "      ctx.lineWidth = 1.6 / this.vm.viewScale;",
+        "      ctx.strokeStyle = `rgba(${rgb},${a2.toFixed(3)})`;",
+        "      ctx.lineWidth = 1.8 / this.vm.viewScale;",
         "      ctx.stroke();",
         "    }",
         "  }",
@@ -18091,7 +18188,7 @@
     {
       "path": "view/pages/GamePage.ets",
       "layer": "界面",
-      "role": "对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认（含人机思考态与 AI 难度胶囊）",
+      "role": "对局页：宽/窄屏自适应布局、状态栏、操作栏、棋谱面板、复盘条、小地图停靠、退出确认、终局结算弹窗（含人机思考态与 AI 难度胶囊）",
       "tags": [
         "GamePage",
         "GameContent",
@@ -18099,6 +18196,9 @@
         "ReplayBar",
         "MoveListPanel",
         "ExitDialog",
+        "ResultDialog",
+        "showResultDialog",
+        "lastStatus",
         "moreMenuItems",
         "响应式",
         "InviteDialog",
@@ -18107,245 +18207,296 @@
         "minimapUserMoved",
         "AI 思考中",
         "restartGame",
-        "cancelAiPending"
+        "cancelAiPending",
+        "feedbackResult"
       ],
-      "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。批次 1：新增 ScoringBar（围棋数子确认条：预览得分 + 「点选死子，整组标记/取消」+ 确认数子按钮，宽/窄屏均接入）。",
-      "linesCount": 1499,
+      "note": "600vp 宽屏阈值；注入 autoSaveHook；startAutoPlay 读取 SettingsStore.replaySpeedMs；顶栏保存改为「保存」文字胶囊；操作栏统一次级胶囊 + disabled_bg/disabled_text（无 opacity 压暗）；窄屏棋盘卡面（圆角裁剪 + board_card_border + 阴影）且棋谱面板 layoutWeight(1) 吃余高；onBoardArea 记录棋盘区域、小地图默认停靠棋盘右上角内缩 8vp（用户拖动后仅夹取）；玻璃状态栏 + CheckPill 独立呼吸组件；主机联机条「邀请」弹 InviteDialog，@Watch 关闭/销毁时 release PixelMap；人机模式状态行显示「AI 思考中…」并附「人机 · 档位」胶囊，本地「新局」调 vm.restartGame()，认输按人类 side 提交，aboutToDisappear 调 vm.cancelAiPending() 清理 AI 定时器/令牌。批次 1：新增 ScoringBar（围棋数子确认条：预览得分 + 「点选死子，整组标记/取消」+ 确认数子按钮，宽/窄屏均接入）。批次 2：@ObjectLink @Watch + lastStatus 守卫检测 PLAYING → 非 PLAYING 一次性跃迁，弹出 ResultDialog（棋种/结果徽标、标题与原因、手数/总耗时/模式、战绩提示、再来一局/复盘/返回主页）并调用 FeedbackService.feedbackResult；showResultDialog 由 GamePage 持有，返回键优先关闭。",
+      "linesCount": 1802,
       "symbols": [
         {
           "name": "WIDE_BREAKPOINT",
           "kind": "const",
-          "line": 26
+          "line": 28
         },
         {
           "name": "GamePage",
           "kind": "struct",
-          "line": 29
+          "line": 31
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 35
+          "line": 38
         },
         {
           "name": "CheckPill",
           "kind": "struct",
-          "line": 90
+          "line": 102
         },
         {
           "name": "aboutToAppear",
           "kind": "method",
-          "line": 94
+          "line": 106
         },
         {
           "name": "aboutToDisappear",
           "kind": "method",
-          "line": 100
+          "line": 112
         },
         {
           "name": "build",
           "kind": "method",
-          "line": 107
+          "line": 119
         },
         {
           "name": "GameContent",
           "kind": "struct",
-          "line": 126
+          "line": 138
         },
         {
           "name": "aboutToAppear",
           "kind": "method",
-          "line": 157
+          "line": 173
+        },
+        {
+          "name": "onVmChanged",
+          "kind": "method",
+          "line": 182
         },
         {
           "name": "aboutToDisappear",
           "kind": "method",
-          "line": 164
+          "line": 186
         },
         {
           "name": "isWide",
           "kind": "method",
-          "line": 178
+          "line": 200
         },
         {
           "name": "panelWidth",
           "kind": "method",
-          "line": 183
+          "line": 205
         },
         {
           "name": "narrowBoardSize",
           "kind": "method",
-          "line": 188
+          "line": 210
         },
         {
           "name": "clampMinimapToPage",
           "kind": "method",
-          "line": 196
+          "line": 218
         },
         {
           "name": "applyMinimapPlacement",
           "kind": "method",
-          "line": 203
+          "line": 225
         },
         {
           "name": "onBoardArea",
           "kind": "method",
-          "line": 225
+          "line": 247
         },
         {
           "name": "startAutoPlay",
           "kind": "method",
-          "line": 249
+          "line": 271
         },
         {
           "name": "stopAutoPlay",
           "kind": "method",
-          "line": 261
+          "line": 283
         },
         {
           "name": "goHome",
           "kind": "method",
-          "line": 270
+          "line": 292
         },
         {
-          "name": "saveNow",
+          "name": "syncResultDialog",
           "kind": "method",
-          "line": 283
+          "line": 305
         },
         {
-          "name": "openHistory",
+          "name": "winnerSideOf",
           "kind": "method",
-          "line": 289
+          "line": 328
         },
         {
-          "name": "inCheckNow",
-          "kind": "method",
-          "line": 296
-        },
-        {
-          "name": "sideColor",
-          "kind": "method",
-          "line": 310
-        },
-        {
-          "name": "statusLine",
-          "kind": "method",
-          "line": 316
-        },
-        {
-          "name": "canResign",
-          "kind": "method",
-          "line": 329
-        },
-        {
-          "name": "canReplay",
-          "kind": "method",
-          "line": 337
-        },
-        {
-          "name": "undoLabel",
-          "kind": "method",
-          "line": 341
-        },
-        {
-          "name": "onPress",
+          "name": "resultOutcome",
           "kind": "method",
           "line": 348
         },
         {
+          "name": "resultTitle",
+          "kind": "method",
+          "line": 362
+        },
+        {
+          "name": "resultReasonText",
+          "kind": "method",
+          "line": 386
+        },
+        {
+          "name": "resultBadgeFill",
+          "kind": "method",
+          "line": 391
+        },
+        {
+          "name": "resultElapsedText",
+          "kind": "method",
+          "line": 398
+        },
+        {
+          "name": "resultModeText",
+          "kind": "method",
+          "line": 406
+        },
+        {
+          "name": "saveNow",
+          "kind": "method",
+          "line": 417
+        },
+        {
+          "name": "openHistory",
+          "kind": "method",
+          "line": 423
+        },
+        {
+          "name": "inCheckNow",
+          "kind": "method",
+          "line": 430
+        },
+        {
+          "name": "sideColor",
+          "kind": "method",
+          "line": 444
+        },
+        {
+          "name": "statusLine",
+          "kind": "method",
+          "line": 450
+        },
+        {
+          "name": "canResign",
+          "kind": "method",
+          "line": 463
+        },
+        {
+          "name": "canReplay",
+          "kind": "method",
+          "line": 471
+        },
+        {
+          "name": "undoLabel",
+          "kind": "method",
+          "line": 475
+        },
+        {
+          "name": "onPress",
+          "kind": "method",
+          "line": 482
+        },
+        {
           "name": "build",
           "kind": "method",
-          "line": 356
+          "line": 490
         },
         {
           "name": "StatusBar",
           "kind": "builder",
-          "line": 563
+          "line": 718
         },
         {
           "name": "moreMenuItems",
           "kind": "method",
-          "line": 679
+          "line": 834
         },
         {
           "name": "zoomToggle",
           "kind": "method",
-          "line": 708
+          "line": 863
         },
         {
           "name": "ExitDialog",
           "kind": "builder",
-          "line": 720
+          "line": 875
+        },
+        {
+          "name": "ResultDialog",
+          "kind": "builder",
+          "line": 962
         },
         {
           "name": "openInvite",
           "kind": "method",
-          "line": 808
+          "line": 1111
         },
         {
           "name": "closeInvite",
           "kind": "method",
-          "line": 854
+          "line": 1157
         },
         {
           "name": "onInviteDialogChange",
           "kind": "method",
-          "line": 859
+          "line": 1162
         },
         {
           "name": "releaseQr",
           "kind": "method",
-          "line": 868
+          "line": 1171
         },
         {
           "name": "releasePixelMap",
           "kind": "method",
-          "line": 875
+          "line": 1178
         },
         {
           "name": "inviteInfoLine",
           "kind": "method",
-          "line": 888
+          "line": 1191
         },
         {
           "name": "InviteDialog",
           "kind": "builder",
-          "line": 895
+          "line": 1198
         },
         {
           "name": "RemoteBar",
           "kind": "builder",
-          "line": 981
+          "line": 1284
         },
         {
           "name": "ScoringBar",
           "kind": "builder",
-          "line": 1041
+          "line": 1344
         },
         {
           "name": "ConfirmBar",
           "kind": "builder",
-          "line": 1088
+          "line": 1391
         },
         {
           "name": "ReplayBar",
           "kind": "builder",
-          "line": 1123
+          "line": 1426
         },
         {
           "name": "ActionBar",
           "kind": "builder",
-          "line": 1236
+          "line": 1539
         },
         {
           "name": "MoveListPanel",
           "kind": "builder",
-          "line": 1360
+          "line": 1663
         },
         {
           "name": "RecordItem",
           "kind": "interface",
-          "line": 1495
+          "line": 1798
         }
       ],
       "imports": [
@@ -18354,6 +18505,7 @@
         "core/model/GameTypes.ets",
         "core/net/JoinTicket.ets",
         "data/ArchiveService.ets",
+        "data/FeedbackService.ets",
         "data/QrCodeService.ets",
         "data/SettingsStore.ets",
         "view/board/BoardView.ets",
@@ -18377,18 +18529,20 @@
         "import { BoardView } from '../board/BoardView';",
         "import { MinimapView, MINIMAP_W, MINIMAP_H } from '../board/MinimapView';",
         "import { GameStatus, GameType, type GameConfig } from '../../core/model/GameTypes';",
-        "import type { XiangqiState, ChessState } from '../../core/model/GameState';",
+        "import type { BaseGameState, XiangqiState, ChessState } from '../../core/model/GameState';",
         "import { ArchiveService } from '../../data/ArchiveService';",
         "import { SettingsStore } from '../../data/SettingsStore';",
+        "import { FeedbackService } from '../../data/FeedbackService';",
         "import { QrCodeService } from '../../data/QrCodeService';",
         "import { encodeJoinTicket, type JoinTicket } from '../../core/net/JoinTicket';",
         "import { aiDifficultyLabel } from '../../core/ai/AiTypes';",
         "import { image } from '@kit.ImageKit';",
+        "import { common } from '@kit.AbilityKit';",
         "import { promptAction } from '@kit.ArkUI';",
         "import {",
         "  DUR_BASE, DUR_PRESS, PRESS_SCALE,",
         "  RADIUS_CARD, RADIUS_CARD_LG, RADIUS_DIALOG, SPACE_SM,",
-        "  gameFullName, sideDotColor, isLightSideColor",
+        "  gameFullName, gameVisual, sideDotColor, isLightSideColor, statusTone",
         "} from '../theme/DesignTokens';",
         "",
         "const WIDE_BREAKPOINT: number = 600; // vp，折叠屏展开/平板阈值",
@@ -18399,11 +18553,17 @@
         "  @State vm: GameSessionVM | null = null;",
         "  @State showExitDialog: boolean = false;",
         "  @State showInviteDialog: boolean = false;",
+        "  @State showResultDialog: boolean = false;",
         "",
         "  build() {",
         "    NavDestination() {",
         "      if (this.vm !== null) {",
-        "        GameContent({ vm: this.vm, showExitDialog: $showExitDialog, showInviteDialog: $showInviteDialog })",
+        "        GameContent({",
+        "          vm: this.vm,",
+        "          showExitDialog: $showExitDialog,",
+        "          showInviteDialog: $showInviteDialog,",
+        "          showResultDialog: $showResultDialog",
+        "        })",
         "      } else {",
         "        Column() {",
         "          Text('对局加载中…')",
@@ -18426,6 +18586,10 @@
         "      const vm: GameSessionVM | null = this.vm;",
         "      if (vm === null) {",
         "        return false;",
+        "      }",
+        "      if (this.showResultDialog) {",
+        "        this.showResultDialog = false;",
+        "        return true;",
         "      }",
         "      if (vm.isFullscreen) {",
         "        vm.toggleFullscreen();",
@@ -18492,7 +18656,7 @@
         "",
         "@Component",
         "struct GameContent {",
-        "  @ObjectLink vm: GameSessionVM;",
+        "  @ObjectLink @Watch('onVmChanged') vm: GameSessionVM;",
         "  @Consume('pathStack') pathStack: NavPathStack;",
         "  @State showMoveList: boolean = true;",
         "  @State minimapX: number = 0;",
@@ -18521,12 +18685,22 @@
         "  /** 邀请弹窗会话令牌：关闭/重开后异步生成结果不再回写，防止泄漏与串台 */",
         "  private inviteToken: number = 0;",
         "  private autoPlayTimer: number = -1;",
+        "  /** 终局结算弹窗的跃迁守卫：首次挂载只初始化，不弹窗 */",
+        "  private lastStatus: GameStatus | null = null;",
+        "  /** 终局结算弹窗（由 GamePage 外层持有，返回键优先关闭） */",
+        "  @Link showResultDialog: boolean;",
         "",
         "  aboutToAppear(): void {",
         "    // 注入自动保存钩子：落子/撤销/重做/认输后节流存档（受设置 autoSave 开关控制）",
         "    this.vm.autoSaveHook = (v: GameSessionVM): void => {",
         "      ArchiveService.getInstance().scheduleAuto(v);",
         "    };",
+        "    this.syncResultDialog();",
+        "  }",
+        "",
+        "  /** VM 状态变更：检测 PLAYING → 非 PLAYING 的一次性终局跃迁 */",
+        "  private onVmChanged(): void {",
+        "    this.syncResultDialog();",
         "  }",
         "",
         "  aboutToDisappear(): void {",
@@ -18645,6 +18819,118 @@
         "      ArchiveService.getInstance().saveCurrent(this.vm);",
         "    }",
         "    this.pathStack.pop();",
+        "  }",
+        "",
+        "  /** 终局跃迁守卫：PLAYING → 非 PLAYING 时只弹一次结算卡并触发一次终局反馈 */",
+        "  private syncResultDialog(): void {",
+        "    const st: BaseGameState | null = this.vm.state;",
+        "    const cur: GameStatus = st !== null ? st.status : GameStatus.PLAYING;",
+        "    if (this.lastStatus === null) {",
+        "      this.lastStatus = cur;",
+        "      return;",
+        "    }",
+        "    if (this.lastStatus === cur) {",
+        "      return;",
+        "    }",
+        "    const prev: GameStatus = this.lastStatus;",
+        "    this.lastStatus = cur;",
+        "    if (prev !== GameStatus.PLAYING || cur === GameStatus.PLAYING) {",
+        "      return;",
+        "    }",
+        "    this.showResultDialog = true;",
+        "    const ctx: common.Context | undefined = this.getUIContext().getHostContext();",
+        "    if (ctx !== undefined) {",
+        "      FeedbackService.getInstance().feedbackResult(ctx, this.resultOutcome(cur));",
+        "    }",
+        "  }",
+        "",
+        "  /** 终局状态 → 胜方座位（按棋种映射，无胜方为 -1） */",
+        "  private winnerSideOf(status: GameStatus): number {",
+        "    if (this.vm.gameType === GameType.XIANGQI) {",
+        "      return status === GameStatus.RED_WIN ? 0 : (status === GameStatus.BLACK_WIN ? 1 : -1);",
+        "    }",
+        "    if (this.vm.gameType === GameType.CHESS) {",
+        "      return status === GameStatus.WHITE_WIN ? 0 : (status === GameStatus.BLACK_WIN ? 1 : -1);",
+        "    }",
+        "    if (status === GameStatus.BLACK_WIN) {",
+        "      return 0;",
+        "    }",
+        "    if (status === GameStatus.WHITE_WIN) {",
+        "      return 1;",
+        "    }",
+        "    if (status === GameStatus.RED_WIN) {",
+        "      return 2;",
+        "    }",
+        "    return -1;",
+        "  }",
+        "",
+        "  /** 终局反馈口径：人机/联机按本机座位判胜负，本地双人按胜局庆祝 */",
+        "  private resultOutcome(status: GameStatus): 'win' | 'lose' | 'draw' {",
+        "    if (status === GameStatus.DRAW) {",
+        "      return 'draw';",
+        "    }",
+        "    const winner: number = this.winnerSideOf(status);",
+        "    if (this.vm.isAi()) {",
+        "      return winner === this.vm.humanSide() ? 'win' : 'lose';",
+        "    }",
+        "    if (this.vm.isRemote()) {",
+        "      return winner === (this.vm.remoteRole === 'host' ? 0 : 1) ? 'win' : 'lose';",
+        "    }",
+        "    return 'win';",
+        "  }",
+        "",
+        "  private resultTitle(): string {",
+        "    const st: BaseGameState | null = this.vm.state;",
+        "    if (st === null) {",
+        "      return '对局结束';",
+        "    }",
+        "    const status: GameStatus = st.status;",
+        "    if (status === GameStatus.DRAW) {",
+        "      return '和棋';",
+        "    }",
+        "    if (this.vm.gameType === GameType.XIANGQI) {",
+        "      return status === GameStatus.RED_WIN ? '红方胜' : (status === GameStatus.BLACK_WIN ? '黑方胜' : '对局结束');",
+        "    }",
+        "    if (this.vm.gameType === GameType.CHESS) {",
+        "      return status === GameStatus.WHITE_WIN ? '白方胜' : (status === GameStatus.BLACK_WIN ? '黑方胜' : '对局结束');",
+        "    }",
+        "    if (status === GameStatus.BLACK_WIN) {",
+        "      return '黑方胜';",
+        "    }",
+        "    if (status === GameStatus.WHITE_WIN) {",
+        "      return '白方胜';",
+        "    }",
+        "    return status === GameStatus.RED_WIN ? '红方胜' : '对局结束';",
+        "  }",
+        "",
+        "  private resultReasonText(): string {",
+        "    const txt: string = this.vm.resultText.length > 0 ? this.vm.resultText : this.vm.statusText;",
+        "    return txt.replace(/^对局结束[：:]?/, '');",
+        "  }",
+        "",
+        "  private resultBadgeFill(): string {",
+        "    const st: BaseGameState | null = this.vm.state;",
+        "    const status: GameStatus = st !== null ? st.status : GameStatus.DRAW;",
+        "    const winner: number = this.winnerSideOf(status);",
+        "    return winner >= 0 ? sideDotColor(this.vm.gameType, winner) : statusTone(status).fg;",
+        "  }",
+        "",
+        "  private resultElapsedText(): string {",
+        "    const ms: number = this.vm.startedAt > 0 ? Math.max(0, Date.now() - this.vm.startedAt) : 0;",
+        "    const sec: number = Math.floor(ms / 1000);",
+        "    const mm: number = Math.floor(sec / 60);",
+        "    const ss: number = sec % 60;",
+        "    return `${mm}:${ss < 10 ? '0' : ''}${ss}`;",
+        "  }",
+        "",
+        "  private resultModeText(): string {",
+        "    if (this.vm.isRemote()) {",
+        "      return '局域网联机';",
+        "    }",
+        "    if (this.vm.isAi()) {",
+        "      return `人机 · ${aiDifficultyLabel(this.vm.aiDifficulty)}`;",
+        "    }",
+        "    return '本地双人';",
         "  }",
         "",
         "  /** 手动保存当前进度 */",
@@ -18890,6 +19176,27 @@
         "",
         "        Column() {",
         "          this.InviteDialog()",
+        "        }",
+        "        .width('100%')",
+        "        .height('100%')",
+        "        .justifyContent(FlexAlign.Center)",
+        "        .alignItems(HorizontalAlign.Center)",
+        "        .hitTestBehavior(HitTestMode.None)",
+        "      }",
+        "",
+        "      // 终局结算弹窗（仅 PLAYING → 非 PLAYING 跃迁时弹出一次；关闭时零节点不拦截触摸）",
+        "      if (this.showResultDialog) {",
+        "        Column()",
+        "          .width('100%')",
+        "          .height('100%')",
+        "          .backgroundColor('rgba(0,0,0,0.52)')",
+        "          .transition(TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut }))",
+        "          .onClick(() => {",
+        "            this.showResultDialog = false;",
+        "          })",
+        "",
+        "        Column() {",
+        "          this.ResultDialog()",
         "        }",
         "        .width('100%')",
         "        .height('100%')",
@@ -19161,6 +19468,154 @@
         "    .width('82%')",
         "    .constraintSize({ maxWidth: 360 })",
         "    .padding({ left: 22, right: 22, top: 24, bottom: 18 })",
+        "    .borderRadius(RADIUS_DIALOG)",
+        "    .backgroundColor($r('app.color.dialog_bg'))",
+        "    .shadow({ radius: 30, color: 'rgba(0,0,0,0.30)', offsetY: 10 })",
+        "    .transition(",
+        "      TransitionEffect.OPACITY.animation({ duration: DUR_BASE, curve: Curve.EaseOut })",
+        "        .combine(TransitionEffect.scale({ x: 0.92, y: 0.92 }))",
+        "    )",
+        "  }",
+        "",
+        "  /** 终局结算弹窗：棋种/结果徽标 + 标题与原因 + 手数/耗时/模式 + 战绩提示 + 再来一局/复盘/返回主页 */",
+        "  @Builder",
+        "  ResultDialog() {",
+        "    Column() {",
+        "      Row({ space: 8 }) {",
+        "        Stack({ alignContent: Alignment.Center }) {",
+        "          Circle({ width: 22, height: 22 })",
+        "            .fill(this.resultBadgeFill())",
+        "            .stroke($r('app.color.hairline'))",
+        "            .strokeWidth(1)",
+        "          if (this.winnerSideOf(this.vm.state !== null ? this.vm.state.status : GameStatus.DRAW) < 0) {",
+        "            Text('＝')",
+        "              .fontSize(12)",
+        "              .fontWeight(FontWeight.Bold)",
+        "              .fontColor('#FFFFFF')",
+        "          }",
+        "        }",
+        "        .width(22)",
+        "        .height(22)",
+        "        Text(gameVisual(this.vm.gameType).shortLabel)",
+        "          .fontSize(12)",
+        "          .fontWeight(FontWeight.Medium)",
+        "          .fontColor($r('app.color.text_secondary'))",
+        "          .padding({ left: 10, right: 10, top: 4, bottom: 4 })",
+        "          .borderRadius(10)",
+        "          .backgroundColor($r('app.color.surface_2'))",
+        "      }",
+        "      .margin({ bottom: 10 })",
+        "",
+        "      Text(this.resultTitle())",
+        "        .fontSize(26)",
+        "        .fontWeight(FontWeight.Bold)",
+        "        .fontColor($r('app.color.text_primary'))",
+        "      Text(this.resultReasonText())",
+        "        .fontSize(13)",
+        "        .fontColor($r('app.color.text_secondary'))",
+        "        .textAlign(TextAlign.Center)",
+        "        .lineHeight(20)",
+        "        .margin({ top: 6, bottom: 16 })",
+        "",
+        "      Row({ space: 8 }) {",
+        "        Column({ space: 3 }) {",
+        "          Text(`${this.vm.moves.length}`)",
+        "            .fontSize(17)",
+        "            .fontWeight(FontWeight.Bold)",
+        "            .fontColor($r('app.color.text_primary'))",
+        "          Text('手数')",
+        "            .fontSize(11)",
+        "            .fontColor($r('app.color.text_secondary'))",
+        "        }",
+        "        .layoutWeight(1)",
+        "        Column({ space: 3 }) {",
+        "          Text(this.resultElapsedText())",
+        "            .fontSize(17)",
+        "            .fontWeight(FontWeight.Bold)",
+        "            .fontColor($r('app.color.text_primary'))",
+        "          Text('总耗时')",
+        "            .fontSize(11)",
+        "            .fontColor($r('app.color.text_secondary'))",
+        "        }",
+        "        .layoutWeight(1)",
+        "        Column({ space: 3 }) {",
+        "          Text(this.resultModeText())",
+        "            .fontSize(12)",
+        "            .fontWeight(FontWeight.Medium)",
+        "            .fontColor($r('app.color.text_primary'))",
+        "            .maxLines(1)",
+        "            .textOverflow({ overflow: TextOverflow.Ellipsis })",
+        "          Text('模式')",
+        "            .fontSize(11)",
+        "            .fontColor($r('app.color.text_secondary'))",
+        "        }",
+        "        .layoutWeight(1.4)",
+        "      }",
+        "      .width('100%')",
+        "      .padding(12)",
+        "      .borderRadius(14)",
+        "      .backgroundColor($r('app.color.surface_2'))",
+        "      .border({ width: 1, color: $r('app.color.hairline') })",
+        "",
+        "      Text('本局已自动计入本机战绩')",
+        "        .fontSize(12)",
+        "        .fontColor($r('app.color.accent'))",
+        "        .margin({ top: 12, bottom: 14 })",
+        "",
+        "      if (!this.vm.isRemote()) {",
+        "        Button('再来一局')",
+        "          .fontSize(15)",
+        "          .fontWeight(FontWeight.Bold)",
+        "          .fontColor($r('app.color.text_on_accent'))",
+        "          .width('100%')",
+        "          .height(46)",
+        "          .borderRadius(23)",
+        "          .backgroundColor($r('app.color.accent'))",
+        "          .linearGradient({",
+        "            angle: 135,",
+        "            colors: [[$r('app.color.accent'), 0], [$r('app.color.accent_strong'), 1]]",
+        "          })",
+        "          .shadow({ radius: 12, color: 'rgba(31,122,54,0.30)', offsetY: 5 })",
+        "          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })",
+        "          .onClick(() => {",
+        "            this.showResultDialog = false;",
+        "            ArchiveService.getInstance().clearCurrentGame();",
+        "            this.vm.restartGame();",
+        "          })",
+        "      }",
+        "      if (this.canReplay()) {",
+        "        Button('复盘')",
+        "          .fontSize(14)",
+        "          .width('100%')",
+        "          .height(42)",
+        "          .borderRadius(21)",
+        "          .margin({ top: 10 })",
+        "          .backgroundColor($r('app.color.btn_plain_bg'))",
+        "          .fontColor($r('app.color.brand_blue'))",
+        "          .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })",
+        "          .onClick(() => {",
+        "            this.stopAutoPlay();",
+        "            this.showResultDialog = false;",
+        "            this.vm.enterReplay();",
+        "          })",
+        "      }",
+        "      Button('返回主页')",
+        "        .fontSize(14)",
+        "        .width('100%')",
+        "        .height(42)",
+        "        .borderRadius(21)",
+        "        .margin({ top: 10 })",
+        "        .backgroundColor(Color.Transparent)",
+        "        .fontColor($r('app.color.text_primary'))",
+        "        .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })",
+        "        .onClick(() => {",
+        "          this.showResultDialog = false;",
+        "          this.goHome();",
+        "        })",
+        "    }",
+        "    .width('82%')",
+        "    .constraintSize({ maxWidth: 360 })",
+        "    .padding({ left: 22, right: 22, top: 22, bottom: 18 })",
         "    .borderRadius(RADIUS_DIALOG)",
         "    .backgroundColor($r('app.color.dialog_bg'))",
         "    .shadow({ radius: 30, color: 'rgba(0,0,0,0.30)', offsetY: 10 })",
@@ -24304,10 +24759,12 @@
         "scheduleAiMoveIfNeeded",
         "startAiGame",
         "restartGame",
-        "cancelAiPending"
+        "cancelAiPending",
+        "syncRemoteState",
+        "onGameOver"
       ],
-      "note": "规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。批次 1：围棋数子确认（scoringActive/deadNodes/enterScoring/toggleDeadGroup/scoringPreview/confirmScoring；commitMove 对围棋二手 pass 提前拦截进数子阶段，联机主机确认经 LanMatchHost.applyDeadStoneRemoval，数子阶段不随存档持久化）。",
-      "linesCount": 1362,
+      "note": "规则契约的唯一 UI 调用方；moves/撤销配额/重做栈/复盘状态缓存已委托 MoveRecorder、UndoManager、ReplayEngine，保留 @Observed 字段兼容。人机模式：aiEnabled/aiSide/aiDifficulty/aiThinking + 令牌防过期 + 拟人延迟 + 看门狗同步兜底；AI 走子复用 commitMove 主链路；一次撤销回到人类回合（undoAiRound 两步行只扣 1 次配额，UndoManager.undoNoQuota），AI 模式禁用 redo；onTapNode/passTurn 对 AI 回合与思考中守卫；startNewGame 重置 AI 标志并取消思考，loadFromRecord 恢复 aiSide/aiDifficulty 并续接调度。批次 1：围棋数子确认（scoringActive/deadNodes/enterScoring/toggleDeadGroup/scoringPreview/confirmScoring；commitMove 对围棋二手 pass 提前拦截进数子阶段，联机主机确认经 LanMatchHost.applyDeadStoneRemoval，数子阶段不随存档持久化）。批次 2：动效时序修复——commitMove 先 stateStack.push/recorder.append 再赋 state，syncRemoteState 先维护 stateStack=[prev] 与 lastMoveNode 再赋 state，onGameOver 补齐 state.status 以触发终局结算跃迁。",
+      "linesCount": 1378,
       "symbols": [
         {
           "name": "GameSessionVM",
@@ -24337,312 +24794,312 @@
         {
           "name": "remoteResign",
           "kind": "method",
-          "line": 220
+          "line": 228
         },
         {
           "name": "closeRemote",
           "kind": "method",
-          "line": 229
+          "line": 237
         },
         {
           "name": "getLocalIp",
           "kind": "method",
-          "line": 251
+          "line": 259
         },
         {
           "name": "pushNotice",
           "kind": "method",
-          "line": 273
+          "line": 281
         },
         {
           "name": "syncRemoteState",
           "kind": "method",
-          "line": 278
+          "line": 286
         },
         {
           "name": "submitRemoteMove",
           "kind": "method",
-          "line": 291
+          "line": 305
         },
         {
           "name": "startNewGame",
           "kind": "method",
-          "line": 310
+          "line": 324
         },
         {
           "name": "restartGame",
           "kind": "method",
-          "line": 366
+          "line": 380
         },
         {
           "name": "cancelAiPending",
           "kind": "method",
-          "line": 381
+          "line": 395
         },
         {
           "name": "clearAiWatchdog",
           "kind": "method",
-          "line": 394
+          "line": 408
         },
         {
           "name": "scheduleAiMoveIfNeeded",
           "kind": "method",
-          "line": 402
+          "line": 416
         },
         {
           "name": "onAiSearchDone",
           "kind": "method",
-          "line": 445
+          "line": 459
         },
         {
           "name": "applyAiDecision",
           "kind": "method",
-          "line": 480
+          "line": 494
         },
         {
           "name": "isLegalAiMove",
           "kind": "method",
-          "line": 519
+          "line": 533
         },
         {
           "name": "cloneStateForAi",
           "kind": "method",
-          "line": 531
+          "line": 545
         },
         {
           "name": "onTapNode",
           "kind": "method",
-          "line": 544
+          "line": 558
         },
         {
           "name": "clearPending",
           "kind": "method",
-          "line": 616
+          "line": 630
         },
         {
           "name": "clearPendingPublic",
           "kind": "method",
-          "line": 622
+          "line": 636
         },
         {
           "name": "isLegalPlacement",
           "kind": "method",
-          "line": 626
+          "line": 640
         },
         {
           "name": "enterReplay",
           "kind": "method",
-          "line": 639
+          "line": 653
         },
         {
           "name": "buildReplayRecord",
           "kind": "method",
-          "line": 675
+          "line": 689
         },
         {
           "name": "exitReplay",
           "kind": "method",
-          "line": 705
+          "line": 719
         },
         {
           "name": "replayFirst",
           "kind": "method",
-          "line": 716
+          "line": 730
         },
         {
           "name": "replayLast",
           "kind": "method",
-          "line": 723
+          "line": 737
         },
         {
           "name": "replayPrev",
           "kind": "method",
-          "line": 730
+          "line": 744
         },
         {
           "name": "replayNext",
           "kind": "method",
-          "line": 739
+          "line": 753
         },
         {
           "name": "replaySeek",
           "kind": "method",
-          "line": 752
+          "line": 766
         },
         {
           "name": "getReplayTotal",
           "kind": "method",
-          "line": 760
+          "line": 774
         },
         {
           "name": "getDisplayState",
           "kind": "method",
-          "line": 766
+          "line": 780
         },
         {
           "name": "getDisplayLastMove",
           "kind": "method",
-          "line": 777
+          "line": 791
         },
         {
           "name": "passTurn",
           "kind": "method",
-          "line": 792
+          "line": 806
         },
         {
           "name": "enterScoring",
           "kind": "method",
-          "line": 814
+          "line": 828
         },
         {
           "name": "exitScoring",
           "kind": "method",
-          "line": 835
+          "line": 849
         },
         {
           "name": "toggleDeadGroup",
           "kind": "method",
-          "line": 841
+          "line": 855
         },
         {
           "name": "scoringPreview",
           "kind": "method",
-          "line": 867
+          "line": 881
         },
         {
           "name": "scoringPreviewText",
           "kind": "method",
-          "line": 875
+          "line": 890
         },
         {
           "name": "confirmScoring",
           "kind": "method",
-          "line": 881
+          "line": 896
         },
         {
           "name": "canUndo",
           "kind": "method",
-          "line": 904
+          "line": 919
         },
         {
           "name": "undo",
           "kind": "method",
-          "line": 911
+          "line": 926
         },
         {
           "name": "undoAiRound",
           "kind": "method",
-          "line": 957
+          "line": 972
         },
         {
           "name": "canRedo",
           "kind": "method",
-          "line": 1010
+          "line": 1025
         },
         {
           "name": "redo",
           "kind": "method",
-          "line": 1016
+          "line": 1031
         },
         {
           "name": "resign",
           "kind": "method",
-          "line": 1032
+          "line": 1047
         },
         {
           "name": "sideName",
           "kind": "method",
-          "line": 1047
+          "line": 1062
         },
         {
           "name": "getRemainingUndo",
           "kind": "method",
-          "line": 1066
+          "line": 1081
         },
         {
           "name": "rememberViewport",
           "kind": "method",
-          "line": 1077
+          "line": 1092
         },
         {
           "name": "restoreViewport",
           "kind": "method",
-          "line": 1085
+          "line": 1100
         },
         {
           "name": "setViewport",
           "kind": "method",
-          "line": 1097
+          "line": 1112
         },
         {
           "name": "centerViewportOn",
           "kind": "method",
-          "line": 1113
+          "line": 1128
         },
         {
           "name": "resetViewport",
           "kind": "method",
-          "line": 1118
+          "line": 1133
         },
         {
           "name": "toggleMinimap",
           "kind": "method",
-          "line": 1125
+          "line": 1140
         },
         {
           "name": "toggleFullscreen",
           "kind": "method",
-          "line": 1129
+          "line": 1144
         },
         {
           "name": "isZoomed",
           "kind": "method",
-          "line": 1134
+          "line": 1149
         },
         {
           "name": "notifyAutosave",
           "kind": "method",
-          "line": 1141
+          "line": 1156
         },
         {
           "name": "loadFromRecord",
           "kind": "method",
-          "line": 1148
+          "line": 1163
         },
         {
           "name": "isPlacementGame",
           "kind": "method",
-          "line": 1235
+          "line": 1250
         },
         {
           "name": "isOwnPiece",
           "kind": "method",
-          "line": 1240
+          "line": 1255
         },
         {
           "name": "tryPlace",
           "kind": "method",
-          "line": 1247
+          "line": 1262
         },
         {
           "name": "tryMove",
           "kind": "method",
-          "line": 1265
+          "line": 1280
         },
         {
           "name": "commitMove",
           "kind": "method",
-          "line": 1283
+          "line": 1298
         },
         {
           "name": "refreshStatusText",
           "kind": "method",
-          "line": 1330
+          "line": 1346
         },
         {
           "name": "currentlyInCheck",
           "kind": "method",
-          "line": 1350
+          "line": 1366
         }
       ],
       "imports": [
@@ -24838,6 +25295,10 @@
         "        onStatus: (t: string): void => this.pushNotice(t),",
         "        onNotice: (t: string): void => this.pushNotice(t),",
         "        onGameOver: (r: GameResult): void => {",
+        "          // 主机/客机终局统一补齐 state.status，使对局页终局跃迁守卫与结算弹窗一致触发",
+        "          if (this.state !== null && this.state.status === GameStatus.PLAYING) {",
+        "            this.state.status = r.status;",
+        "          }",
         "          this.resultText = r.detail;",
         "          this.refreshStatusText();",
         "        }",
@@ -24877,6 +25338,10 @@
         "        onStatus: (t: string): void => this.pushNotice(t),",
         "        onNotice: (t: string): void => this.pushNotice(t),",
         "        onGameOver: (r: GameResult): void => {",
+        "          // 客机收到 GAME_OVER 广播时权威状态可能只经 applyStateJson 更新，补齐 state.status 以触发结算弹窗",
+        "          if (this.state !== null && this.state.status === GameStatus.PLAYING) {",
+        "            this.state.status = r.status;",
+        "          }",
         "          this.resultText = r.detail;",
         "          this.refreshStatusText();",
         "        }",
@@ -24950,9 +25415,14 @@
         "    this.remoteNotices.push(text);",
         "  }",
         "",
-        "  /** 远端权威状态回写到本机画板 */",
+        "  /** 远端权威状态回写到本机画板（@Watch 同步触发，先备齐走法前局面与 lastMoveNode，最后赋 state） */",
         "  private syncRemoteState(state: BaseGameState, lastTo: number): void {",
-        "    this.state = state;",
+        "    const prev: BaseGameState | null = this.state;",
+        "    // 联机不维护 moves；stateStack 仅保留「走法前局面」供 BoardView.syncEffect 优先读取，",
+        "    // 使联机放置类动效不再依赖 @Watch 的字段赋值先后（UNDO_ACK/SYNC 同样安全）",
+        "    if (prev !== null && prev !== state) {",
+        "      this.stateStack = [prev];",
+        "    }",
         "    this.lastMoveNode = lastTo;",
         "    this.selectedNode = -1;",
         "    this.legalTargets = [];",
@@ -24960,6 +25430,7 @@
         "    if (result !== null) {",
         "      this.resultText = result.detail;",
         "    }",
+        "    this.state = state;",
         "    this.refreshStatusText();",
         "  }",
         "",
@@ -25544,7 +26015,8 @@
         "    if (this.state === null || this.rules === null) {",
         "      return [0, 0];",
         "    }",
-        "    return GoRules.computeScoreWithDead(this.state, this.deadNodes);",
+        "    const goRules: GoRules = this.rules as GoRules;",
+        "    return goRules.computeScoreWithDead(this.state, this.deadNodes);",
         "  }",
         "",
         "  /** 数子确认条文案：预览得分 + 移除死子数 */",
@@ -25980,18 +26452,19 @@
         "    this.clearPending();",
         "    const before: BaseGameState = this.state;",
         "    const after: BaseGameState = this.rules.applyMove(before, move);",
+        "    // 动效时序（R1）：@Watch 同步执行，先完成 stateStack 与 moves 的记录，",
+        "    // 再最后赋 state 触发 BoardView.drawAll → syncEffect 取走法前局面",
         "    this.stateStack.push(before);",
-        "    this.state = after;",
-        "    this.lastMoveNode = move.to;",
-        "    this.selectedNode = -1;",
-        "    this.legalTargets = [];",
-        "",
         "    const record: MoveRecord = restoredRecord !== undefined",
         "      ? restoredRecord",
         "      : this.recorder.append(before.sideToMove, move, this.rules.toNotation(before, move));",
+        "    this.state = after;",
+        "    this.lastMoveNode = move.to;",
         "    this.lastMoveTime = this.recorder.getLastMoveWall();",
+        "    this.selectedNode = -1;",
+        "    this.legalTargets = [];",
         "",
-        "    const result = this.rules.getResult(after);",
+        "    const result: GameResult | null = this.rules.getResult(after);",
         "    if (result !== null) {",
         "      this.resultText = result.detail;",
         "    }",
@@ -26131,11 +26604,21 @@
     },
     {
       "name": "棋局动效",
-      "desc": "VM 落子/移动使 moves +1 → BoardView.syncEffect 快照对比 → core/anim/MoveEffects.buildBoardEffect 推导落点/移动/被吃/五子棋胜线 → 单帧循环绘制光带、滑行、ghost 消散与粒子（撤销/新局/复盘/销毁立即清理，不改游戏状态）",
+      "desc": "VM commitMove/syncRemoteState 先备齐 stateStack 走法前局面与 moves/lastMoveNode 再赋 state → @Watch 同步 BoardView.syncEffect 优先取 stateStack 栈顶 → core/anim/MoveEffects.buildBoardEffect 推导 place/move/capture/win → 单帧循环绘制落子光晕涟漪、光带、滑行、ghost 消散（撤销/新局/复盘/销毁立即清理，不改游戏状态）",
       "files": [
         "core/anim/MoveEffects.ets",
         "view/board/BoardView.ets",
         "viewmodel/GameSessionVM.ets"
+      ]
+    },
+    {
+      "name": "终局结算与反馈",
+      "desc": "VM 终局状态跃迁（commitMove/resign/confirmScoring/onGameOver）→ GameContent @Watch + lastStatus 守卫一次性弹出 ResultDialog 并调 FeedbackService.feedbackResult（win/lose/draw 震动 + SoundPool 短音效）→ 再来一局（clearCurrentGame + restartGame）/ 复盘（enterReplay）/ 返回主页（战绩已自动入库）",
+      "files": [
+        "view/pages/GamePage.ets",
+        "viewmodel/GameSessionVM.ets",
+        "data/FeedbackService.ets",
+        "data/ArchiveService.ets"
       ]
     },
     {
