@@ -7,9 +7,9 @@
 
 | 指标 | 数值 |
 | --- | --- |
-| 业务源码文件 | 39 |
-| 源码总行数 | 12321 |
-| 提取符号数 | 735 |
+| 业务源码文件 | 42 |
+| 源码总行数 | 14070 |
+| 提取符号数 | 846 |
 | 分层数 | 12 |
 
 五种棋：五子棋 / 中国象棋 / 国际象棋 / 围棋（中国数子法）/ 中国跳棋（2~6 人）；
@@ -65,53 +65,59 @@ view/pages, view/board  ──►  viewmodel/GameSessionVM  ──►  core/rule
 
 ### 4.1 启动与路由
 
-UIAbility 加载 Index → 初始化规则/设置/存档 → Navigation 栈路由 4 个子页
+UIAbility 加载 Index → 初始化规则/设置/存档/战绩库 → Navigation 栈路由 4 个子页
 
 入口文件：`entryability/EntryAbility.ets`、`pages/Index.ets`、`view/pages/HomePage.ets`
 
-### 4.2 落子主链路
+### 4.2 本机战绩与扫码反馈
+
+ArchiveService.capture 后 syncStats → StatsRepo.upsertMatch（relationalStore）→ HomePage StatsSheet 展示；LanPage 扫码反馈走 FeedbackService（vibrator + SoundPool），权限拒绝引导去设置
+
+入口文件：`core/stats/StatsCalculator.ets`、`data/StatsRepo.ets`、`data/ArchiveService.ets`、`data/FeedbackService.ets`、`view/pages/HomePage.ets`、`data/QrCodeService.ets`
+
+### 4.3 落子主链路
 
 BoardView.handleTap 命中节点 → VM.onTapNode → tryMove/tryPlace → rules.isLegal → commitMove → applyMove → @Observed 刷新 Canvas
 
 入口文件：`view/board/BoardView.ets`、`viewmodel/GameSessionVM.ets`、`core/rules/IGameRules.ets`
 
-### 4.3 新增棋种
+### 4.4 新增棋种
 
 实现 GameRules<S> + 可选拓扑 → 在 RuleRegistry.init 注册 → GameType 枚举与首页卡片补充说明
 
 入口文件：`core/rules/IGameRules.ets`、`core/rules/RuleRegistry.ets`、`core/model/GameTypes.ets`
 
-### 4.4 坐标与拓扑
+### 4.5 坐标与拓扑
 
 node 编号统一索引 board 数组，IBoardTopology 提供归一化布局、邻接、跳跃、成线与角成员
 
 入口文件：`core/topology/IBoardTopology.ets`、`core/topology/RectTopology.ets`、`core/topology/StarTopology.ets`
 
-### 4.5 撤销/重做/复盘
+### 4.6 撤销/重做/复盘
 
 VM 委托 MoveRecorder/UndoManager/ReplayEngine 维护 moves/配额/重做栈/复盘状态缓存，公开字段保持 @Observed 兼容；撤销扣配额，重做不返还
 
 入口文件：`viewmodel/GameSessionVM.ets`、`view/pages/GamePage.ets`、`core/record/MoveRecorder.ets`、`core/record/UndoManager.ets`、`core/replay/ReplayEngine.ets`
 
-### 4.6 存档与自动保存
+### 4.7 存档与自动保存
 
 VM.autoSaveHook → ArchiveService.scheduleAuto → AutoSaveService 300ms 防抖 → RecordRepo 写 index.json/records/{id}.json/current.json
 
 入口文件：`data/ArchiveService.ets`、`data/AutoSaveService.ets`、`data/RecordRepo.ets`、`backup/BackupExtension.ets`
 
-### 4.7 局域网联机
+### 4.8 局域网联机
 
 LanPage UDP 发现房间 / 扫码加入（QrCodeService + JoinTicket）→ VM.startRemoteHost/joinRemote → TCP 行帧 → LanMatchHost 权威校验广播 / Client 等 ACK；主机联机条弹出邀请二维码
 
 入口文件：`view/pages/LanPage.ets`、`data/LanTransport.ets`、`core/net/LanProtocol.ets`、`core/net/LanMatch.ets`、`core/net/JoinTicket.ets`、`data/QrCodeService.ets`
 
-### 4.8 视口与小地图
+### 4.9 视口与小地图
 
 VM 持有 viewScale/viewOffsetX/Y 并按棋种记忆；BoardView 手势更新视口；MinimapView 联动定位
 
 入口文件：`viewmodel/GameSessionVM.ets`、`view/board/BoardView.ets`、`view/board/MinimapView.ets`
 
-### 4.9 设置持久化
+### 4.10 设置持久化
 
 SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings)；VM 在 HomePage/LanPage 创建时注入
 
@@ -125,7 +131,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | --- | ---: | --- | --- |
 | `backup/BackupExtension.ets` | 34 | 系统云备份扩展：由 backup_config.json 声明范围，框架零拷贝备份/恢复 | `DOMAIN`, `TAG`, `BackupExtension`, `onBackup`, `onRestore` |
 | `entryability/EntryAbility.ets` | 71 | UIAbility 生命周期入口；加载 pages/Index，处理跨设备接续参数 | `DOMAIN`, `TAG`, `EntryAbility`, `onCreate`, `onWindowStageCreate`, `onWindowStageRestore`, `onContinue`, `onNewWant` |
-| `pages/Index.ets` | 72 | @Entry 页面容器：Navigation 路由表 + 启动初始化 + 接续消费 | `Index`, `aboutToAppear`, `consumeContinueRecord`, `pagesMap`, `build` |
+| `pages/Index.ets` | 74 | @Entry 页面容器：Navigation 路由表 + 启动初始化 + 接续消费 | `Index`, `aboutToAppear`, `consumeContinueRecord`, `pagesMap`, `build` |
 
 ### 复盘（1）
 
@@ -140,16 +146,18 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | `core/record/MoveRecorder.ets` | 96 | 走法记录生成器（已接入 VM 落子与重放主链路） | `MoveRecorder`, `constructor`, `bindRecords`, `pushExisting`, `syncTimer`, `getLastMoveWall` |
 | `core/record/UndoManager.ets` | 105 | 撤销/重做双栈与配额管理（已接入 VM 撤销/重做主链路） | `UndoManager`, `constructor`, `bindUndoStack`, `resetRemaining`, `getRedoRecords`, `getTotal` |
 
-### 数据持久化（4）
+### 数据持久化（6）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
-| `data/ArchiveService.ets` | 247 | 存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 | `ArchiveService`, `getInstance`, `init`, `capture`, `saveCurrent`, `scheduleAuto` |
+| `data/ArchiveService.ets` | 273 | 存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 + 战绩库同步（syncStats → StatsRepo.upsertMatch） | `ArchiveService`, `getInstance`, `init`, `capture`, `saveCurrent`, `scheduleAuto` |
 | `data/AutoSaveService.ets` | 79 | 自动保存服务：300ms 防抖节流、flush 落盘、cancel 放弃、finish 归档 | `DOMAIN`, `TAG`, `DEBOUNCE_MS`, `constructor`, `setEnabled`, `schedule`, `flush`, `cancel` |
+| `data/FeedbackService.ets` | 292 | 触觉与短音效反馈单例：vibrator 短震（light/success/error）+ SoundPool 播放 rawfile/feedback 两个 WAV | `DOMAIN`, `TAG`, `SOUND_SCAN_OK`, `getInstance`, `hapticLight`, `hapticSuccess`, `hapticError`, `vibrateOnce` |
 | `data/RecordRepo.ets` | 262 | 棋谱文件仓库：index.json 摘要索引 + records/{id}.json 每局独立文件 | `DOMAIN`, `TAG`, `RECORDS_DIR`, `constructor`, `ensureDir`, `indexPath`, `recordPath`, `readText` |
 | `data/SettingsStore.ets` | 160 | 应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化 | `AppSettings`, `SettingsPatch`, `DEFAULT_SETTINGS`, `getInstance`, `load`, `parsePatch`, `get`, `update` |
+| `data/StatsRepo.ets` | 341 | 本机战绩仓库单例：relationalStore（wanyifang_stats.db）建表 match_stats + 索引，upsert/listAll/summary/removeMatch/clearAll/isAvailable | `DOMAIN`, `TAG`, `DB_NAME`, `getInstance`, `init`, `isAvailable`, `upsertMatch`, `listAll` |
 
-### 核心模型（4）
+### 核心模型（5）
 
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
@@ -157,6 +165,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | `core/model/GameRecord.ets` | 88 | 可序列化棋谱与列表摘要：GameRecord / MoveSnapshot / RecordSummary | `MoveSnapshot`, `GameRecord`, `RECORD_SCHEMA_VERSION` |
 | `core/model/GameState.ets` | 59 | 局面状态模型：BaseGameState + 五个棋种的扩展状态接口 | `BaseGameState`, `GomokuState`, `XiangqiState` |
 | `core/model/GameTypes.ets` | 113 | 全局枚举与配置接口：GameType / GameStatus / MoveFlag / GameConfig / winStatusOf | `GameType`, `GameStatus`, `MoveFlag` |
+| `core/stats/StatsCalculator.ets` | 345 | 本机战绩纯逻辑：MatchStat / GameTypeStat / StatsSummary + summarizeStats 聚合 + matchStatFromRecord 派生 | `MatchStat`, `GameTypeStat`, `StatsSummary` |
 
 ### 棋盘拓扑（3）
 
@@ -174,8 +183,8 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | `view/board/MinimapView.ets` | 334 | 小地图悬浮窗：全盘缩略、红色视口框、指哪看哪、悬浮窗自身可拖动 | `GRIP_W`, `MINIMAP_W`, `MINIMAP_H`, `onVmChanged`, `onBoundsChange`, `clampPos`, `build`, `locate` |
 | `view/pages/GamePage.ets` | 1257 | 对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认 | `WIDE_BREAKPOINT`, `GamePage`, `CheckPill`, `build`, `aboutToAppear`, `aboutToDisappear`, `build`, `aboutToAppear` |
 | `view/pages/HistoryPage.ets` | 912 | 历史对局页：按棋种筛选、继续/复盘、重命名、滑动扫选与批量删除 | `FilterChip`, `FILTER_CHIPS`, `HistoryPage`, `aboutToAppear`, `reload`, `statusText`, `fmtTime`, `pad` |
-| `view/pages/HomePage.ets` | 670 | 首页：渐变背景 + Hero 统计胶囊 + Bento 棋种网格（主卡 + 2×2）+ 底部上滑模式选择 Sheet | `HERO_TOP`, `GameEntry`, `HeroStat`, `aboutToAppear`, `aboutToDisappear`, `refreshStats`, `heroStats`, `onCardTouch` |
-| `view/pages/LanPage.ets` | 589 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `PulseRings`, `startScan`, `stopScan`, `startPulse` |
+| `view/pages/HomePage.ets` | 1261 | 首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet + 本机战绩 Sheet | `HERO_TOP`, `GameEntry`, `HeroStat`, `aboutToAppear`, `aboutToDisappear`, `refreshStats`, `refreshStatsFromArchive`, `openStatsSheet` |
+| `view/pages/LanPage.ets` | 647 | 局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入 | `RoomEntry`, `GameChip`, `GAME_CHIPS`, `build`, `PulseRings`, `startScan`, `stopScan`, `startPulse` |
 | `view/pages/SettingsPage.ets` | 325 | 设置页：落子确认、撤销上限、自动保存、主题、音效振动、复盘速度 | `SettingsPage`, `ThemeOption`, `aboutToAppear`, `save`, `onPress`, `build`, `SectionTitle` |
 | `view/theme/DesignTokens.ets` | 190 | 设计令牌：圆角 / 间距 / 动效时长常量 + 按棋种渐变视觉 / 状态胶囊 / 执子方色点纯函数 | `RADIUS_CARD`, `RADIUS_CARD_LG`, `RADIUS_DIALOG` |
 
@@ -190,7 +199,7 @@ SettingsPage 修改 → SettingsStore.update → Preferences(boardgames_settings
 | 文件 | 行数 | 职责 | 主要符号 |
 | --- | ---: | --- | --- |
 | `data/LanTransport.ets` | 305 | 真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道） | `DOMAIN`, `TAG`, `DISCOVERY_PORT`, `startHostAdvertising`, `stopListen`, `bufferToString`, `stopHostAdvertising`, `push` |
-| `data/QrCodeService.ets` | 101 | 扫码组队平台服务：generateQrPixelMap（ScanKit 生成二维码）+ scanQrCode（系统扫码 UI）+ requestCameraPermission（运行时相机权限） | `DOMAIN`, `TAG`, `CAMERA_PERMISSION`, `generateQrPixelMap`, `scanQrCode`, `requestCameraPermission` |
+| `data/QrCodeService.ets` | 195 | 扫码组队平台服务：generateQrPixelMap（ScanKit 生成二维码）+ scanQrCode（系统扫码 UI，可选出参区分取消/失败）+ 相机权限检查/申请/设置引导 | `DOMAIN`, `TAG`, `CAMERA_PERMISSION`, `generateQrPixelMap`, `scanQrCode`, `checkCameraPermission`, `requestCameraPermission`, `openCameraPermissionSetting` |
 
 ### 联机协议（2）
 

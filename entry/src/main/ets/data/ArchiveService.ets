@@ -5,6 +5,9 @@
 
 import { RecordRepo } from './RecordRepo';
 import { AutoSaveService } from './AutoSaveService';
+import { StatsRepo } from './StatsRepo';
+import type { MatchStat } from '../core/stats/StatsCalculator';
+import { matchStatFromRecord } from '../core/stats/StatsCalculator';
 import type { GameRecord, MoveSnapshot, RecordSummary } from '../core/model/GameRecord';
 import { RECORD_SCHEMA_VERSION } from '../core/model/GameRecord';
 import { GameSessionVM } from '../viewmodel/GameSessionVM';
@@ -117,6 +120,7 @@ export class ArchiveService {
     try {
       repo.save(record);
       repo.saveCurrent(record);
+      this.syncStats(record, vm);
       return true;
     } catch (e) {
       return false;
@@ -130,11 +134,13 @@ export class ArchiveService {
     if (repo === null || auto === null) {
       return;
     }
-    if (!SettingsStore.getInstance().get().autoSave) {
-      return;
-    }
     const record = this.capture(vm);
     if (record === null) {
+      return;
+    }
+    // 战绩库独立于 autoSave 开关：进行中 upsert，终局同 id 覆盖为最终结果（关闭自动保存也计入本机战绩）
+    this.syncStats(record, vm);
+    if (!SettingsStore.getInstance().get().autoSave) {
       return;
     }
     if (record.status !== GameStatus.PLAYING) {
@@ -187,10 +193,29 @@ export class ArchiveService {
     return repo === null ? null : repo.load(id);
   }
 
-  /** 删除存档 */
+  /** 删除存档（同步移除对应战绩行） */
   public removeRecord(id: string): boolean {
     const repo = this.repo;
-    return repo === null ? false : repo.remove(id);
+    if (repo === null) {
+      return false;
+    }
+    const ok: boolean = repo.remove(id);
+    StatsRepo.getInstance().removeMatch(id);
+    return ok;
+  }
+
+  /** 存档记录 -> 本机战绩库（单局 upsert；同一 recordId 覆盖进行中行；失败静默降级） */
+  private syncStats(record: GameRecord, vm: GameSessionVM): void {
+    try {
+      const mode: string = vm.isRemote() ? 'remote' : 'local';
+      const stat: MatchStat | null = matchStatFromRecord(record, mode);
+      if (stat === null) {
+        return;
+      }
+      StatsRepo.getInstance().upsertMatch(stat);
+    } catch (e) {
+      // 统计失败不影响存档主链路
+    }
   }
 
   /** 开新局前清理断点指针：取消未落盘自动保存并删除 current.json，但不删除已归档历史 */
@@ -216,6 +241,7 @@ export class ArchiveService {
     }
     if (vm.recordId.length > 0) {
       repo.remove(vm.recordId);
+      StatsRepo.getInstance().removeMatch(vm.recordId);
     }
     repo.clearCurrent();
   }

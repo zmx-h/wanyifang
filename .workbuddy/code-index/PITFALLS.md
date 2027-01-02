@@ -1,8 +1,8 @@
 # 万弈坊 · 容易出错的问题清单（PITFALLS）
 
 > 适用工程：`E:/rabbish/wanyifang`（鸿蒙原生 ArkTS / API 23+，五棋合一「万弈坊」）
-> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」）　扫描范围：`entry/src/main/ets` 全部 39 个业务文件 + 7 个配置/资源文件
-> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队与可维护性 9 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`）的依据。
+> 生成日期：2026-12-29（2027-01-02 追加第 9 类「扫码与相机权限」、第 10 类「本机战绩与反馈」）　扫描范围：`entry/src/main/ets` 全部 42 个业务文件 + 7 个配置/资源文件（含 2 个反馈 WAV）
+> 用途：复盘 HarmonyOS 平台约束、ArkTS 严格模式、状态渲染、规则引擎、联机、存档、手势交互、扫码组队、本机战绩（RDB）与反馈可维护性 10 大类易错点；本清单同时作为全量排查与回归测试（`.workbuddy/tests/pitfalls-regression.mjs`、`scan-join-regression.mjs`、`local-exp-regression.mjs`）的依据。
 > 行号以本轮修复后重建的索引（`index.json`）为准；若后续重构导致行号漂移，优先按「符号名」定位。
 
 ## 目录
@@ -18,7 +18,8 @@
 | 7. UI 交互与手势 | P42–P47 | 6 |
 | 8. 代码可维护性 | P48–P52 | 5 |
 | 9. 扫码与相机权限 | P53–P58 | 6 |
-| **合计** | | **58** |
+| 10. 本机战绩与反馈 | P59–P65 | 7 |
+| **合计** | | **65** |
 
 ---
 
@@ -518,6 +519,66 @@
 
 ---
 
+## 10. 本机战绩与反馈
+
+### P59 · relationalStore SQL 拼接注入与库版本/表结构漂移
+- **风险等级**：高
+- **典型位置**：`entry/src/main/ets/data/StatsRepo.ets`（`SQL_UPSERT_MATCH`、`SQL_DELETE_ONE`、`SQL_SET_META`、`SQL_CREATE_MATCH`）
+- **错误表现**：删除/查询条件直接拼字符串时，`id` 含引号或特殊字符会导致 SQL 报错甚至注入；升级后给旧库加列/加索引未执行 `CREATE ... IF NOT EXISTS` 造成 "no such column/table"。
+- **根因**：`RdbStore.executeSql` / `querySql` 支持 `?` 占位 + `bindArgs`；`StoreConfig` 没有声明式 schema，`getRdbStore` 只负责打开/创建文件，建表建索引必须自己执行且要幂等。
+- **正确做法**：全部 SQL 用常量 + `?` 占位与 `Array<relationalStore.ValueType>` 实参（`executeSql(SQL, args)` / `querySql(SQL, args)`），禁止模板拼接外部输入；建表与索引一律 `CREATE TABLE/INDEX IF NOT EXISTS`，每轮启动重复执行无副作用；需要新增列时先查 `PRAGMA table_info` 再 `ALTER TABLE`（本轮无列变更，仅新建）。
+- **官方依据/自查**：`local-exp-regression.mjs`「StatsRepo：…参数化 SQL」「WHERE id = ?」「VALUES (?, ?, ?, ?, ?, ?, ?, ?)」。
+
+### P60 · `getRdbStore` 需要上下文、同库不可重复/并发打开、失败不能抛
+- **风险等级**：高
+- **典型位置**：`StatsRepo.init(context)`、`openAndPrepare`、`ensureStore`
+- **错误表现**：`getRdbStore` 拿不到 Context 报 401；页面每次刷新都重新 `getRdbStore` 造成重复打开/资源泄漏；数据库损坏（14800011）时异常冒泡把首页/存档主链路一起带崩。
+- **根因**：`getRdbStore(context, config)` 为异步打开，同进程同库名应只打开一次并复用 `RdbStore`；Index 的 `aboutToAppear` 是异步的，首页可能早于 init 发起查询。
+- **正确做法**：`Index` 启动在 `ArchiveService.init(ctx)` 之后调用 `StatsRepo.getInstance().init(ctx)`；单例用 `openPromise` 去重（并发调用共享同一个打开 Promise），`init` 幂等；`ensureStore()` 若尚未 init 或打开失败返回 `null`；所有方法 `try/catch + hilog`，失败返回 `[] / null / void`，由调用方回退旧统计逻辑。
+- **官方依据/自查**：`local-exp-regression.mjs`「HomePage … 保留存档索引回退 / 异步守卫」「StatsRepo 方法清单」。
+
+### P61 · 首次回填与异步守卫：重复回填、坏档中断、页面销毁后回写
+- **风险等级**：中
+- **典型位置**：`StatsRepo.backfillIfNeeded`、`StatsRepo.listAll`（`ResultSet`）、`HomePage.refreshStats` / `loadStats`
+- **错误表现**：每次启动都把 `index.json` 历史重新插入（用户清空战绩后"复活"）；单条坏档让整轮回填中断；首页/战绩面板异步返回时页面已销毁导致状态回写异常或旧请求覆盖新请求。
+- **根因**：RDB 回填没有一次性标记；`ResultSet` 未 `close()` 泄漏；异步回调与页面生命周期/多次刷新之间没有令牌。
+- **正确做法**：用 `stats_meta(k='backfilled')` 标记仅回填一次（`clearAll` 不清标记）；回填逐条 `try/catch` 跳过坏档、先校验再 `INSERT OR REPLACE`（按 id 去重），失败不影响 DB 使用；`ResultSet` 在 `finally` 中 `close()`；读取时用 `isGameTypeValue/isGameStatusValue` 校验坏行跳过，status 整数码由 `STATUS_CODES` 双向映射；页面侧 `disposed` 标志 + 递增令牌（`statToken` / `sheetToken`）在 `await` 返回后比对，过期即丢弃。
+- **官方依据/自查**：`local-exp-regression.mjs`「非法输入容错」「HomePage：…异步守卫」。
+
+### P62 · `ohos.permission.VIBRATE` 是 system_grant 权限，漏声明必被拒
+- **风险等级**：中
+- **典型位置**：`entry/src/main/module.json5`（`requestPermissions` 新增 `VIBRATE`）、`FeedbackService.vibrateOnce`
+- **错误表现**：`vibrator.startVibration` 抛 201（权限被拒）或设备无振动马达时返回错误，未捕获导致扫码流程异常；误给 system_grant 权限写 `reason`/`usedScene` 触发配置校验问题。
+- **根因**：`ohos.permission.VIBRATE` 属 `system_grant`，安装即授予，只需在 `requestPermissions` 中声明 `{ "name": "ohos.permission.VIBRATE" }`，无需运行时申请与 `reason`。
+- **正确做法**：模块 `requestPermissions` 增加 `VIBRATE`（放在 `GET_NETWORK_INFO` 之后，不写 `reason`）；代码侧 `startVibration(effect, attribute).then(成功, 失败回调)` + 外层 `try/catch`，失败只用 `warnOnce` 记一次 hilog；振动前检查设置 `vibrationEnabled`；失败（45+55ms 双震）定时器保存句柄，`release()` 时清理。
+- **官方依据/自查**：`local-exp-regression.mjs`「module.json5 声明 VIBRATE（system_grant，无需 reason）」「FeedbackService：vibrator」。
+
+### P63 · SoundPool / AVPlayer 生命周期、静音策略与 rawfile 资源释放
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/data/FeedbackService.ets`（`createPool` / `loadSound` / `doLoad` / `playAsync` / `release`）、`LanPage.aboutToDisappear`
+- **错误表现**：每次播放都 `createSoundPool`/`load` 导致句柄与内存持续增长、声音延迟；`getRawFdSync` 后不 `closeRawFdSync` 泄漏 HAP fd；强行设置音量/绕过系统静音引起用户反感；页面销毁后池未释放造成泄漏。
+- **根因**：SoundPool 适合短音效且应复用：`media.createSoundPool(maxStreams, audioRendererInfo)` 的 `AudioRendererInfo { usage, rendererFlags }` 决定音频流类型；`load(fd, offset, length)` 需从 `resourceManager.getRawFdSync` 取偏移/长度；`STREAM_USAGE_MUSIC` 走混音模式（不打断其他音频，遵循媒体音量与系统静音/勿扰）。
+- **正确做法**：单例懒创建池（`poolPromise` 去重）、`loadedIds` 缓存 soundID、`loadingIds` 去重并发加载；`load` 完成后 `finally` 中 `closeRawFdSync(path)`；`play` 只用 `{ loop: 0 }`，不设 `leftVolume/rightVolume`、不调用音量设置；`release()` 释放池并清空缓存，用 `generation` 代数防止 release 期间完成创建的池回写（发现过期立即 release）；页面 `aboutToDisappear` 调用 `FeedbackService.getInstance().release()`；播放前检查设置 `soundEnabled`；失败 `warnOnce` 静默降级。
+- **官方依据/自查**：`local-exp-regression.mjs`「FeedbackService：…STREAM_USAGE_MUSIC / closeRawFdSync / release / 不强行设置音量 / warnOnce」「rawfile/feedback 两个 WAV 存在、<20KB 且为 16-bit PCM / 44100Hz / 单声道」；HAP 解压含 `resources/rawfile/feedback/scan_ok.wav`、`scan_err.wav`。
+
+### P64 · `requestPermissionOnSetting` 的前置条件与系统扫码「用户取消」区分
+- **风险等级**：中
+- **典型位置**：`QrCodeService.openCameraPermissionSetting`、`QrCodeService.scanQrCode`、`LanPage.showPermissionGuide` / `guideToSettingAndResume`
+- **错误表现**：权限尚未拒绝就调用设置弹窗抛 12100011/12100012；直接把「用户取消扫码」当失败处理，取消时也震动/报错/弹 toast；从设置回来后未重新检查授权就继续扫码。
+- **根因**：`AtManager.requestPermissionOnSetting(context, permissionList)` 仅支持已被用户拒绝且属于同一权限组的 `user_grant` 权限，需 UIAbility 上下文；`scanBarcode.startScanForResult` 用户取消时 reject 错误码 `1000500002`（其他失败为 `1000500001` 等）。
+- **正确做法**：`checkCameraPermission` 用 `bundleManager.getBundleInfoForSelfSync(GET_BUNDLE_INFO_WITH_APPLICATION).appInfo.accessTokenId` + `checkAccessTokenSync`；(user 拒绝后)「去设置」→ `await openCameraPermissionSetting(context)`（内部 `try/catch` + 返回后复检授权）→ 已授权重新 `await this.doScanJoin()` 走完整流程（守卫、复检、扫码、加入），仍失败 toast 提示「设置 → 应用 → 万弈坊 → 权限」手动开启；`scanQrCode(context, out?)` 保持 `Promise<string | null>` 兼容，`out.code` 区分 `OK / CANCELLED / FAILED`，取消直接静默 `return`（不震动、不响、不 toast）。
+- **官方依据/自查**：`local-exp-regression.mjs`「QrCodeService：…」「LanPage：权限被拒…」「LanPage 接入反馈：…用户取消静默」。
+
+### P65 · 战绩统计口径：winner/status 语义、INTEGER status 映射、平均值与入参不可变
+- **风险等级**：中
+- **典型位置**：`entry/src/main/ets/core/stats/StatsCalculator.ets`、`StatsRepo.STATUS_CODES` / `statusToCode` / `codeToStatus`、`matchStatFromRecord`
+- **错误表现**：把 `winner=-1` 当后手胜或漏算和棋；把进行中对局计入胜负；空集平均值出现 `NaN`；`summarizeStats` 排序时直接 `list.sort()` 改写入参影响调用方；`GameStatus` 是字符串枚举却往 `status INTEGER` 列塞字符串（依赖 SQLite 弱类型），换读取方式（`getLong`）就错乱。
+- **根因**：`GameResult.winner` 约定 `0=先手胜、1=后手胜、-1=和棋/未知`（`winStatusOf` 棋种化）；`GameStatus` 为字符串枚举，而约定表列 `status INTEGER`；统计聚合应保持纯函数（无 I/O、无时间依赖、不改入参）。
+- **正确做法**：`winner===0` 记 firstWins、`===1` 记 secondWins、其余且已结束（`status !== PLAYING`）记 draws，进行中只计入 total/playing；`byGameType` 固定按 `GameType` 枚举顺序输出 5 项；平均值只按已结束对局 `Math.round`，`finished===0` 返回 0；`recent` 先 `slice()` 再按 `endedAt` 倒序取前 5；对 null/缺字段/未知枚举/NaN 过滤跳过不抛；DB 层 `status` 存 `STATUS_CODES` 整数码并读回映射为 `GameStatus`；`endedAt` 取 `record.updatedAt`（终局落盘时刻），`durationMs` 取 `totalElapsedMs`、`moveCount` 取 `moves.length`、`mode` 取 `vm.isRemote() ? 'remote' : 'local'`（旧档回填默认 `local`）。
+- **官方依据/自查**：`local-exp-regression.mjs`「战绩纯逻辑」6 项 + 「记录派生」2 项；`core/stats/StatsCalculator.ets` 不引 `@kit/@ohos` 由「StatsCalculator 纯逻辑」断言。
+
+---
+
 ## 自查命令（在 `E:/rabbish/wanyifang` 下执行）
 
 ```bash
@@ -528,4 +589,5 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
 ```

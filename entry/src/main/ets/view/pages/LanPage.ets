@@ -15,6 +15,9 @@ import { SettingsStore, type AppSettings } from '../../data/SettingsStore';
 import { ArchiveService } from '../../data/ArchiveService';
 import { LanDiscovery } from '../../data/LanTransport';
 import { QrCodeService } from '../../data/QrCodeService';
+import { FeedbackService } from '../../data/FeedbackService';
+import { ScanCode } from '../../data/QrCodeService';
+import type { ScanOutcome } from '../../data/QrCodeService';
 import { joinTicketToConfig, parseJoinTicket, type JoinTicket } from '../../core/net/JoinTicket';
 import type { LanRoomInfo } from '../../core/net/LanProtocol';
 import { common } from '@kit.AbilityKit';
@@ -447,6 +450,7 @@ export struct LanPage {
   aboutToDisappear(): void {
     this.disposed = true;
     this.stopScan();
+    FeedbackService.getInstance().release();
   }
 
   // ---- 开房 / 加入 ----
@@ -496,6 +500,48 @@ export struct LanPage {
     this.pathStack.pushPathByName('GamePage', vm);
   }
 
+  /** 相机权限被拒引导：明确弹窗说明 + 「去设置」跳系统权限设置，回来已授权则自动继续扫码 */
+  private showPermissionGuide(context: common.UIAbilityContext): void {
+    AlertDialog.show({
+      title: '需要相机权限',
+      message: '需要相机权限才能扫码加入，请前往「设置 → 应用 → 万弈坊 → 权限」开启相机权限。',
+      autoCancel: true,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: '去设置',
+        action: () => {
+          this.guideToSettingAndResume(context);
+        }
+      },
+      secondaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      }
+    });
+  }
+
+  /** 打开系统权限设置弹窗，返回后若已授权则继续扫码流程；仍拒绝则提示手动开启路径 */
+  private async guideToSettingAndResume(context: common.UIAbilityContext): Promise<void> {
+    let granted: boolean = false;
+    try {
+      granted = await QrCodeService.openCameraPermissionSetting(context);
+    } catch (e) {
+      granted = false;
+    }
+    if (this.disposed) {
+      return;
+    }
+    if (granted) {
+      // 已授权：重新走 doScanJoin（守卫 + 权限复检 + 扫码 + 加入完整流程）
+      await this.doScanJoin();
+      return;
+    }
+    promptAction.showToast({
+      message: '仍未获得相机权限，请在「设置 → 应用 → 万弈坊 → 权限」中手动开启相机权限'
+    });
+  }
+
   /** 扫码加入：相机权限 -> 扫主机邀请码 -> 解析 -> joinRemote（与 doJoin 同一套建 VM/跳转流程） */
   private async doScanJoin(): Promise<void> {
     if (this.scanning || this.busy) {
@@ -512,26 +558,38 @@ export struct LanPage {
       const context: common.UIAbilityContext = rawCtx as common.UIAbilityContext;
       const granted: boolean = await QrCodeService.requestCameraPermission(context);
       if (!granted) {
-        promptAction.showToast({ message: '需要相机权限才能扫码加入' });
+        // 权限被拒：失败反馈（双震 + 低音）+ 引导去设置（回来后已授权则自动继续扫码）
+        FeedbackService.getInstance().feedbackError(context);
+        this.showPermissionGuide(context);
         return;
       }
       // 系统扫码 UI 覆盖本页期间先停雷达与 UDP 监听；未成功进房回到本页时在 finally 恢复
       this.stopScan();
-      const raw: string | null = await QrCodeService.scanQrCode(context);
+      const outcome: ScanOutcome = { code: ScanCode.FAILED, content: '' };
+      const raw: string | null = await QrCodeService.scanQrCode(context, outcome);
+      if (outcome.code === ScanCode.CANCELLED) {
+        // 用户主动取消系统扫码：不震动、不响、不打扰
+        return;
+      }
       if (raw === null) {
-        promptAction.showToast({ message: '未获取到二维码' });
+        FeedbackService.getInstance().feedbackError(context);
+        promptAction.showToast({ message: '未获取到二维码，请重试' });
         return;
       }
       const ticket: JoinTicket | null = parseJoinTicket(raw);
       if (ticket === null) {
+        FeedbackService.getInstance().feedbackError(context);
         promptAction.showToast({ message: '二维码无效，请确认是万弈坊房间码' });
         return;
       }
       const config: GameConfig | null = joinTicketToConfig(ticket);
       if (config === null) {
+        FeedbackService.getInstance().feedbackError(context);
         promptAction.showToast({ message: '二维码无效，请确认是万弈坊房间码' });
         return;
       }
+      // 邀请码解析通过、准备加入：成功反馈（短震 + 上行双音）
+      FeedbackService.getInstance().feedbackSuccess(context);
       this.busy = true;
       promptAction.showToast({
         message: `正在加入 ${ticket.hostName.length > 0 ? ticket.hostName : ticket.host} 的房间…`

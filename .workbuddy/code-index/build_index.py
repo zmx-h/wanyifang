@@ -147,6 +147,16 @@ ROLES = {
         'tags': ['LanMatchHost', 'LanMatchClient', 'MemoryTransport', 'applyAndBroadcast', 'stateStack', 'UNDO_ACK', 'JOIN_REJECT', 'winStatusOf'],
         'note': '主机保留 stateStack 真正回滚并广播权威 stateJson；满员返回 -1 并发 JOIN_REJECT；认输/终局统一 winStatusOf 映射。'
     },
+    'core/stats/StatsCalculator.ets': {
+        'layer': '核心模型', 'role': '本机战绩纯逻辑：MatchStat / GameTypeStat / StatsSummary + summarizeStats 聚合 + matchStatFromRecord 派生',
+        'tags': ['StatsCalculator', 'MatchStat', 'StatsSummary', 'summarizeStats', 'matchStatFromRecord', '战绩统计'],
+        'note': '只依赖 core（GameTypes + GameRecord），无 I/O 无时间依赖可 Node 单测；winner 0=先手胜 1=后手胜 其余已结束=和棋；平均值只按已结束对局 Math.round，空集安全；filter 非法项不改入参；byGameType 按 GameType 枚举顺序输出 5 项；recent 取 endedAt 倒序前 5。'
+    },
+    'data/StatsRepo.ets': {
+        'layer': '数据持久化', 'role': '本机战绩仓库单例：relationalStore（wanyifang_stats.db）建表 match_stats + 索引，upsert/listAll/summary/removeMatch/clearAll/isAvailable',
+        'tags': ['StatsRepo', 'relationalStore', 'RDB', 'SQLite', 'match_stats', 'wanyifang_stats.db', 'backfill', 'stats_meta'],
+        'note': 'Index 启动 init(context) 幂等；getRdbStore 只打开一次（openPromise 去重），全程 try/catch 只 hilog 不抛，不可用返回 null 由调用方回退；SQL 全参数化（? 占位）；status 列存稳定整数码（STATUS_CODES 映射 GameStatus）；首次 init 由 RecordRepo.index.json 回填历史对局并以 stats_meta.backfilled 标记仅一次；summary() 内部 listAll + 纯函数 summarizeStats。'
+    },
     'data/SettingsStore.ets': {
         'layer': '数据持久化', 'role': '应用设置单例：AppSettings / DEFAULT_SETTINGS + Preferences 持久化',
         'tags': ['SettingsStore', 'Preferences', 'undoLimit', 'boardTheme', 'replaySpeedMs', 'autoSave'],
@@ -163,9 +173,14 @@ ROLES = {
         'note': 'flush 同时写 records/{id}.json 与 current.json；finish 额外清除 current 指针。'
     },
     'data/ArchiveService.ets': {
-        'layer': '数据持久化', 'role': '存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线',
-        'tags': ['ArchiveService', 'capture', 'restore', 'saveCurrent', 'scheduleAuto', 'discardCurrent'],
-        'note': 'Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化。'
+        'layer': '数据持久化', 'role': '存档门面单例：VM<->GameRecord 转换、保存/恢复/自动保存接线 + 战绩库同步（syncStats → StatsRepo.upsertMatch）',
+        'tags': ['ArchiveService', 'capture', 'restore', 'saveCurrent', 'scheduleAuto', 'discardCurrent', 'syncStats', 'StatsRepo'],
+        'note': 'Index.aboutToAppear 调用 init(context)；GamePage 注入 autoSaveHook 触发 scheduleAuto；captureActiveJson 供跨设备接续序列化；saveCurrent/scheduleAuto 在 capture 后统一 syncStats（记录进行中 upsert、终局同 id 覆盖；不受 autoSave 开关影响），removeRecord/discardCurrent 同步 StatsRepo.removeMatch，统计失败不影响存档主链路。'
+    },
+    'data/FeedbackService.ets': {
+        'layer': '数据持久化', 'role': '触觉与短音效反馈单例：vibrator 短震（light/success/error）+ SoundPool 播放 rawfile/feedback 两个 WAV',
+        'tags': ['FeedbackService', 'vibrator', 'SoundPool', 'hapticLight', 'hapticSuccess', 'hapticError', 'playScanOk', 'playScanErr', 'release'],
+        'note': '振动 usage=touch time 型短震（14/36/45+55ms 双震），按设置 vibrationEnabled 开关；音效 STREAM_USAGE_MUSIC 混音模式不强行设音量（遵循媒体音量/静音），按 soundEnabled 开关；SoundPool 懒创建 + load 后复用，加载完 closeRawFdSync，页面销毁 release() 以代数防旧异步回写；全部 try/catch + warnOnce 只记一次 hilog，无振动/音频设备静默降级；需 module.json5 声明 ohos.permission.VIBRATE。'
     },
     'data/LanTransport.ets': {
         'layer': '联机传输', 'role': '真机网络传输：LanDiscovery（UDP 广播发现）+ LanTcpTransport（TCP 行帧通道）',
@@ -173,9 +188,9 @@ ROLES = {
         'note': '监听先于 await 注册并补 error 日志；UDP 广播尝试 bindSocket 绑定 WLAN，失败降级；仅需 INTERNET + GET_NETWORK_INFO。'
     },
     'data/QrCodeService.ets': {
-        'layer': '联机传输', 'role': '扫码组队平台服务：generateQrPixelMap（ScanKit 生成二维码）+ scanQrCode（系统扫码 UI）+ requestCameraPermission（运行时相机权限）',
-        'tags': ['QrCodeService', 'generateQrPixelMap', 'scanQrCode', 'requestCameraPermission', 'ScanKit', 'PixelMap', 'CAMERA'],
-        'note': '全部 try/catch + hilog，失败返回 null/false 不抛；仅此文件调用 @kit.ScanKit 生成/扫描 API（GamePage 仅引用 image.PixelMap 类型）；PixelMap 由调用方 release。'
+        'layer': '联机传输', 'role': '扫码组队平台服务：generateQrPixelMap（ScanKit 生成二维码）+ scanQrCode（系统扫码 UI，可选出参区分取消/失败）+ 相机权限检查/申请/设置引导',
+        'tags': ['QrCodeService', 'generateQrPixelMap', 'scanQrCode', 'ScanOutcome', 'ScanCode', 'checkCameraPermission', 'requestCameraPermission', 'openCameraPermissionSetting', 'requestPermissionOnSetting', 'CAMERA'],
+        'note': '全部 try/catch + hilog，失败返回 null/false 不抛；仅此文件调用 @kit.ScanKit 生成/扫描 API（GamePage 仅引用 image.PixelMap 类型）；PixelMap 由调用方 release；checkCameraPermission 用 bundleManager.getBundleInfoForSelfSync().appInfo.accessTokenId + checkAccessTokenSync；scanQrCode 保持 Promise<string|null> 兼容，out 出参回填 OK/CANCELLED(错误码 1000500002)/FAILED；requestCameraPermission 先查已有授权；openCameraPermissionSetting 弹 requestPermissionOnSetting（用户拒绝后恢复授权弹窗）返回后复检授权。'
     },
     'view/theme/DesignTokens.ets': {
         'layer': '界面', 'role': '设计令牌：圆角 / 间距 / 动效时长常量 + 按棋种渐变视觉 / 状态胶囊 / 执子方色点纯函数',
@@ -183,9 +198,9 @@ ROLES = {
         'note': '颜色型令牌统一使用 resources/base|dark/element/color.json 的成对键；本文件只放布局度量常量与动态纯函数映射，各页面统一引用。'
     },
     'view/pages/HomePage.ets': {
-        'layer': '界面', 'role': '首页：渐变背景 + Hero 统计胶囊 + Bento 棋种网格（主卡 + 2×2）+ 底部上滑模式选择 Sheet',
-        'tags': ['HomePage', 'Bento', 'ModeDialog', 'Sheet', '错峰入场', '统计胶囊', 'SessionCarrier', '条件渲染'],
-        'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；改为底部上滑 Sheet；统计仅读取 ArchiveService.listSummaries()。'
+        'layer': '界面', 'role': '首页：渐变背景 + Hero 统计胶囊（可点击）+ Bento 棋种网格（主卡 + 2×2）+ 模式选择 Sheet + 本机战绩 Sheet',
+        'tags': ['HomePage', 'Bento', 'ModeDialog', 'StatsSheet', '本机战绩', 'Sheet', '错峰入场', '统计胶囊', 'SessionCarrier', '条件渲染'],
+        'note': '弹窗保持 Stack 条件渲染（规避 .overlay() 空节点拦截触摸）；统计胶囊优先 StatsRepo.summary()（async + statToken/disposed 守卫），不可用回退 ArchiveService.listSummaries；点击胶囊打开「本机战绩」Sheet（loading 占位 / 空态「还没有对局，去下一局吧」/ 总览 + 按棋种分布横条 + 最近 5 局），数据在打开时异步加载。'
     },
     'view/pages/GamePage.ets': {
         'layer': '界面', 'role': '对局页：宽/窄屏自适应布局、状态栏、操作栏、复盘条、小地图、退出确认',
@@ -205,7 +220,7 @@ ROLES = {
     'view/pages/LanPage.ets': {
         'layer': '界面', 'role': '局域网大厅：UDP 自动扫描房间、6s 超时剔除、一键开房/加入',
         'tags': ['LanPage', '房间发现', 'startScan', 'prune', 'doHost', 'doJoin', 'doScanJoin', '扫码加入'],
-        'note': 'onShown 开启扫描与雷达脉冲定时器，onHidden/aboutToDisappear/stopScan 统一清理；房间 key = hostAddress:port；doScanJoin 走 相机权限 → ScanKit 扫码 → parseJoinTicket → joinTicketToConfig → joinRemote，失败回本页自动恢复扫描。'
+        'note': 'onShown 开启扫描与雷达脉冲定时器，onHidden/aboutToDisappear/stopScan 统一清理；房间 key = hostAddress:port；doScanJoin 走 相机权限 → ScanKit 扫码 → parseJoinTicket → joinTicketToConfig → joinRemote，失败回本页自动恢复扫描；权限被拒弹 AlertDialog「去设置」引导（openCameraPermissionSetting 回来已授权自动续扫）；扫码成功解析通过 feedbackSuccess、解析失败/权限被拒 feedbackError、用户取消静默；aboutToDisappear 释放 FeedbackService。'
     },
     'view/board/BoardView.ets': {
         'layer': '界面', 'role': 'Canvas 棋盘渲染：五棋种绘制、视口缩放平移、点击命中、落子回弹动画',
@@ -220,8 +235,10 @@ ROLES = {
 }
 
 CONCEPTS = [
-    {'name': '启动与路由', 'desc': 'UIAbility 加载 Index → 初始化规则/设置/存档 → Navigation 栈路由 4 个子页',
+    {'name': '启动与路由', 'desc': 'UIAbility 加载 Index → 初始化规则/设置/存档/战绩库 → Navigation 栈路由 4 个子页',
      'files': ['entryability/EntryAbility.ets', 'pages/Index.ets', 'view/pages/HomePage.ets']},
+    {'name': '本机战绩与扫码反馈', 'desc': 'ArchiveService.capture 后 syncStats → StatsRepo.upsertMatch（relationalStore）→ HomePage StatsSheet 展示；LanPage 扫码反馈走 FeedbackService（vibrator + SoundPool），权限拒绝引导去设置',
+     'files': ['core/stats/StatsCalculator.ets', 'data/StatsRepo.ets', 'data/ArchiveService.ets', 'data/FeedbackService.ets', 'view/pages/HomePage.ets', 'data/QrCodeService.ets']},
     {'name': '落子主链路', 'desc': 'BoardView.handleTap 命中节点 → VM.onTapNode → tryMove/tryPlace → rules.isLegal → commitMove → applyMove → @Observed 刷新 Canvas',
      'files': ['view/board/BoardView.ets', 'viewmodel/GameSessionVM.ets', 'core/rules/IGameRules.ets']},
     {'name': '新增棋种', 'desc': '实现 GameRules<S> + 可选拓扑 → 在 RuleRegistry.init 注册 → GameType 枚举与首页卡片补充说明',

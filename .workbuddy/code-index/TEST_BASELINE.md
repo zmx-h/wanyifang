@@ -68,6 +68,10 @@
 node ./.workbuddy/tests/static-check.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
 node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
 ```
 
 产物：`.workbuddy/tests/ets-loader.mjs`、`.workbuddy/tests/static-check.mjs`、`.workbuddy/tests/core-baseline.mjs`、`.workbuddy/tests/known-issues.mjs`、`.workbuddy/tests/fixes-regression.mjs`、`.workbuddy/tests/static-check.log`、`.workbuddy/tests/core-baseline.log`、`.workbuddy/tests/core-baseline.json`、本报告。
@@ -277,3 +281,67 @@ node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests
 - 跨 Wi-Fi / 主机切后台 / 主机未开房时二维码仍可解析但 TCP 连接失败，已提示「加入失败，请确认与主机在同一 Wi-Fi 且主机已开房」并恢复大厅扫描，用户需回退用房间列表。
 - `getLocalIp()` 失败时返回 `0.0.0.0`（合法 IPv4，二维码可生成但不可连接），与既有 UDP 广播兜底一致；多网卡（VPN/热点）环境可能取到非目标网段 IP。
 - 相机权限拒绝只 toast 提示不引导去设置；系统默认扫码 UI 官方说明已预授相机权限，申请仅为显式合规与后续扩展，若系统版本行为差异需真机复核。
+
+---
+
+## 10. 本机体验升级：本机战绩库 + 相机权限引导 + 扫码震动音效（2027-01-02）
+
+### 10.1 改动范围
+
+- 新增 `entry/src/main/ets/core/stats/StatsCalculator.ets`（纯逻辑，仅依赖 core，无 `@kit/@ohos` 导入）：`MatchStat`（winner 语义同 `GameResult.winner`：`0=先手胜 / 1=后手胜 / -1=和棋或未知`；`endedAt` 毫秒时间戳）、`GameTypeStat`、`StatsSummary`、`summarizeStats(list)`（过滤非法项、不改入参、按 `GameType` 枚举顺序固定输出 5 项、平均值仅按已结束对局 `Math.round`、空集返回 0 不产生 NaN、`recent` 按 `endedAt` 倒序取 5）与 `matchStatFromRecord(record, mode)`（存档记录 -> 战绩派生，坏档返回 null）。
+- 新增 `entry/src/main/ets/data/StatsRepo.ets`（单例，`@kit.ArkData` / `relationalStore`）：库 `wanyifang_stats.db`（`SecurityLevel.S1`），表 `match_stats(id TEXT PRIMARY KEY, game_type TEXT NOT NULL, mode TEXT, status INTEGER, winner INTEGER, move_count INTEGER, duration_ms INTEGER, ended_at INTEGER)` + 索引 `idx_match_stats_game_type` / `idx_match_stats_ended_at` + 回填标记表 `stats_meta`；`init(context)` 幂等（`openPromise` 去重），全参数化 SQL（`?` 占位），`GameStatus` 字符串枚举经 `STATUS_CODES` 映射为稳定整数码落 `status` 列；`upsertMatch`（`INSERT OR REPLACE`）、`listAll`、`summary`（内部 `summarizeStats`，不可用返回 null）、`removeMatch`、`clearAll`、`isAvailable`；首次 init 用 `RecordRepo.list()` + `load(id)` 一次性回填历史对局（`stats_meta.backfilled`，坏档跳过，失败不影响使用）。
+- `ArchiveService.ets`：`saveCurrent` 与 `scheduleAuto`（`capture` 后、`autoSave` 开关判断前）统一调用 `syncStats(record, vm)` -> `StatsRepo.upsertMatch`（进行中先 upsert、终局同 id REPLACE；`mode` 取 `vm.isRemote() ? 'remote' : 'local'`）；`removeRecord` / `discardCurrent` 同步 `removeMatch`；统计失败静默，不影响存档契约。`Index.ets` 启动在 `ArchiveService.init(ctx)` 后调用 `StatsRepo.getInstance().init(ctx)`。
+- `HomePage.ets`：统计胶囊改为 `refreshStats()` 异步优先 `StatsRepo.summary()`，不可用/失败回退 `ArchiveService.listSummaries()`（保留 400ms 二次刷新）；`disposed` + `statToken/sheetToken` 守卫异步返回；统计胶囊整体可点击并显示「战绩 ›」；新增条件渲染「本机战绩」Sheet（`StatsSheet`）：loading 占位、「还没有对局，去下一局吧」空态、总览（总对局/已结束/进行中、先手胜/后手胜/和棋、平均手数/平均用时/分胜负率）、按棋种（emoji + 名称 + 局数 + `gameVisual` 主题色胜/负/和横条 + 平均手数/用时）、最近 5 局（棋种、结果胶囊 `statusTone`、相对/本地时间、手数、联机标记）；Bento 网格与既有入口回调未改动，全部沿用亮/暗成对颜色键（未新增色值）。
+- `QrCodeService.ets`：新增 `checkCameraPermission(context)`（`bundleManager.getBundleInfoForSelfSync(...).appInfo.accessTokenId` + `AtManager.checkAccessTokenSync`）、`openCameraPermissionSetting(context)`（`requestPermissionOnSetting` 弹系统权限设置，异常 catch，返回后复检授权）；`requestCameraPermission` 保持 `Promise<boolean>` 且先查已有授权；`scanQrCode(context, out?)` 保持 `Promise<string | null>` 与旧调用兼容，`ScanOutcome { code: ScanCode, content }` 出参区分 `OK / CANCELLED（错误码 1000500002）/ FAILED`。
+- `LanPage.ets`：`doScanJoin` 相机权限被拒不再只 toast，改为失败反馈（双震 + 低音）+ `AlertDialog.show` 引导（「需要相机权限才能扫码加入…」/「去设置」→ `openCameraPermissionSetting` → 已授权 `await this.doScanJoin()` 自动续扫；仍失败 toast 手动「设置 → 应用 → 万弈坊 → 权限」）；扫码成功且邀请码解析通过准备 join → `feedbackSuccess`（短震 + 上行双音）；拿到内容解析失败 / 扫码失败 / 权限被拒 → `feedbackError`；用户主动取消（`ScanCode.CANCELLED`）静默返回不震动不响；保留防重入、停/恢复雷达扫描与 `disposed` 守卫；`aboutToDisappear` 调用 `FeedbackService.release()`。
+- 新增 `entry/src/main/ets/data/FeedbackService.ets`（单例）：`hapticLight/hapticSuccess/hapticError`（`vibrator.startVibration`，`type: 'time'` + `usage: 'touch'`，14 / 36 / 45+55ms 双震，尊重设置 `vibrationEnabled`）、`playScanOk/playScanErr`（`media.createSoundPool` + `STREAM_USAGE_MUSIC` + `rendererFlags: 0`，`getRawFdSync` 加载后 `closeRawFdSync`，不强行设音量，尊重 `soundEnabled`）、`feedbackSuccess/feedbackError` 组合、`release()`（代数防过期创建回写，释放池并清缓存）；全部 `try/catch` + `warnOnce` 只记一次 hilog，无振动/音频设备静默降级。
+- `module.json5`：`requestPermissions` 新增 `{ "name": "ohos.permission.VIBRATE" }`（system_grant，无 reason）。
+- 新增音频资源 `entry/src/main/resources/rawfile/feedback/scan_ok.wav`（15830 B，约 0.18s，上行两音 784→1175Hz）、`scan_err.wav`（19268 B，约 0.22s，下行低音 311→196Hz），均为 16-bit PCM / 单声道 / 44100Hz，由 Python 标准库 `wave` 生成。
+- 同步更新：`.workbuddy/code-index/build_index.py`（ROLES 补 `StatsCalculator/StatsRepo/FeedbackService`，更新 `ArchiveService/QrCodeService/HomePage/LanPage` note 与 CONCEPTS）、`pitfalls-regression.mjs` 索引文件数断言（39 → 42）、新增 `.workbuddy/tests/local-exp-regression.mjs`、`README.md`、`PITFALLS.md`（新增第 10 类 P59–P65，共 65 条）。
+
+### 10.2 hvigor 编译验证
+
+```bash
+cd E:/rabbish/wanyifang && DEVECO_SDK_HOME="D:/developer/DevEco Studio/sdk" "D:/developer/DevEco Studio/tools/hvigor/bin/hvigorw.bat" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+```
+
+| 任务 | 结果 |
+| --- | --- |
+| `CompileArkTS` | **通过**（0 error；新文件仅剩 `executeSql/createSoundPool/release`「Function may throw exceptions」与 ScanKit syscap 能力提示 WARN，均已在 try/catch 内处理；`AlertDialog.show` 沿用项目既有 `promptAction.showToast` 同类 deprecated WARN） |
+| `PackageHap` | **通过** |
+| `SignHap` | 失败（本机无证书，`Invalid storeFile value`，预期内） |
+| 产物 | `entry/build/default/outputs/default/entry-default-unsigned.hap` 已生成；解压确认含 `resources/rawfile/feedback/scan_ok.wav`（15830 B）与 `scan_err.wav`（19268 B） |
+
+构建未改动 `oh-package-lock.json5`（`git status` 无该文件变更，仍执行 `git checkout --` 兜底）。
+
+### 10.3 复测结果（全部通过）
+
+```bash
+python .workbuddy/code-index/build_index.py
+node ./.workbuddy/tests/static-check.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/core-baseline.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/known-issues.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/fixes-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/pitfalls-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/scan-join-regression.mjs
+node --no-warnings --import ./.workbuddy/tests/ets-loader.mjs ./.workbuddy/tests/local-exp-regression.mjs
+```
+
+| 套件 | 结果 | 说明 |
+| --- | --- | --- |
+| 静态校验 | **390/390 通过，0 失败** | 索引重建：42 文件、163 index imports、178 src imports、7 配置（较上轮 +34 项来自新增 3 个文件及其 import） |
+| 核心基线 | **47/47 通过，0 失败** | 规则/拓扑/记录/复盘未触碰 |
+| 已知缺陷探针 | **3/3 修复验证通过** | FIX-1/FIX-2/FIX-3 输出与基线一致 |
+| 针对性回归 | **16/16 通过，0 失败** | 既有断言未改动 |
+| 易错清单回归 | **14/14 通过，0 失败** | 索引文件数断言 39 → 42；42 个业务文件无 any/unknown/Object.assign/双断言 |
+| 扫码组队回归 | **20/20 通过，0 失败** | 既有断言未改动（`scanQrCode(` 兼容调用签名与步骤顺序保持） |
+| 本机体验回归（新增） | **19/19 通过，0 失败** | StatsCalculator：空集/多棋种胜负和归类/平均取整/未知终局记和/进行中不计胜和/recent 倒序截断/非法输入容错/不修改入参；matchStatFromRecord 派生与坏档；静态：StatsRepo relationalStore + match_stats 建表/索引/参数化 SQL、ArchiveService upsertMatch/删除同步、Index 初始化顺序、HomePage summary 优先 + 回退 + 「本机战绩」+ 空态 + 异步守卫、QrCodeService 权限检查/设置引导/try-catch/取消错误码、LanPage 拒绝分支「去设置」与反馈接入/取消静默、FeedbackService vibrator + SoundPool + 静音/开关/释放、module.json5 VIBRATE、两个 WAV 为 RIFF/WAVE 16-bit PCM 44100Hz 单声道且 <20KB、新增文件无禁用写法 |
+
+**合计：509 项检查全部通过，失败 0**（390 + 47 + 3 + 16 + 14 + 20 + 19）。
+
+### 10.4 剩余风险
+
+- 未在真机/模拟器验收 RDB 链路：`getRdbStore` 首建库、`match_stats` 建表建索引、首次 `RecordRepo` 回填（大量历史对局时的耗时）与 `requestPermissionOnSetting` 系统权限弹窗的实际 UI 表现（不同系统版本弹窗样式/是否直接跳设置页）、设备无振动马达与无音频输出的降级行为需真机确认。
+- `requestPermissionOnSetting` 仅支持「已被用户拒绝的 user_grant 权限」；若系统版本行为差异或用户选「禁止且不再询问」后直接抛错，会走 `checkCameraPermission` 复检失败分支，页面提示手动路径（「设置 → 应用 → 万弈坊 → 权限」），无法一键直达设置页（`openPermissionOnSetting` 仅支持 manual_settings 权限，不适用于 CAMERA）。
+- 音效走 `STREAM_USAGE_MUSIC`（SoundPool 混音模式），遵循媒体音量；若设备把游戏/媒体音量调为 0 或系统勿扰策略静音媒体流，则仅有振动可用；`scan_err.wav` 为双音低音短音，音色偏好因人而异，文件均在 20KB 内。
+- 战绩写入在每次自动保存（含每步落子后 VM 钩子）都会 upsert 一行同 id 记录，走异步队列；高频操作下 SQLite 写入开销很低但未做大对局压力测试；旧存档缺少「联机/本地」标记，回填记录 `mode` 统一记为 `local`。

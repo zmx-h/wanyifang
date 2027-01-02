@@ -10,6 +10,7 @@ import { LanPage } from '../view/pages/LanPage';
 import { RuleRegistry } from '../core/rules/RuleRegistry';
 import { SettingsStore } from '../data/SettingsStore';
 import { ArchiveService } from '../data/ArchiveService';
+import { StatsRepo } from '../data/StatsRepo';
 import { GameSessionVM } from '../viewmodel/GameSessionVM';
 import { SessionCarrier } from '../viewmodel/SessionCarrier';
 import { parseContinueRecord } from '../core/model/GameRecord';
@@ -24,6 +25,7 @@ struct Index {
     const ctx: Context = this.getUIContext().getHostContext() as Context;
     await SettingsStore.getInstance().load(ctx);
     ArchiveService.getInstance().init(ctx);
+    StatsRepo.getInstance().init(ctx);
     this.consumeContinueRecord();
   }
 

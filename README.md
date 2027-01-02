@@ -29,8 +29,9 @@
   1. 双方连接同一 Wi-Fi，打开「局域网对战」；
   2. 一方选棋种点「创建房间」，页面自动广播房间（UDP，每 2 秒一包）；
   3. 另一方大厅自动扫到房间卡片，点「加入」即可开始，无需输入 IP；
-  4. **扫码组队（更快）**：主机进入对局页后点联机条上的「邀请」，弹出房间二维码；客机在局域网大厅点「扫码加入」扫一下即自动进房（首次使用需允许相机权限：`ohos.permission.CAMERA`，仅用于扫描房间二维码）；
+  4. **扫码组队（更快）**：主机进入对局页后点联机条上的「邀请」，弹出房间二维码；客机在局域网大厅点「扫码加入」扫一下即自动进房（首次使用需允许相机权限：`ohos.permission.CAMERA`，仅用于扫描房间二维码）；若相机权限被拒绝，会弹窗说明并引导「去设置」开启（返回后已授权则自动继续扫码）；扫码成功/失败/权限被拒有短震动 + 短音效反馈（遵循系统静音与设置中的音效/振动开关），用户主动取消扫码则静默返回；
   5. 主机为权威判定方（先手），客机走法经主机校验后广播，双方状态与终局保持一致；若两台设备不在同一 Wi-Fi 或主机尚未开房，扫码会提示加入失败，可回退用大厅房间列表。
+- **本机战绩**：首页统计胶囊（全部 / 进行中 / 已结束）实时读取本机战绩库（SQLite，`wanyifang_stats.db`），点击胶囊或右侧「战绩 ›」打开「本机战绩」面板：总览（总对局、已结束、先手胜 / 后手胜 / 和棋、平均手数、平均用时、分胜负率）、按棋种分布（局数 + 胜/负/和横条 + 平均手数/用时）、最近 5 局（棋种、结果、相对时间、手数）；没有对局时显示「还没有对局，去下一局吧」。首次启动会把历史存档一次性回填进战绩库。
 - **存档与续玩**：每步自动保存（300ms 防抖）；对局中可手动「保存进度」；退出进行中的对局会询问「保存并退出 / 不保存」；历史页可按棋种筛选、重命名、多选（支持按住滑动扫选）与批量删除，进行中的局点「继续」即可恢复。
 - **棋盘操作**：双指捏合缩放（1x~4x，以视口中心为锚点）、缩放后单指拖动平移、双击在 1x/2x 间切换、小地图悬浮窗可拖动并「指哪看哪」、支持全屏对局。
 - **主题与布局**：木纹 / 深色 / 浅色三套棋盘主题；手机竖屏与平板/折叠屏展开（600vp 断点）自动切换为「左棋盘 + 右侧信息栏」。
@@ -43,7 +44,8 @@
 
 - **语言与框架**：ArkTS（严格模式）+ ArkUI 声明式 UI（`Navigation` / `NavDestination` / `Canvas` / `@Observed` / `@ObjectLink` / `@Watch`）
 - **应用模型**：Stage 模型，单 `UIAbility` + `BackupExtensionAbility` 云备份扩展
-- **系统能力**：`@kit.NetworkKit`（TCP / UDP Socket、网络信息）、`@kit.ScanKit`（二维码生成 `generateBarcode` / 扫码 `scanBarcode`）、`@kit.ImageKit`（`PixelMap`）、`@ohos.data.preferences`（设置持久化）、`@ohos.file.fs`（棋谱文件）、`@kit.AbilityKit`（跨设备接续、相机权限 `abilityAccessCtrl`）
+- **系统能力**：`@kit.NetworkKit`（TCP / UDP Socket、网络信息）、`@kit.ScanKit`（二维码生成 `generateBarcode` / 扫码 `scanBarcode`）、`@kit.ImageKit`（`PixelMap`）、`@kit.ArkData`（`relationalStore` 本机战绩库 SQLite）、`@kit.SensorServiceKit`（`vibrator` 触觉反馈）、`@kit.MediaKit` + `@kit.AudioKit`（`SoundPool` 短音效）、`@ohos.data.preferences`（设置持久化）、`@ohos.file.fs`（棋谱文件）、`@kit.AbilityKit`（跨设备接续、相机权限 `abilityAccessCtrl`）、`@kit.PerformanceAnalysisKit`（`hilog`）
+- **声明权限**：`INTERNET`、`GET_NETWORK_INFO`、`CAMERA`（user_grant，含 `reason` / `usedScene`）、`VIBRATE`（system_grant，扫码反馈短震动）
 - **运行环境**：`targetSdkVersion 26.0.0` / `compatibleSdkVersion 26.0.0`，HarmonyOS 设备（手机 / 平板 / 2in1）
 
 ### 2. 分层架构
@@ -72,7 +74,8 @@
 ┌───────────────────────────────▼───────────────────────────────────────┐
 │                           data 层（持久化与传输）                        │
 │ SettingsStore(Preferences) · RecordRepo(JSON 文件) · AutoSaveService    │
-│ ArchiveService（VM↔GameRecord 转换） · LanTransport(UDP 广播 + TCP 行帧)  │
+│ ArchiveService（VM↔GameRecord 转换 + syncStats） · StatsRepo(SQLite)     │
+│ FeedbackService(vibrator + SoundPool) · LanTransport(UDP 广播 + TCP 行帧) │
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -186,6 +189,8 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 
 - **跨设备接续**：`module.json5` 开启 `continuable`；源端 `onContinue` 把当前对局序列化为 `GameRecord` JSON 写入 `wantParam`（<100KB 校验，无对局返回 `REJECT`），并关闭 Navigation 页面栈自动恢复；对端 `onCreate/onNewWant` 仅在 `CONTINUATION` 启动原因下把记录交给 `Index` 消费，自动恢复并进入对局页；补实现 `onWindowStageRestore`。
 - **应用设置**：`SettingsStore` 基于 Preferences 持久化，`Index` 启动时 `await` 加载后再消费接续记录，避免首屏读到默认值。
+- **本机战绩库（relationalStore / SQLite）**：`Index` 启动时 `StatsRepo.init(context)` 打开 `wanyifang_stats.db`（幂等，失败只记日志不抛）；表 `match_stats` 以棋局 `id` 为主键，`ArchiveService` 每次写存档（手动保存 / 自动保存 / 终局）后统一 `syncStats → StatsRepo.upsertMatch`，进行中先 upsert、终局同 id REPLACE，删除存档/放弃当前局同步 `removeMatch`；首次启动由 `RecordRepo` 的 `index.json` + 单局文件一次性回填历史对局（`stats_meta.backfilled` 标记）。统计聚合由纯逻辑 `core/stats/StatsCalculator.summarizeStats` 完成（只依赖 core，可 Node 单测）；首页胶囊优先读 `StatsRepo.summary()`，不可用时回退旧 `ArchiveService.listSummaries()`。战绩与存档文件相互独立，风格与文件仓库一致。
+- **触觉与音效反馈**：`FeedbackService` 单例封装 `vibrator.startVibration`（`type: 'time'` 短震，`usage: 'touch'`，14/36/45+55ms）与 `SoundPool`（`resourceManager.getRawFdSync` 加载 `rawfile/feedback/scan_ok.wav`、`scan_err.wav`，`STREAM_USAGE_MUSIC` 混音模式，不强行设音量）；全部 `try/catch` + 失败只记一次 `hilog`，无马达/无音频设备静默降级；遵循设置中的「音效 / 振动」开关，页面销毁 `release()` 释放音效池；`module.json5` 声明 `ohos.permission.VIBRATE`（system_grant）。
 
 ### 5. 一步棋的旅程
 
@@ -202,11 +207,11 @@ getStatus(state) / getResult(state) / toNotation(state, move) / getPositionKey(s
 
 ### 6. 质量保障
 
-- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端与回归用例；当前 **401 项断言全部通过**（静态校验 321 + 核心规则 47 + 缺陷探针 3 + 回归 30）。
+- **可复现测试**：不依赖 DevEco，在 Node 22 中通过 `stripTypeScriptTypes` 直接执行真实 ArkTS 源码，覆盖拓扑、五种棋规则、记录/复盘、联机端到端、本机战绩统计与回归用例；当前 **509 项断言全部通过**（静态校验 390 + 核心规则 47 + 缺陷探针 3 + 针对性回归 16 + 易错清单回归 14 + 扫码组队 20 + 本机体验 19）。
 - **项目内文档**：
-  - `.workbuddy/code-index/CODE_INDEX.md` —— 架构与符号速查（覆盖全部业务源码）
+  - `.workbuddy/code-index/CODE_INDEX.md` —— 架构与符号速查（覆盖全部 42 个业务源码）
   - `.workbuddy/code-index/code-index.html` —— 离线可搜索代码索引页（支持符号检索与源码定位）
-  - `.workbuddy/code-index/PITFALLS.md` —— 52 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势）
+  - `.workbuddy/code-index/PITFALLS.md` —— 65 条易错点清单（鸿蒙配置 / ArkTS 严格模式 / 状态渲染 / 规则 / 联机 / 存档 / 手势 / 扫码 / 战绩与反馈）
   - `.workbuddy/code-index/TEST_BASELINE.md` —— 测试基线、修复记录与复现命令
   - `.workbuddy/code-index/HARMONYOS_API_NOTES.md` —— 鸿蒙官方 API 核对笔记
 
